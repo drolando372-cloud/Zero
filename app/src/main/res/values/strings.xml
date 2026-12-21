@@ -1,0 +1,39 @@
+<resources>
+    <string name="app_name">Zero-Epoch</string>
+    <string name="app_subtitle">Simulador Planetario Nativo</string>
+
+    <!-- Navegación -->
+    <string name="nav_simulation">Planeta</string>
+    <string name="nav_telemetry">Gráficas</string>
+    <string name="cd_audio_on">Silenciar audio ambiental</string>
+    <string name="cd_audio_off">Activar audio ambiental</string>
+
+    <!-- Estados estelares -->
+    <string name="state_active">ACTIVA</string>
+    <string name="state_dimming">ATENUÁNDOSE</string>
+    <string name="state_extinguished">APAGADA (MÍN)</string>
+    <string name="state_igniting">IGNICIÓN</string>
+    <string name="state_remnant">REMANENTE</string>
+
+    <!-- Acciones -->
+    <string name="action_step_one">+1 Era</string>
+    <string name="action_step_five">+5 Eras</string>
+    <string name="action_auto">Auto</string>
+    <string name="action_pause">Pausa</string>
+    <string name="action_reset">Reiniciar</string>
+    <string name="action_dim_star">Apagar (0.02)</string>
+    <string name="action_ignite_star">Encender (1.00)</string>
+    <string name="action_run_suite">Ejecutar Prueba 10 Eras</string>
+    <string name="action_copy">Copiar</string>
+    <string name="action_copied">Copiado al portapapeles</string>
+    <string name="action_save_json">Guardar en user://</string>
+    <string name="action_load_json">Cargar JSON</string>
+
+    <!-- Descripciones de accesibilidad -->
+    <string name="cd_reset_simulation">Reiniciar simulación a la era cero</string>
+    <string name="cd_cosmic_canvas">Visualizador orbital de la estrella y el planeta</string>
+    <string name="cd_lum_chart">Gráfica de luminosidad estelar por era</string>
+    <string name="cd_temp_chart">Gráfica de temperaturas del ecuador y polo</string>
+    <string name="cd_pop_chart">Gráfica de población superficial y refugio hidrotermal</string>
+    <string name="cd_copy_code">Copiar contenido actual</string>
+</resources>

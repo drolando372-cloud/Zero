@@ -1,0 +1,762 @@
+package com.example.core
+
+import kotlin.math.max
+
+/**
+ * Modelos de datos deterministas de Zero-Epoch (Fase 5: Profundidad, Evolución Lenta y Dilemas).
+ * Compatible con serialización JSON hacia user://sandbox_save.json.
+ */
+object SimConstants {
+    const val L_MIN = 0.02
+    const val L_MAX = 5.0
+    const val DIST_MIN_AU = 0.15
+    const val DIST_MAX_AU = 3.60
+    const val TEMP_MIN = -200.0
+    const val TEMP_MAX = 1500.0
+    const val EXTINCTION_THRESHOLD = 5.0
+    const val MAX_STAGE_RANK = 12
+
+    fun safeDouble(value: Any?, fallback: Double = 0.0): Double {
+        val d = when (value) {
+            is Number -> value.toDouble()
+            is String -> value.toDoubleOrNull() ?: fallback
+            else -> fallback
+        }
+        return if (d.isFinite()) d else fallback
+    }
+
+    fun clampf(value: Double, minVal: Double, maxVal: Double): Double {
+        if (!value.isFinite()) return minVal
+        return value.coerceIn(minVal, maxVal)
+    }
+
+    fun safeStringList(raw: Any?): MutableList<String> {
+        val list = raw as? List<*> ?: return mutableListOf()
+        return list.map { it.toString() }.toMutableList()
+    }
+}
+
+enum class StarPreset(
+    val id: String,
+    val label: String,
+    val targetLum: Double,
+    val mass: Double,
+    val pros: String,
+    val cons: String,
+    val riskLabel: String,
+    val hzInnerAu: Double,
+    val hzOuterAu: Double,
+    val evolutionFactor: Double,
+    val startingTrait: String
+) {
+    RED(
+        id = "RED",
+        label = "Enana Roja",
+        targetLum = 0.36,
+        mass = 0.45,
+        pros = "Vida estelar larguísima y estable.",
+        cons = "Superllamaradas frecuentes y acoplamiento.",
+        riskLabel = "Riesgo: Medio",
+        hzInnerAu = 0.40,
+        hzOuterAu = 0.85,
+        evolutionFactor = 0.82,
+        startingTrait = "Bajo Luz Roja"
+    ),
+    ORANGE(
+        id = "ORANGE",
+        label = "Enana Naranja",
+        targetLum = 0.72,
+        mass = 0.78,
+        pros = "Alta longevidad y radiación suave.",
+        cons = "Evolución algo más pausada ante frío.",
+        riskLabel = "Riesgo: Bajo",
+        hzInnerAu = 0.65,
+        hzOuterAu = 1.20,
+        evolutionFactor = 0.92,
+        startingTrait = "Órbita Serena"
+    ),
+    YELLOW(
+        id = "YELLOW",
+        label = "Enana Amarilla",
+        targetLum = 1.0,
+        mass = 1.0,
+        pros = "Equilibrio ideal de luz y temperatura.",
+        cons = "Ciclos solares moderados.",
+        riskLabel = "Riesgo: Bajo",
+        hzInnerAu = 0.82,
+        hzOuterAu = 1.42,
+        evolutionFactor = 1.0,
+        startingTrait = "Cuna Solar"
+    ),
+    BLUE(
+        id = "BLUE",
+        label = "Gigante Azul",
+        targetLum = 1.85,
+        mass = 2.1,
+        pros = "Energía masiva y mutaciones aceleradas.",
+        cons = "Radiación UV letal y alto riesgo de extinción.",
+        riskLabel = "Riesgo: Alto",
+        hzInnerAu = 1.20,
+        hzOuterAu = 2.10,
+        evolutionFactor = 1.24,
+        startingTrait = "Alta Mutación UV"
+    ),
+    OFF(
+        id = "OFF",
+        label = "Remanente",
+        targetLum = SimConstants.L_MIN,
+        mass = 0.9,
+        pros = "Silencio térmico ideal para quimiosíntesis.",
+        cons = "Sin sol; evolución lenta basada en geotermia.",
+        riskLabel = "Riesgo: Extremo",
+        hzInnerAu = 0.0,
+        hzOuterAu = 0.0,
+        evolutionFactor = 0.68,
+        startingTrait = "Hijos de la Oscuridad"
+    );
+
+    companion object {
+        fun fromId(id: String): StarPreset =
+            entries.firstOrNull { it.id == id } ?: YELLOW
+    }
+}
+
+enum class ExoplanetPreset(
+    val id: String,
+    val label: String,
+    val shortDesc: String,
+    val pros: String,
+    val cons: String,
+    val defaultDistanceAu: Double,
+    val radiusRel: Double,
+    val gravity: Double,
+    val atmosphere: Double,
+    val waterResources: Double,
+    val greenhouse: Double,
+    val geoHeat: Double,
+    val albedo: Double,
+    val hasRings: Boolean,
+    val moonCount: Int,
+    val canHaveSurfaceLife: Boolean,
+    val defaultSpeciesName: String,
+    val refugeType: String,
+    val magneticField: Double,
+    val tectonics: Double,
+    val oxygenPct: Double,
+    val planetTrait: String
+) {
+    ROCKY(
+        id = "ROCKY",
+        label = "Rocoso",
+        shortDesc = "Corteza sólida y equilibrio clásico.",
+        pros = "Fácil adaptación y recursos minerales.",
+        cons = "Vulnerable a impactos y clima extremo.",
+        defaultDistanceAu = 1.00,
+        radiusRel = 1.00,
+        gravity = 1.00,
+        atmosphere = 0.92,
+        waterResources = 54.0,
+        greenhouse = 0.85,
+        geoHeat = 82.0,
+        albedo = 0.30,
+        hasRings = false,
+        moonCount = 1,
+        canHaveSurfaceLife = true,
+        defaultSpeciesName = "Colonia Primordial",
+        refugeType = "CAVE",
+        magneticField = 72.0,
+        tectonics = 58.0,
+        oxygenPct = 1.2,
+        planetTrait = "Continentes Ricos"
+    ),
+    OCEAN(
+        id = "OCEAN",
+        label = "Mundo Océano",
+        shortDesc = "Cubierto por mares globales profundos.",
+        pros = "Alta estabilidad térmica y abundancia biológica.",
+        cons = "Poca tierra firme dificulta industria temprana.",
+        defaultDistanceAu = 1.08,
+        radiusRel = 1.08,
+        gravity = 0.94,
+        atmosphere = 1.15,
+        waterResources = 90.0,
+        greenhouse = 0.92,
+        geoHeat = 92.0,
+        albedo = 0.24,
+        hasRings = false,
+        moonCount = 1,
+        canHaveSurfaceLife = true,
+        defaultSpeciesName = "Arrecife Pelágico",
+        refugeType = "HYDROTHERMAL",
+        magneticField = 68.0,
+        tectonics = 62.0,
+        oxygenPct = 1.8,
+        planetTrait = "Océanos Eternos"
+    ),
+    ARID(
+        id = "ARID",
+        label = "Super-Árido",
+        shortDesc = "Desiertos vastos y oasis subterráneos.",
+        pros = "Atmósfera seca y rápida ingenierización.",
+        cons = "Escasez hídrica crítica.",
+        defaultDistanceAu = 0.84,
+        radiusRel = 0.92,
+        gravity = 0.88,
+        atmosphere = 0.65,
+        waterResources = 20.0,
+        greenhouse = 0.78,
+        geoHeat = 90.0,
+        albedo = 0.38,
+        hasRings = false,
+        moonCount = 0,
+        canHaveSurfaceLife = true,
+        defaultSpeciesName = "Raíces de Arena",
+        refugeType = "CAVE",
+        magneticField = 46.0,
+        tectonics = 42.0,
+        oxygenPct = 0.8,
+        planetTrait = "Nómadas del Polvo"
+    ),
+    ICE(
+        id = "ICE",
+        label = "Helado/Subglacial",
+        shortDesc = "Coraza de hielo sobre océano interno.",
+        pros = "Excelente refugio bajo la corteza.",
+        cons = "Crecimiento lento sin calor solar.",
+        defaultDistanceAu = 1.56,
+        radiusRel = 0.95,
+        gravity = 0.78,
+        atmosphere = 0.58,
+        waterResources = 86.0,
+        greenhouse = 0.50,
+        geoHeat = 112.0,
+        albedo = 0.62,
+        hasRings = true,
+        moonCount = 1,
+        canHaveSurfaceLife = true,
+        defaultSpeciesName = "Medusas Subglaciales",
+        refugeType = "POLAR",
+        magneticField = 60.0,
+        tectonics = 64.0,
+        oxygenPct = 1.0,
+        planetTrait = "Bóveda Glacial"
+    ),
+    SUPER_EARTH(
+        id = "SUPER_EARTH",
+        label = "Super-Tierra",
+        shortDesc = "Mundo masivo de alta gravedad.",
+        pros = "Atmósfera densa y escudo magnético potente.",
+        cons = "Gravedad alta dificulta salir al espacio.",
+        defaultDistanceAu = 1.15,
+        radiusRel = 1.24,
+        gravity = 1.85,
+        atmosphere = 1.55,
+        waterResources = 66.0,
+        greenhouse = 1.10,
+        geoHeat = 122.0,
+        albedo = 0.32,
+        hasRings = false,
+        moonCount = 2,
+        canHaveSurfaceLife = true,
+        defaultSpeciesName = "Fauna Densa",
+        refugeType = "HYDROTHERMAL",
+        magneticField = 90.0,
+        tectonics = 78.0,
+        oxygenPct = 1.5,
+        planetTrait = "Gravedad Titánica"
+    ),
+    GAS_GIANT(
+        id = "GAS_GIANT",
+        label = "Gigante Gaseoso",
+        shortDesc = "Sin vida superficial; aporta lunas y escudo.",
+        pros = "Reduce impactos de meteoritos y tiene lunas.",
+        cons = "No sostiene civilización en superficie.",
+        defaultDistanceAu = 2.35,
+        radiusRel = 1.48,
+        gravity = 2.80,
+        atmosphere = 2.50,
+        waterResources = 15.0,
+        greenhouse = 1.80,
+        geoHeat = 148.0,
+        albedo = 0.45,
+        hasRings = true,
+        moonCount = 3,
+        canHaveSurfaceLife = false,
+        defaultSpeciesName = "Lunas Escudo",
+        refugeType = "ORBITAL",
+        magneticField = 96.0,
+        tectonics = 10.0,
+        oxygenPct = 0.0,
+        planetTrait = "Escudo Gravitacional"
+    ),
+    VOLCANIC(
+        id = "VOLCANIC",
+        label = "Mundo Volcánico",
+        shortDesc = "Geotermia intensa y fumarolas minerales.",
+        pros = "Sobrevive incluso sin luz solar.",
+        cons = "Inestabilidad térmica constante.",
+        defaultDistanceAu = 0.64,
+        radiusRel = 0.90,
+        gravity = 1.18,
+        atmosphere = 1.35,
+        waterResources = 26.0,
+        greenhouse = 1.18,
+        geoHeat = 152.0,
+        albedo = 0.22,
+        hasRings = false,
+        moonCount = 0,
+        canHaveSurfaceLife = true,
+        defaultSpeciesName = "Termófilos de Magma",
+        refugeType = "HYDROTHERMAL",
+        magneticField = 64.0,
+        tectonics = 92.0,
+        oxygenPct = 0.4,
+        planetTrait = "Corazón de Magma"
+    );
+
+    companion object {
+        fun fromId(id: String): ExoplanetPreset =
+            entries.firstOrNull { it.id == id } ?: ROCKY
+    }
+}
+
+data class CraterMark(
+    val id: String = "",
+    val lon: Double = 0.0,
+    val lat: Double = 0.0,
+    val radius: Double = 0.14,
+    val age: Int = 0
+) {
+    fun toDict(): Map<String, Any?> = linkedMapOf(
+        "id" to id,
+        "lon" to lon,
+        "lat" to lat,
+        "radius" to radius,
+        "age" to age
+    )
+
+    companion object {
+        fun fromDict(d: Map<String, Any?>): CraterMark = CraterMark(
+            id = d["id"]?.toString() ?: "",
+            lon = SimConstants.safeDouble(d["lon"], 0.0),
+            lat = SimConstants.safeDouble(d["lat"], 0.0),
+            radius = SimConstants.clampf(SimConstants.safeDouble(d["radius"], 0.14), 0.05, 0.35),
+            age = SimConstants.safeDouble(d["age"], 0.0).toInt().coerceAtLeast(0)
+        )
+    }
+}
+
+data class DilemmaChoice(
+    val id: String,
+    val label: String,
+    val summary: String,
+    val isRisky: Boolean = false
+)
+
+data class SimDilemma(
+    val id: String,
+    val category: String, // Estrella, Clima, Biología, Sociedad, Crisis
+    val title: String,
+    val narrative: String,
+    val choices: List<DilemmaChoice>
+)
+
+data class CodexMilestone(
+    val id: String,
+    val title: String,
+    val description: String,
+    val unlocked: Boolean
+)
+
+data class StarData(
+    var id: String = "",
+    var name: String = "",
+    var state: String = "ACTIVE",
+    var starType: String = "YELLOW",
+    var lum: Double = 1.0,
+    var targetLum: Double = 1.0,
+    var mass: Double = 1.0,
+    var orbitalDebt: Double = 0.0
+) {
+    fun toDict(): Map<String, Any?> = linkedMapOf(
+        "id" to id,
+        "name" to name,
+        "state" to state,
+        "star_type" to starType,
+        "lum" to SimConstants.clampf(SimConstants.safeDouble(lum, 1.0), SimConstants.L_MIN, SimConstants.L_MAX),
+        "target_lum" to SimConstants.clampf(SimConstants.safeDouble(targetLum, 1.0), SimConstants.L_MIN, SimConstants.L_MAX),
+        "mass" to max(SimConstants.safeDouble(mass, 1.0), 0.05),
+        "orbital_debt" to SimConstants.clampf(SimConstants.safeDouble(orbitalDebt, 0.0), 0.0, 100.0)
+    )
+
+    companion object {
+        fun fromDict(d: Map<String, Any?>): StarData = StarData(
+            id = d["id"]?.toString() ?: "",
+            name = d["name"]?.toString() ?: "",
+            state = d["state"]?.toString() ?: "ACTIVE",
+            starType = d["star_type"]?.toString() ?: "YELLOW",
+            lum = SimConstants.clampf(SimConstants.safeDouble(d["lum"], 1.0), SimConstants.L_MIN, SimConstants.L_MAX),
+            targetLum = SimConstants.clampf(SimConstants.safeDouble(d["target_lum"], 1.0), SimConstants.L_MIN, SimConstants.L_MAX),
+            mass = max(SimConstants.safeDouble(d["mass"], 1.0), 0.05),
+            orbitalDebt = SimConstants.clampf(SimConstants.safeDouble(d["orbital_debt"], 0.0), 0.0, 100.0)
+        )
+    }
+}
+
+data class BiomeCell(
+    var id: String = "",
+    var latitude: Double = 0.0,
+    var albedo: Double = 0.30,
+    var tempGeo: Double = 80.0,
+    var temp: Double = 288.0,
+    var insolation: Double = 0.0,
+    var habitability: Double = 0.5
+) {
+    fun toDict(): Map<String, Any?> = linkedMapOf(
+        "id" to id,
+        "latitude" to SimConstants.safeDouble(latitude, 0.0),
+        "albedo" to SimConstants.clampf(SimConstants.safeDouble(albedo, 0.30), 0.05, 0.90),
+        "temp_geo" to SimConstants.clampf(SimConstants.safeDouble(tempGeo, 0.0), SimConstants.TEMP_MIN, SimConstants.TEMP_MAX),
+        "temp" to SimConstants.clampf(SimConstants.safeDouble(temp, 288.0), SimConstants.TEMP_MIN, SimConstants.TEMP_MAX),
+        "insolation" to max(SimConstants.safeDouble(insolation, 0.0), 0.0),
+        "habitability" to SimConstants.clampf(SimConstants.safeDouble(habitability, 0.0), 0.0, 1.0)
+    )
+
+    companion object {
+        fun fromDict(d: Map<String, Any?>): BiomeCell = BiomeCell(
+            id = d["id"]?.toString() ?: "",
+            latitude = SimConstants.safeDouble(d["latitude"], 0.0),
+            albedo = SimConstants.clampf(SimConstants.safeDouble(d["albedo"], 0.30), 0.05, 0.90),
+            tempGeo = SimConstants.clampf(SimConstants.safeDouble(d["temp_geo"], 0.0), SimConstants.TEMP_MIN, SimConstants.TEMP_MAX),
+            temp = SimConstants.clampf(SimConstants.safeDouble(d["temp"], 288.0), SimConstants.TEMP_MIN, SimConstants.TEMP_MAX),
+            insolation = max(SimConstants.safeDouble(d["insolation"], 0.0), 0.0),
+            habitability = SimConstants.clampf(SimConstants.safeDouble(d["habitability"], 0.0), 0.0, 1.0)
+        )
+    }
+}
+
+data class SpeciesData(
+    var id: String = "",
+    var name: String = "",
+    var tempOpt: Double = 290.0,
+    var sigma: Double = 25.0,
+    var population: Double = 100.0,
+    var growthRate: Double = 0.8,
+    var refugeType: String = "HYDROTHERMAL",
+    var refugeCap: Double = 0.0,
+    var refugeProtection: Double = 0.0,
+    var extinct: Boolean = false
+) {
+    val refugeFloor: Double
+        get() = max(SimConstants.safeDouble(refugeCap, 0.0), 0.0) *
+            SimConstants.clampf(SimConstants.safeDouble(refugeProtection, 0.0), 0.0, 1.0)
+
+    fun toDict(): Map<String, Any?> = linkedMapOf(
+        "id" to id,
+        "name" to name,
+        "temp_opt" to SimConstants.clampf(SimConstants.safeDouble(tempOpt, 290.0), SimConstants.TEMP_MIN, SimConstants.TEMP_MAX),
+        "sigma" to max(SimConstants.safeDouble(sigma, 25.0), 1.0),
+        "population" to max(SimConstants.safeDouble(population, 0.0), 0.0),
+        "growth_rate" to SimConstants.clampf(SimConstants.safeDouble(growthRate, 0.8), 0.0, 5.0),
+        "refuge_type" to refugeType,
+        "refuge_cap" to max(SimConstants.safeDouble(refugeCap, 0.0), 0.0),
+        "refuge_protection" to SimConstants.clampf(SimConstants.safeDouble(refugeProtection, 0.0), 0.0, 1.0),
+        "extinct" to extinct
+    )
+
+    companion object {
+        fun fromDict(d: Map<String, Any?>): SpeciesData = SpeciesData(
+            id = d["id"]?.toString() ?: "",
+            name = d["name"]?.toString() ?: "",
+            tempOpt = SimConstants.clampf(SimConstants.safeDouble(d["temp_opt"], 290.0), SimConstants.TEMP_MIN, SimConstants.TEMP_MAX),
+            sigma = max(SimConstants.safeDouble(d["sigma"], 25.0), 1.0),
+            population = max(SimConstants.safeDouble(d["population"], 0.0), 0.0),
+            growthRate = SimConstants.clampf(SimConstants.safeDouble(d["growth_rate"], 0.8), 0.0, 5.0),
+            refugeType = d["refuge_type"]?.toString() ?: "HYDROTHERMAL",
+            refugeCap = max(SimConstants.safeDouble(d["refuge_cap"], 0.0), 0.0),
+            refugeProtection = SimConstants.clampf(SimConstants.safeDouble(d["refuge_protection"], 0.0), 0.0, 1.0),
+            extinct = d["extinct"] as? Boolean ?: false
+        )
+    }
+}
+
+data class PlanetData(
+    var id: String = "",
+    var name: String = "",
+    var starId: String = "",
+    var distanceAu: Double = 1.0,
+    var eccentricity: Double = 0.0167,
+    var greenhouse: Double = 0.85,
+    var thermalInertia: Double = 1.1,
+    var exoplanetType: String = "ROCKY",
+    var isMoon: Boolean = false,
+    var hasRings: Boolean = false,
+    var moonCount: Int = 0,
+    var orbitAngle: Double = 0.0,
+    var radiusRel: Double = 1.0,
+    var gravity: Double = 1.0,
+    var atmosphere: Double = 1.0,
+    var waterResources: Double = 60.0,
+    var stability: Double = 80.0,
+    var biomeLabel: String = "Templado",
+    var lifeArchetype: String = "Sin vida",
+    var civStage: String = "Estéril",
+    var civSubtype: String = "Ninguno",
+    // Fase 5: Escalera evolutiva profunda de 13 etapas (0..12)
+    // 0=Estéril, 1=Química Prebiótica, 2=Microbiana, 3=Multicelular, 4=Flora,
+    // 5=Fauna, 6=Paleolítica, 7=Agrícola, 8=Clásica, 9=Industrial,
+    // 10=Digital, 11=Espacial, 12=Interplanetaria
+    var civRank: Int = 0,
+    var peakCivRank: Int = 0,
+    var stageProgress: Double = 0.0,     // 0..100 para el próximo escalón
+    var geologicalAgeMya: Double = 0.0,  // Millones de años acumulados
+    var statusTag: String = "Inerte",
+    var lastCause: String = "",
+    var prevPopulation: Double = 0.0,
+    var oxygenPct: Double = 1.0,
+    var magneticField: Double = 68.0,
+    var tectonics: Double = 55.0,
+    var radiation: Double = 18.0,
+    var pollution: Double = 0.0,
+    var societyUnity: Double = 72.0,
+    var scienceRate: Double = 1.0,
+    var floraLevel: Double = 0.0,
+    var faunaLevel: Double = 0.0,
+    var techLevel: Double = 0.0,
+    var satellites: Int = 0,
+    var ships: Int = 0,
+    var lifeSeeded: Boolean = false,
+    var dilemmaCooldown: Int = 10,
+    var pendingDilemmaId: String? = null,
+    var decisionsMade: Int = 0,
+    var currentGoalTitle: String = "Prepara el mundo",
+    var currentGoalHint: String = "Estabiliza agua y temperatura o pulsa Sembrar Vida",
+    var currentGoalProgress: Double = 0.0,
+    val activeTraits: MutableList<String> = mutableListOf(),
+    val craters: MutableList<CraterMark> = mutableListOf(),
+    val events: MutableList<String> = mutableListOf(),
+    val cells: MutableList<BiomeCell> = mutableListOf(),
+    val species: MutableList<SpeciesData> = mutableListOf()
+) {
+    val avgTemp: Double
+        get() = if (cells.isNotEmpty()) cells.sumOf { it.temp } / cells.size.toDouble() else 285.0
+
+    val avgTempC: Double
+        get() = avgTemp - 273.15
+
+    val totalPopulation: Double
+        get() = species.filter { !it.extinct }.sumOf { it.population }
+
+    fun addTrait(trait: String) {
+        if (trait.isNotBlank() && !activeTraits.contains(trait)) {
+            activeTraits.add(trait)
+        }
+    }
+
+    fun toDict(): Map<String, Any?> = linkedMapOf(
+        "id" to id,
+        "name" to name,
+        "star_id" to starId,
+        "distance_au" to SimConstants.clampf(SimConstants.safeDouble(distanceAu, 1.0), SimConstants.DIST_MIN_AU, SimConstants.DIST_MAX_AU),
+        "eccentricity" to SimConstants.clampf(SimConstants.safeDouble(eccentricity, 0.0), 0.0, 0.9),
+        "greenhouse" to SimConstants.clampf(SimConstants.safeDouble(greenhouse, 0.0), 0.0, 5.0),
+        "thermal_inertia" to SimConstants.clampf(SimConstants.safeDouble(thermalInertia, 1.0), 0.05, 5.0),
+        "exoplanet_type" to exoplanetType,
+        "is_moon" to isMoon,
+        "has_rings" to hasRings,
+        "moon_count" to moonCount.coerceIn(0, 4),
+        "orbit_angle" to SimConstants.safeDouble(orbitAngle, 0.0),
+        "radius_rel" to SimConstants.clampf(SimConstants.safeDouble(radiusRel, 1.0), 0.6, 1.65),
+        "gravity" to SimConstants.clampf(SimConstants.safeDouble(gravity, 1.0), 0.2, 3.5),
+        "atmosphere" to SimConstants.clampf(SimConstants.safeDouble(atmosphere, 1.0), 0.0, 3.0),
+        "water_resources" to SimConstants.clampf(SimConstants.safeDouble(waterResources, 50.0), 0.0, 100.0),
+        "stability" to SimConstants.clampf(SimConstants.safeDouble(stability, 80.0), 0.0, 100.0),
+        "biome_label" to biomeLabel,
+        "life_archetype" to lifeArchetype,
+        "civ_stage" to civStage,
+        "civ_subtype" to civSubtype,
+        "civ_rank" to civRank,
+        "peak_civ_rank" to peakCivRank,
+        "stage_progress" to SimConstants.clampf(stageProgress, 0.0, 100.0),
+        "geological_age_mya" to max(geologicalAgeMya, 0.0),
+        "status_tag" to statusTag,
+        "last_cause" to lastCause,
+        "oxygen_pct" to SimConstants.clampf(oxygenPct, 0.0, 45.0),
+        "magnetic_field" to SimConstants.clampf(magneticField, 0.0, 100.0),
+        "tectonics" to SimConstants.clampf(tectonics, 0.0, 100.0),
+        "radiation" to SimConstants.clampf(radiation, 0.0, 100.0),
+        "pollution" to SimConstants.clampf(pollution, 0.0, 100.0),
+        "society_unity" to SimConstants.clampf(societyUnity, 0.0, 100.0),
+        "science_rate" to SimConstants.clampf(scienceRate, 0.1, 3.0),
+        "flora_level" to SimConstants.clampf(floraLevel, 0.0, 100.0),
+        "fauna_level" to SimConstants.clampf(faunaLevel, 0.0, 100.0),
+        "tech_level" to SimConstants.clampf(techLevel, 0.0, 100.0),
+        "satellites" to satellites.coerceIn(0, 12),
+        "ships" to ships.coerceIn(0, 8),
+        "life_seeded" to lifeSeeded,
+        "dilemma_cooldown" to dilemmaCooldown.coerceAtLeast(0),
+        "pending_dilemma_id" to pendingDilemmaId,
+        "decisions_made" to decisionsMade.coerceAtLeast(0),
+        "active_traits" to activeTraits.toList(),
+        "craters" to craters.map { it.toDict() },
+        "events" to events.toList(),
+        "cells" to cells.map { it.toDict() },
+        "species" to species.map { it.toDict() }
+    )
+
+    companion object {
+        fun fromDict(d: Map<String, Any?>): PlanetData {
+            val rawCells = d["cells"] as? List<*> ?: emptyList<Any>()
+            val rawSpecies = d["species"] as? List<*> ?: emptyList<Any>()
+            val rawCraters = d["craters"] as? List<*> ?: emptyList<Any>()
+            return PlanetData(
+                id = d["id"]?.toString() ?: "",
+                name = d["name"]?.toString() ?: "",
+                starId = d["star_id"]?.toString() ?: "",
+                distanceAu = SimConstants.clampf(SimConstants.safeDouble(d["distance_au"], 1.0), SimConstants.DIST_MIN_AU, SimConstants.DIST_MAX_AU),
+                eccentricity = SimConstants.clampf(SimConstants.safeDouble(d["eccentricity"], 0.0), 0.0, 0.9),
+                greenhouse = SimConstants.clampf(SimConstants.safeDouble(d["greenhouse"], 0.0), 0.0, 5.0),
+                thermalInertia = SimConstants.clampf(SimConstants.safeDouble(d["thermal_inertia"], 1.0), 0.05, 5.0),
+                exoplanetType = d["exoplanet_type"]?.toString() ?: "ROCKY",
+                isMoon = d["is_moon"] as? Boolean ?: false,
+                hasRings = d["has_rings"] as? Boolean ?: false,
+                moonCount = SimConstants.safeDouble(d["moon_count"], 0.0).toInt().coerceIn(0, 4),
+                orbitAngle = SimConstants.safeDouble(d["orbit_angle"], 0.0),
+                radiusRel = SimConstants.clampf(SimConstants.safeDouble(d["radius_rel"], 1.0), 0.6, 1.65),
+                gravity = SimConstants.clampf(SimConstants.safeDouble(d["gravity"], 1.0), 0.2, 3.5),
+                atmosphere = SimConstants.clampf(SimConstants.safeDouble(d["atmosphere"], 1.0), 0.0, 3.0),
+                waterResources = SimConstants.clampf(SimConstants.safeDouble(d["water_resources"], 50.0), 0.0, 100.0),
+                stability = SimConstants.clampf(SimConstants.safeDouble(d["stability"], 80.0), 0.0, 100.0),
+                biomeLabel = d["biome_label"]?.toString() ?: "Templado",
+                lifeArchetype = d["life_archetype"]?.toString() ?: "Sin vida",
+                civStage = d["civ_stage"]?.toString() ?: "Estéril",
+                civSubtype = d["civ_subtype"]?.toString() ?: "Ninguno",
+                civRank = SimConstants.safeDouble(d["civ_rank"], 0.0).toInt().coerceIn(0, SimConstants.MAX_STAGE_RANK),
+                peakCivRank = SimConstants.safeDouble(d["peak_civ_rank"], 0.0).toInt().coerceIn(0, SimConstants.MAX_STAGE_RANK),
+                stageProgress = SimConstants.clampf(SimConstants.safeDouble(d["stage_progress"], 0.0), 0.0, 100.0),
+                geologicalAgeMya = max(SimConstants.safeDouble(d["geological_age_mya"], 0.0), 0.0),
+                statusTag = d["status_tag"]?.toString() ?: "Inerte",
+                lastCause = d["last_cause"]?.toString() ?: "",
+                oxygenPct = SimConstants.clampf(SimConstants.safeDouble(d["oxygen_pct"], 1.0), 0.0, 45.0),
+                magneticField = SimConstants.clampf(SimConstants.safeDouble(d["magnetic_field"], 68.0), 0.0, 100.0),
+                tectonics = SimConstants.clampf(SimConstants.safeDouble(d["tectonics"], 55.0), 0.0, 100.0),
+                radiation = SimConstants.clampf(SimConstants.safeDouble(d["radiation"], 18.0), 0.0, 100.0),
+                pollution = SimConstants.clampf(SimConstants.safeDouble(d["pollution"], 0.0), 0.0, 100.0),
+                societyUnity = SimConstants.clampf(SimConstants.safeDouble(d["society_unity"], 72.0), 0.0, 100.0),
+                scienceRate = SimConstants.clampf(SimConstants.safeDouble(d["science_rate"], 1.0), 0.1, 3.0),
+                floraLevel = SimConstants.clampf(SimConstants.safeDouble(d["flora_level"], 0.0), 0.0, 100.0),
+                faunaLevel = SimConstants.clampf(SimConstants.safeDouble(d["fauna_level"], 0.0), 0.0, 100.0),
+                techLevel = SimConstants.clampf(SimConstants.safeDouble(d["tech_level"], 0.0), 0.0, 100.0),
+                satellites = SimConstants.safeDouble(d["satellites"], 0.0).toInt().coerceIn(0, 12),
+                ships = SimConstants.safeDouble(d["ships"], 0.0).toInt().coerceIn(0, 8),
+                lifeSeeded = d["life_seeded"] as? Boolean ?: false,
+                dilemmaCooldown = SimConstants.safeDouble(d["dilemma_cooldown"], 10.0).toInt().coerceAtLeast(0),
+                pendingDilemmaId = d["pending_dilemma_id"]?.toString()?.takeIf { it.isNotEmpty() },
+                decisionsMade = SimConstants.safeDouble(d["decisions_made"], 0.0).toInt().coerceAtLeast(0),
+                activeTraits = SimConstants.safeStringList(d["active_traits"]),
+                craters = rawCraters.mapNotNull { (it as? Map<String, Any?>)?.let(CraterMark::fromDict) }.toMutableList(),
+                events = SimConstants.safeStringList(d["events"]),
+                cells = rawCells.mapNotNull { (it as? Map<String, Any?>)?.let(BiomeCell::fromDict) }.toMutableList(),
+                species = rawSpecies.mapNotNull { (it as? Map<String, Any?>)?.let(SpeciesData::fromDict) }.toMutableList()
+            )
+        }
+    }
+}
+
+data class EpochSnapshot(
+    var epoch: Int = 0,
+    val starStates: MutableMap<String, Map<String, Any?>> = linkedMapOf(),
+    val avgTemps: MutableMap<String, Double> = linkedMapOf(),
+    val survivors: MutableList<String> = mutableListOf(),
+    val refugesUsed: MutableList<String> = mutableListOf(),
+    val extinctionCauses: MutableList<String> = mutableListOf()
+) {
+    fun toDict(): Map<String, Any?> = linkedMapOf(
+        "epoch" to epoch,
+        "star_states" to starStates.mapValues { it.value.toMap() },
+        "avg_temps" to avgTemps.toMap(),
+        "survivors" to survivors.toList(),
+        "refuges_used" to refugesUsed.toList(),
+        "extinction_causes" to extinctionCauses.toList()
+    )
+
+    companion object {
+        fun fromDict(d: Map<String, Any?>): EpochSnapshot {
+            val starsRaw = d["star_states"] as? Map<*, *> ?: emptyMap<Any, Any>()
+            val starStates = linkedMapOf<String, Map<String, Any?>>()
+            starsRaw.forEach { (k, v) ->
+                if (k != null && v is Map<*, *>) {
+                    val inner = linkedMapOf<String, Any?>()
+                    v.forEach { (ik, iv) -> if (ik != null) inner[ik.toString()] = iv }
+                    starStates[k.toString()] = inner
+                }
+            }
+            val tempsRaw = d["avg_temps"] as? Map<*, *> ?: emptyMap<Any, Any>()
+            val avgTemps = linkedMapOf<String, Double>()
+            tempsRaw.forEach { (k, v) ->
+                if (k != null) avgTemps[k.toString()] = SimConstants.safeDouble(v, 0.0)
+            }
+            return EpochSnapshot(
+                epoch = SimConstants.safeDouble(d["epoch"], 0.0).toInt(),
+                starStates = starStates,
+                avgTemps = avgTemps,
+                survivors = SimConstants.safeStringList(d["survivors"]),
+                refugesUsed = SimConstants.safeStringList(d["refuges_used"]),
+                extinctionCauses = SimConstants.safeStringList(d["extinction_causes"])
+            )
+        }
+    }
+}
+
+data class WorldState(
+    var seedValue: Int = 42077,
+    var epoch: Int = 0,
+    var nextPlanetIndex: Int = 2,
+    var previousStarType: String = "YELLOW",
+    var starLocked: Boolean = true,
+    var boomBustCycles: Int = 0,
+    val codexUnlocked: MutableSet<String> = mutableSetOf(),
+    val globalLog: MutableList<String> = mutableListOf(),
+    val stars: MutableList<StarData> = mutableListOf(),
+    val planets: MutableList<PlanetData> = mutableListOf(),
+    val history: MutableList<EpochSnapshot> = mutableListOf()
+) {
+    fun toDict(): Map<String, Any?> = linkedMapOf(
+        "seed_value" to seedValue,
+        "epoch" to epoch,
+        "next_planet_index" to nextPlanetIndex,
+        "previous_star_type" to previousStarType,
+        "star_locked" to starLocked,
+        "boom_bust_cycles" to boomBustCycles,
+        "codex_unlocked" to codexUnlocked.toList(),
+        "global_log" to globalLog.toList(),
+        "stars" to stars.map { it.toDict() },
+        "planets" to planets.map { it.toDict() },
+        "history" to history.map { it.toDict() }
+    )
+
+    fun toJson(): String = JsonCodec.encodePretty(toDict())
+
+    companion object {
+        fun fromDict(d: Map<String, Any?>): WorldState {
+            val rawStars = d["stars"] as? List<*> ?: emptyList<Any>()
+            val rawPlanets = d["planets"] as? List<*> ?: emptyList<Any>()
+            val rawHistory = d["history"] as? List<*> ?: emptyList<Any>()
+            return WorldState(
+                seedValue = SimConstants.safeDouble(d["seed_value"], 42077.0).toInt(),
+                epoch = SimConstants.safeDouble(d["epoch"], 0.0).toInt(),
+                nextPlanetIndex = SimConstants.safeDouble(d["next_planet_index"], 2.0).toInt().coerceAtLeast(1),
+                previousStarType = d["previous_star_type"]?.toString() ?: "YELLOW",
+                starLocked = d["star_locked"] as? Boolean ?: true,
+                boomBustCycles = SimConstants.safeDouble(d["boom_bust_cycles"], 0.0).toInt().coerceAtLeast(0),
+                codexUnlocked = SimConstants.safeStringList(d["codex_unlocked"]).toMutableSet(),
+                globalLog = SimConstants.safeStringList(d["global_log"]),
+                stars = rawStars.mapNotNull { (it as? Map<String, Any?>)?.let(StarData::fromDict) }.toMutableList(),
+                planets = rawPlanets.mapNotNull { (it as? Map<String, Any?>)?.let(PlanetData::fromDict) }.toMutableList(),
+                history = rawHistory.mapNotNull { (it as? Map<String, Any?>)?.let(EpochSnapshot::fromDict) }.toMutableList()
+            )
+        }
+
+        fun fromJson(json: String): WorldState = fromDict(JsonCodec.parseObject(json))
+    }
+}
