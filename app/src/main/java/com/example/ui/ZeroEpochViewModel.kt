@@ -6,12 +6,15 @@ import androidx.lifecycle.viewModelScope
 import com.example.core.AudioEnvironment
 import com.example.core.CodexMilestone
 import com.example.core.ExoplanetPreset
+import com.example.core.LifeBranch
 import com.example.core.PlanetAudioEngine
 import com.example.core.PlanetData
 import com.example.core.PlanetSfx
 import com.example.core.SimDilemma
 import com.example.core.SimDilemmas
 import com.example.core.SimEngine
+import com.example.core.SimLifeBranches
+import com.example.core.SimTechTree
 import com.example.core.SimTestRunner
 import com.example.core.StarData
 import com.example.core.StarPreset
@@ -39,11 +42,10 @@ enum class AppTab {
 }
 
 enum class SimSpeed(val label: String, val multiplier: Float, val intervalMs: Long) {
-    PAUSE("Pausa", 0f, 0L),
-    ONE_X("1x", 1f, 1250L),
-    TWO_X("2x", 2f, 700L),
-    THREE_X("3x", 3f, 400L),
-    FOUR_X("4x", 4f, 240L),
+    PAUSE("II", 0f, 0L),
+    ONE_X("1x", 1f, 1200L),
+    TWO_X("2x", 2f, 650L),
+    THREE_X("3x", 3f, 380L),
     FIVE_X("5x", 5f, 140L)
 }
 
@@ -54,6 +56,7 @@ enum class ViewMode(val label: String) {
 
 enum class InspectorTab(val label: String) {
     ACTIONS("Acción"),
+    SCIENCE("Ciencia"),
     DATA("Datos"),
     EVENTS("Log"),
     CODEX("Códice")
@@ -81,6 +84,9 @@ data class ZeroEpochUiState(
     val telemetry: List<TelemetrySample> = emptyList(),
     val codex: List<CodexMilestone> = emptyList(),
     val activeDilemma: SimDilemma? = null,
+    val showLifeBranchPicker: Boolean = false,
+    val availableBranches: List<LifeBranch> = emptyList(),
+    val showAddPlanetPicker: Boolean = false,
     val eventBanner: String? = null,
     val testReport: TestSuiteReport? = null,
     val hasSavedFile: Boolean = false,
@@ -152,6 +158,7 @@ class ZeroEpochViewModel : ViewModel() {
         audioEngine.updateEnvironment(
             AudioEnvironment(
                 starType = star.starType,
+                planetType = planet.exoplanetType,
                 starLum = star.lum.toFloat(),
                 windSpeed = weather.windSpeed,
                 stormIntensity = weather.stormIntensity,
@@ -445,12 +452,100 @@ class ZeroEpochViewModel : ViewModel() {
     }
 
     fun seedLifeSelectedPlanet() {
-        val target = _uiState.value.selectedPlanet ?: return
-        val msg = SimEngine.seedLifeOnPlanet(_uiState.value.world, target)
+        val st = _uiState.value
+        val target = st.selectedPlanet ?: return
+        val star = st.world.stars.firstOrNull() ?: StarData()
+        if (target.exoplanetType == ExoplanetPreset.GAS_GIANT.id) {
+            showEventBanner("Un gigante gaseoso no puede albergar biosfera superficial")
+            return
+        }
+        if (target.civRank == 0 && target.lifeBranchId.isEmpty()) {
+            val branches = SimLifeBranches.branchesFor(star, target)
+            if (branches.isNotEmpty()) {
+                audioEngine.playSfx(PlanetSfx.CHOICE)
+                _uiState.update {
+                    it.copy(
+                        showLifeBranchPicker = true,
+                        availableBranches = branches
+                    )
+                }
+                return
+            }
+        }
+        val msg = SimEngine.seedLifeOnPlanet(st.world, target, target.lifeBranchId.ifEmpty { null })
         audioEngine.playSfx(PlanetSfx.SEED_LIFE)
         _uiState.update { it.copy(codex = SimEngine.evaluateCodex(it.world), viewMode = ViewMode.PLANET) }
         triggerVfx(PlanetVfxType.BIO_BLOOM, target)
         showEventBanner(msg)
+    }
+
+    fun confirmSeedLife(branchId: String) {
+        val st = _uiState.value
+        val target = st.selectedPlanet ?: return
+        val msg = SimEngine.seedLifeOnPlanet(st.world, target, branchId)
+        audioEngine.playSfx(PlanetSfx.BRANCH_CHOSEN)
+        _uiState.update {
+            it.copy(
+                showLifeBranchPicker = false,
+                codex = SimEngine.evaluateCodex(it.world),
+                viewMode = ViewMode.PLANET
+            )
+        }
+        triggerVfx(PlanetVfxType.BIO_BLOOM, target)
+        showEventBanner(msg)
+    }
+
+    fun dismissBranchPicker() {
+        _uiState.update { it.copy(showLifeBranchPicker = false) }
+    }
+
+    fun purchaseTech(techId: String) {
+        val st = _uiState.value
+        val target = st.selectedPlanet ?: return
+        val (ok, msg) = SimTechTree.purchase(st.world, target, techId)
+        if (ok) {
+            val star = st.world.stars.firstOrNull()
+            if (star != null) {
+                SimEngine.updateArchetypeAndCivilization(st.world, star, target, logEvents = false)
+            }
+            audioEngine.playSfx(PlanetSfx.TECH_UNLOCK)
+            triggerVfx(PlanetVfxType.SHIELD, target)
+            _uiState.update { it.copy(codex = SimEngine.evaluateCodex(it.world)) }
+        } else {
+            audioEngine.playSfx(PlanetSfx.CHOICE)
+        }
+        showEventBanner(msg)
+    }
+
+    fun openAddPlanetPicker() {
+        audioEngine.playSfx(PlanetSfx.CHOICE)
+        _uiState.update { it.copy(showAddPlanetPicker = true) }
+    }
+
+    fun dismissAddPlanetPicker() {
+        _uiState.update { it.copy(showAddPlanetPicker = false) }
+    }
+
+    fun addPlanet(preset: ExoplanetPreset) {
+        val st = _uiState.value
+        val added = SimEngine.addExoplanet(st.world, preset)
+        if (added == null) {
+            showEventBanner("El sistema alcanzó el máximo de 8 cuerpos")
+            _uiState.update { it.copy(showAddPlanetPicker = false) }
+            return
+        }
+        val weather = refreshWeather(st.world, added)
+        audioEngine.playSfx(PlanetSfx.PLANET_ADDED)
+        _uiState.update {
+            it.copy(
+                showAddPlanetPicker = false,
+                selectedBodyId = added.id,
+                weather = weather,
+                codex = SimEngine.evaluateCodex(it.world),
+                revision = it.revision + 1
+            )
+        }
+        showEventBanner("Añadido ${added.name} (${preset.label}) en órbita ${String.format(Locale.US, "%.2f", added.distanceAu)} AU")
     }
 
     fun strikeMeteorSelectedPlanet() {

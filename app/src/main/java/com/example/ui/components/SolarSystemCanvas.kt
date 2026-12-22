@@ -90,13 +90,13 @@ fun SolarSystemCanvas(
     val bodyPositions = remember { mutableMapOf<String, Offset>() }
     var starCenter by remember { mutableStateOf(Offset.Zero) }
 
-    LaunchedEffect(simSpeed) {
+    LaunchedEffect(Unit) {
         lastFrameNanos = 0L
-        while (simSpeed != SimSpeed.PAUSE) {
+        while (true) {
             withFrameNanos { nanos ->
                 if (lastFrameNanos != 0L) {
-                    val dt = ((nanos - lastFrameNanos) / 1_000_000_000.0).coerceIn(0.0, 0.08)
-                    val mult = simSpeed.multiplier.toDouble().coerceAtLeast(0.5)
+                    val dt = ((nanos - lastFrameNanos) / 1_000_000_000.0).coerceIn(0.0, 0.05)
+                    val mult = if (simSpeed == SimSpeed.PAUSE) 0.55 else 0.55 + simSpeed.multiplier * 0.45
                     simTimeSec += dt * mult
                 }
                 lastFrameNanos = nanos
@@ -140,6 +140,19 @@ fun SolarSystemCanvas(
             val r = 0.6f + (((s ushr 16) and 0xFF).toFloat() / 255f) * 1.6f
             val a = 0.14f + (((s ushr 8) and 0xFF).toFloat() / 255f) * 0.62f
             BackgroundStar(x, y, r, a)
+        }
+    }
+
+    val asteroidBelt = remember {
+        var s = 447182931L
+        List(92) {
+            s = s * 6364136223846793005L + 1442695040888963407L
+            val angle = (((s ushr 16) and 0xFFFF).toFloat() / 65535f) * (2f * PI.toFloat())
+            s = s * 6364136223846793005L + 1442695040888963407L
+            val jitter = (((s ushr 16) and 0xFF).toFloat() / 255f - 0.5f) * 0.14f
+            s = s * 6364136223846793005L + 1442695040888963407L
+            val size = 1.0f + (((s ushr 8) and 0xFF).toFloat() / 255f) * 1.6f
+            Triple(angle, jitter, size)
         }
     }
 
@@ -249,6 +262,19 @@ fun SolarSystemCanvas(
                 )
             }
 
+            // Cinturón de asteroides animado entre la zona habitable exterior y gigantes
+            val beltAu = (maxAu * 0.68).coerceIn(1.35, 2.35)
+            val beltR = auToRadius(beltAu)
+            asteroidBelt.forEach { (ang0, jitter, sz) ->
+                val a = ang0 + simTimeSec * 0.045
+                val rr = beltR + jitter * (maxOrbitR - minOrbitR) * 0.45f
+                drawCircle(
+                    color = Color(0xFF94A3B8).copy(alpha = 0.28f),
+                    radius = sz,
+                    center = Offset(cx + cos(a).toFloat() * rr, cy + sin(a).toFloat() * rr)
+                )
+            }
+
             // Órbitas y estelas suaves
             bodyPositions.clear()
             planets.forEach { planet ->
@@ -293,14 +319,19 @@ fun SolarSystemCanvas(
                 center = Offset(cx, cy)
             )
             if (star.starType != "OFF") {
-                for (ray in 0 until 8) {
-                    val a = ray * (PI / 4.0) + simTimeSec * 0.08
-                    val rayLen = starRadius * (1.35f + 0.18f * pulse)
+                for (ray in 0 until 12) {
+                    val a = ray * (PI / 6.0) + simTimeSec * 0.10
+                    val lenMult = if (ray % 2 == 0) 1.58f else 1.24f
+                    val rayLen = starRadius * (lenMult + 0.18f * pulse)
                     drawLine(
-                        color = starBaseColor.copy(alpha = 0.24f),
-                        start = Offset(cx + cos(a).toFloat() * starRadius * 0.8f, cy + sin(a).toFloat() * starRadius * 0.8f),
+                        brush = Brush.linearGradient(
+                            colors = listOf(starBaseColor.copy(alpha = if (ray % 2 == 0) 0.34f else 0.18f), Color.Transparent),
+                            start = Offset(cx + cos(a).toFloat() * starRadius * 0.72f, cy + sin(a).toFloat() * starRadius * 0.72f),
+                            end = Offset(cx + cos(a).toFloat() * rayLen, cy + sin(a).toFloat() * rayLen)
+                        ),
+                        start = Offset(cx + cos(a).toFloat() * starRadius * 0.72f, cy + sin(a).toFloat() * starRadius * 0.72f),
                         end = Offset(cx + cos(a).toFloat() * rayLen, cy + sin(a).toFloat() * rayLen),
-                        strokeWidth = 2.0f,
+                        strokeWidth = if (ray % 2 == 0) 2.6f else 1.6f,
                         cap = StrokeCap.Round
                     )
                 }
@@ -384,20 +415,33 @@ fun SolarSystemCanvas(
                     )
                 }
 
-                // Cuerpo planetario con sombreado direccional (luz mirando a la estrella)
-                val litCenter = Offset(px + toStarX * actualR * 0.45f, py + toStarY * actualR * 0.45f)
-                val darkSide = lerp(baseColor, Color(0xFF04070E), 0.76f)
+                // Cuerpo planetario con halo atmosférico sutil + sombreado direccional (luz hacia la estrella)
+                if (planet.atmosphere > 0.25 && planet.exoplanetType != ExoplanetPreset.GAS_GIANT.id) {
+                    drawCircle(
+                        color = baseColor.copy(alpha = 0.22f),
+                        radius = actualR * 1.24f,
+                        center = pos
+                    )
+                }
+                val litCenter = Offset(px + toStarX * actualR * 0.48f, py + toStarY * actualR * 0.48f)
+                val darkSide = lerp(baseColor, Color(0xFF03060D), 0.80f)
                 val litSide = if (star.starType == "OFF") lerp(baseColor, Color(0xFF334155), 0.45f)
-                else lerp(baseColor, Color.White, 0.36f)
+                else lerp(baseColor, Color.White, 0.40f)
 
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(litSide, baseColor, darkSide),
                         center = litCenter,
-                        radius = actualR * 1.65f
+                        radius = actualR * 1.58f
                     ),
                     radius = actualR,
                     center = pos
+                )
+                drawCircle(
+                    color = litSide.copy(alpha = 0.28f),
+                    radius = actualR,
+                    center = pos,
+                    style = Stroke(width = 1.1f)
                 )
 
                 // Lunas orbitales visibles
@@ -437,11 +481,12 @@ fun SolarSystemCanvas(
                     )
                 }
 
-                // Etiqueta limpia y breve
+                // Etiqueta limpia con etapa evolutiva
                 val suffix = when {
                     planet.statusTag == "Extinta" -> "EXT"
-                    planet.civStage == "Civilización" -> "CIV"
-                    planet.civStage == "Colapsada" -> "COL"
+                    planet.civRank >= 11 -> "ESP"
+                    planet.civRank >= 6 -> "CIV"
+                    planet.civRank >= 2 -> "BIO"
                     planet.isMoon -> "LUNA"
                     else -> ""
                 }
@@ -461,15 +506,15 @@ fun SolarSystemCanvas(
             if (_rev < 0) drawCircle(color = VioletDebt, radius = 0f, center = Offset.Zero)
         }
 
-        // Guía sutil superior izquierda
+        // Guía sutil inferior izquierda (sin solaparse con el pill superior del planeta)
         Text(
             text = if (star.starType == "OFF") "Sin luz solar · Refugios geotérmicos"
             else "Zona habitable en verde · ${planets.size} cuerpos",
             style = MaterialTheme.typography.labelSmall,
             color = TextMuted,
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .align(Alignment.BottomStart)
+                .padding(start = 12.dp, bottom = 58.dp)
         )
     }
 }

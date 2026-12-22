@@ -18,11 +18,15 @@ enum class PlanetSfx {
     STAGE_UP,
     DILEMMA,
     CHOICE,
-    COLLAPSE
+    COLLAPSE,
+    TECH_UNLOCK,
+    BRANCH_CHOSEN,
+    PLANET_ADDED
 }
 
 data class AudioEnvironment(
     val starType: String = StarPreset.YELLOW.id,
+    val planetType: String = ExoplanetPreset.ROCKY.id,
     val starLum: Float = 1.0f,
     val windSpeed: Float = 0.25f,
     val stormIntensity: Float = 0.15f,
@@ -140,9 +144,16 @@ class PlanetAudioEngine {
         var phasePad2 = 0.0
         var phaseSub = 0.0
         var phaseHum = 0.0
+        var phaseChime = 0.0
+        var chimeEnv = 0.0
+        var chimeFreq = 523.25
+        var chimeCooldown = SAMPLE_RATE
+        var crackleEnv = 0.0
+        var phaseThunder = 0.0
         var lpWind = 0.0
         var lpRumble = 0.0
         var lpRain = 0.0
+        var lpSurf = 0.0
         var rng = 0x5A3C91F2
         var masterGain = 0.0
         var frameIdx = 0L
@@ -185,6 +196,9 @@ class PlanetAudioEngine {
                         PlanetSfx.WATER -> (SAMPLE_RATE * 0.55).toInt()
                         PlanetSfx.WARM, PlanetSfx.COOL, PlanetSfx.STABILIZE -> (SAMPLE_RATE * 0.42).toInt()
                         PlanetSfx.CHOICE -> (SAMPLE_RATE * 0.16).toInt()
+                        PlanetSfx.TECH_UNLOCK -> (SAMPLE_RATE * 0.72).toInt()
+                        PlanetSfx.BRANCH_CHOSEN -> (SAMPLE_RATE * 0.85).toInt()
+                        PlanetSfx.PLANET_ADDED -> (SAMPLE_RATE * 0.58).toInt()
                     }
                     voices.add(ActiveVoice(sfx, 0, dur))
                 }
@@ -197,15 +211,29 @@ class PlanetAudioEngine {
                     StarPreset.OFF.id -> 55.0     // A1 remanente sombrío
                     else -> 98.0                  // G2 equilibrado
                 }
-                val fifthFreq = baseFreq * 1.498
+                val isOcean = e.planetType == ExoplanetPreset.OCEAN.id
+                val isVolcanic = e.planetType == ExoplanetPreset.VOLCANIC.id
+                val isIce = e.planetType == ExoplanetPreset.ICE.id
+                val isArid = e.planetType == ExoplanetPreset.ARID.id
+                val isGas = e.planetType == ExoplanetPreset.GAS_GIANT.id
+
+                val fifthFreq = when {
+                    isGas -> baseFreq * 1.334     // Cuarta densa tormentosa
+                    isVolcanic -> baseFreq * 1.06 // Segunda tensa magmática
+                    isIce -> baseFreq * 2.0       // Octava cristalina
+                    else -> baseFreq * 1.498      // Quinta limpia
+                }
                 val humFreq = 58.0 + e.smogDensity * 14.0
 
                 val windAmt = (0.04 + e.windSpeed * 0.14 + e.stormIntensity * 0.16).coerceIn(0.0, 0.34)
-                val rumbleAmt = (e.lavaPulse * 0.18 + e.stormIntensity * 0.05).coerceIn(0.0, 0.24)
+                val rumbleAmt = (e.lavaPulse * 0.18 + e.stormIntensity * 0.05 + if (isVolcanic) 0.14 else if (isGas) 0.09 else 0.0).coerceIn(0.0, 0.30)
                 val rainAmt = (e.stormIntensity * 0.09).coerceIn(0.0, 0.12)
                 val humAmt = if (e.civRank >= 9 || e.smogDensity > 0.25f) {
                     (0.02 + e.smogDensity * 0.06).coerceIn(0.0, 0.08)
                 } else 0.0
+
+                val iceScale = doubleArrayOf(587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66)
+                val bioScale = doubleArrayOf(293.66, 329.63, 392.0, 440.0, 523.25)
 
                 for (i in 0 until CHUNK_SAMPLES) {
                     frameIdx++
@@ -213,22 +241,31 @@ class PlanetAudioEngine {
 
                     val n = nextNoise()
 
-                    // Pad cósmico respiratorio muy sutil
-                    val breath = 0.78 + 0.22 * sin(frameIdx * 0.000085)
+                    // Pad cósmico con timbre propio por planeta
+                    val breath = 0.78 + 0.22 * sin(frameIdx * if (isGas) 0.00014 else 0.000085)
                     phasePad1 += TWO_PI * baseFreq / SAMPLE_RATE
                     phasePad2 += TWO_PI * fifthFreq / SAMPLE_RATE
                     phaseSub += TWO_PI * (baseFreq * 0.5) / SAMPLE_RATE
                     phaseHum += TWO_PI * humFreq / SAMPLE_RATE
+                    phaseThunder += TWO_PI * (baseFreq * 0.37) / SAMPLE_RATE
                     if (phasePad1 > TWO_PI) phasePad1 -= TWO_PI
                     if (phasePad2 > TWO_PI) phasePad2 -= TWO_PI
                     if (phaseSub > TWO_PI) phaseSub -= TWO_PI
                     if (phaseHum > TWO_PI) phaseHum -= TWO_PI
+                    if (phaseThunder > TWO_PI) phaseThunder -= TWO_PI
 
-                    val pad = (sin(phasePad1) * 0.06 + sin(phasePad2) * 0.032 + sin(phaseSub) * 0.042) *
-                        breath * (0.65 + e.starLum.coerceIn(0.2f, 1.2f) * 0.35)
+                    val padGain = when {
+                        isVolcanic -> 0.80
+                        isIce -> 0.68
+                        isGas -> 0.95
+                        isArid -> 0.82
+                        else -> 0.75
+                    }
+                    val pad = (sin(phasePad1) * 0.058 + sin(phasePad2) * 0.032 + sin(phaseSub) * 0.044) *
+                        breath * padGain * (0.65 + e.starLum.coerceIn(0.2f, 1.2f) * 0.35)
 
                     // Viento filtrado (filtro pasa-bajos que ondula despacio)
-                    val windCut = 0.022 + 0.018 * (sin(frameIdx * 0.00022) * 0.5 + 0.5) + e.windSpeed * 0.05
+                    val windCut = (if (isArid) 0.048 else 0.022) + 0.020 * (sin(frameIdx * 0.00024) * 0.5 + 0.5) + e.windSpeed * 0.05
                     lpWind += windCut * (n - lpWind)
 
                     // Lluvia fina / estática atmosférica
@@ -238,10 +275,67 @@ class PlanetAudioEngine {
                     // Estruendo tectónico / volcánico / tormenta grave
                     lpRumble += 0.009 * (n - lpRumble)
 
+                    // Firma sonora única por arquetipo planetario
+                    var worldLayer = 0.0
+                    when {
+                        isOcean -> {
+                            // Oleaje rítmico suave que sube y baja lentamente
+                            val waveLfo = (sin(frameIdx * 0.00042) * 0.5 + 0.5)
+                            lpSurf += (0.015 + waveLfo * 0.085) * (n - lpSurf)
+                            worldLayer = lpSurf * (0.06 + waveLfo * 0.16)
+                        }
+                        isVolcanic -> {
+                            // Crujidos de magma esporádicos sobre bajo profundo
+                            if (crackleEnv < 0.01 && (rng and 0x3FF) == 1) {
+                                crackleEnv = 0.45 + ((rng ushr 10) and 0xFF) / 512.0
+                            }
+                            crackleEnv *= 0.992
+                            worldLayer = n * crackleEnv * 0.14 + sin(phaseSub) * 0.035
+                        }
+                        isIce -> {
+                            // Campanas cristalinas pentatónicas espaciadas + silbido polar
+                            chimeCooldown--
+                            if (chimeCooldown <= 0) {
+                                chimeFreq = iceScale[((rng ushr 4) and 0x7FFF) % iceScale.size]
+                                chimeEnv = 0.095
+                                chimeCooldown = SAMPLE_RATE * (2 + ((rng ushr 11) and 0x3))
+                            }
+                            chimeEnv *= 0.99965
+                            phaseChime += TWO_PI * chimeFreq / SAMPLE_RATE
+                            if (phaseChime > TWO_PI) phaseChime -= TWO_PI
+                            worldLayer = sin(phaseChime) * chimeEnv
+                        }
+                        isArid -> {
+                            // Ráfagas cálidas del desierto con quinta hueca
+                            val gust = (sin(frameIdx * 0.00018) * 0.5 + 0.5)
+                            worldLayer = lpWind * gust * 0.12 + sin(phasePad2 * 0.5) * 0.025
+                        }
+                        isGas -> {
+                            // Órgano tormentoso grave + truenos lejanos
+                            val swell = (sin(frameIdx * 0.00028) * 0.5 + 0.5)
+                            worldLayer = sin(phaseThunder) * 0.065 * swell + lpRumble * swell * 0.24
+                        }
+                        else -> {
+                            // Rocoso / Super-Tierra: armónicos biológicos que florecen según civRank
+                            if (e.civRank >= 2) {
+                                chimeCooldown--
+                                if (chimeCooldown <= 0) {
+                                    chimeFreq = bioScale[((rng ushr 4) and 0x7FFF) % bioScale.size]
+                                    chimeEnv = (0.022 + e.civRank * 0.0045).coerceAtMost(0.08)
+                                    chimeCooldown = (SAMPLE_RATE * (4.2 - e.civRank * 0.18).coerceAtLeast(1.8)).toInt()
+                                }
+                                chimeEnv *= 0.99972
+                                phaseChime += TWO_PI * chimeFreq / SAMPLE_RATE
+                                if (phaseChime > TWO_PI) phaseChime -= TWO_PI
+                                worldLayer = sin(phaseChime) * chimeEnv
+                            }
+                        }
+                    }
+
                     // Zumbido industrial sutil si hay smog o era industrial
                     val hum = sin(phaseHum) * humAmt
 
-                    var sample = pad + lpWind * windAmt + rain + lpRumble * rumbleAmt * 2.2 + hum
+                    var sample = pad + lpWind * windAmt + rain + lpRumble * rumbleAmt * 2.1 + hum + worldLayer
 
                     // Mezclar voces SFX activas
                     if (voices.isNotEmpty()) {
@@ -336,6 +430,29 @@ class PlanetAudioEngine {
                 val env = exp(-p * 1.9)
                 val f = 180.0 * (1.0 - p * 0.65)
                 (sin(TWO_PI * f * t) * 0.20 + sin(TWO_PI * (f * 1.06) * t) * 0.14 + lowNoise * 0.22) * env
+            }
+            PlanetSfx.TECH_UNLOCK -> {
+                val step = when {
+                    p < 0.30 -> 523.25
+                    p < 0.60 -> 659.25
+                    else -> 987.77
+                }
+                val env = sin(p * PI) * 0.92
+                (sin(TWO_PI * step * t) * 0.15 + sin(TWO_PI * step * 1.5 * t) * 0.08) * env
+            }
+            PlanetSfx.BRANCH_CHOSEN -> {
+                val step = when {
+                    p < 0.33 -> 392.0
+                    p < 0.66 -> 523.25
+                    else -> 659.25
+                }
+                val env = sin(p * PI) * exp(-p * 0.8)
+                (sin(TWO_PI * step * t) * 0.17 + sin(TWO_PI * step * 2.0 * t) * 0.07) * env
+            }
+            PlanetSfx.PLANET_ADDED -> {
+                val env = sin(p * PI) * exp(-p * 1.8)
+                val f = 220.0 + p * 220.0
+                (sin(TWO_PI * f * t) * 0.16 + sin(TWO_PI * (f * 1.5) * t) * 0.08) * env
             }
         }
     }

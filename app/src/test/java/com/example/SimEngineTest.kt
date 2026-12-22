@@ -133,4 +133,58 @@ class SimEngineTest {
         assertEquals("Smog denso", smogW.label)
         assertEquals(2, smogW.severity)
     }
+
+    @Test
+    fun phase7LifeBranchesTechTreeAndNonRepeatingDilemmasWork() {
+        val world = SimEngine.createGenesisWorld(StarPreset.YELLOW, ExoplanetPreset.OCEAN, 1.05, false)
+        val star = world.stars[0]
+        val planet = world.planets[0]
+
+        // Ramas de vida específicas del planeta y clima
+        val branches = com.example.core.SimLifeBranches.branchesFor(star, planet)
+        assertTrue("Debe ofrecer al menos 2 ramas evolutivas", branches.size >= 2)
+        val chosen = branches.first()
+        SimEngine.seedLifeOnPlanet(world, planet, chosen.id)
+        assertEquals(chosen.id, planet.lifeBranchId)
+        assertEquals(chosen.name, planet.lifeBranchName)
+        assertTrue("Debe registrar el rasgo del linaje", planet.activeTraits.contains(chosen.traitLabel))
+
+        // Producción de Biomasa y Ciencia por era
+        repeat(5) { SimEngine.advanceEpoch(world, 1.0) }
+        assertTrue("Debe generar Biomasa", planet.biomass > 0.0)
+        assertTrue("Debe generar Puntos de Ciencia", planet.sciencePoints > 0.0)
+
+        // Árbol de tecnologías: requisito bloquea nivel 2, nivel 1 se compra al instante y aplica efecto
+        val tier2 = com.example.core.SimTechTree.getById("magneto_coil")!!
+        planet.sciencePoints = 100.0
+        planet.biomass = 100.0
+        assertFalse("Nivel 2 no debe comprarse sin requisito", com.example.core.SimTechTree.canUnlock(planet, tier2))
+        val (ok1, _) = com.example.core.SimTechTree.purchase(world, planet, "thermal_mirrors")
+        assertTrue("Debe comprar tech Nivel 1", ok1)
+        assertTrue("Debe marcar tech como activa", planet.unlockedTechs.contains("thermal_mirrors"))
+        assertTrue("Tras requisito debe poder comprarse Nivel 2", com.example.core.SimTechTree.canUnlock(planet, tier2))
+        val prevMag = planet.magneticField
+        val (ok2, _) = com.example.core.SimTechTree.purchase(world, planet, "magneto_coil")
+        assertTrue(ok2)
+        assertTrue("Anillo Magnetosférico debe aumentar escudo magnético", planet.magneticField > prevMag)
+
+        // Dilemas no repetitivos consecutivos (seenDilemmaIds)
+        val pickedIds = mutableListOf<String>()
+        repeat(8) {
+            val d = SimDilemmas.pickContextualDilemma(star, planet)
+            assertNotNull(d)
+            pickedIds.add(d!!.id)
+            planet.seenDilemmaIds.add(d.id)
+        }
+        assertEquals("No debe repetir dilemas mientras haya inéditos", pickedIds.size, pickedIds.toSet().size)
+
+        // Serialización round-trip preserva campos de Fase 7
+        val restored = WorldState.fromJson(world.toJson())
+        val rp = restored.planets[0]
+        assertEquals(chosen.id, rp.lifeBranchId)
+        assertEquals(planet.unlockedTechs, rp.unlockedTechs)
+        assertEquals(planet.seenDilemmaIds.toSet(), rp.seenDilemmaIds.toSet())
+        assertEquals(planet.biomass, rp.biomass, 0.01)
+        assertEquals(planet.sciencePoints, rp.sciencePoints, 0.01)
+    }
 }

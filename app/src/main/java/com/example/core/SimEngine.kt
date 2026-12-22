@@ -286,10 +286,19 @@ object SimEngine {
         val polPenalty = if (planet.pollution > 40.0) -((planet.pollution - 40.0) * 0.06) else 0.0
         val greenBonus = if (planet.activeTraits.contains("Industria Verde")) 0.7 else 0.0
         val cryoBonus = if (planet.activeTraits.contains("Criosueño") && planet.avgTemp < 255.0) 0.8 else 0.0
+        val techStab = (if (planet.unlockedTechs.contains("thermal_mirrors")) 0.45 else 0.0) +
+            (if (planet.unlockedTechs.contains("mycelial_lungs")) 0.45 else 0.0)
         val recovery = if (planet.stability < 74.0 && planet.pollution < 45.0 && planet.radiation < 48.0) 0.65 else 0.15
 
+        if (planet.unlockedTechs.contains("mycelial_lungs")) {
+            planet.pollution = SimConstants.clampf(planet.pollution - 0.65, 0.0, 100.0)
+        }
+        if (planet.unlockedTechs.contains("clean_geoeng")) {
+            planet.pollution = SimConstants.clampf(planet.pollution - 1.15, 0.0, 100.0)
+        }
+
         planet.stability = SimConstants.clampf(
-            planet.stability + atmBonus - debtPenalty * 0.2 + radPenalty + polPenalty + greenBonus + cryoBonus + recovery,
+            planet.stability + atmBonus - debtPenalty * 0.2 + radPenalty + polPenalty + greenBonus + cryoBonus + techStab + recovery,
             0.0,
             100.0
         )
@@ -347,6 +356,28 @@ object SimEngine {
                 planet.civRank <= 7 -> 0.12
                 else -> 0.004
             }
+
+            // Producción orgánica de Biomasa y Puntos de Ciencia (sin anuncios ni pagos)
+            val branch = SimLifeBranches.getById(planet.lifeBranchId)
+            val branchBio = branch?.biomassMult ?: 1.0
+            val branchSci = branch?.scienceMult ?: 1.0
+            val techBio = (if (planet.unlockedTechs.contains("deep_chloroplasts")) 1.30 else 1.0) *
+                (if (planet.unlockedTechs.contains("bio_domes")) 1.20 else 1.0)
+            val techSci = (if (planet.unlockedTechs.contains("fossil_archives")) 1.28 else 1.0) *
+                (if (planet.unlockedTechs.contains("observatory_net")) 1.40 else 1.0)
+
+            val envQuality = (planet.stability / 80.0).coerceIn(0.25, 1.35)
+            val bioRaw = if (planet.civRank >= 1) {
+                (2.2 + planet.civRank * 0.75 + planet.floraLevel * 0.055 + planet.waterResources * 0.025) * envQuality * branchBio * techBio
+            } else {
+                0.8 * envQuality
+            }
+            val sciRaw = (1.6 + planet.civRank * 0.95 + (if (planet.decisionsMade > 0) 0.4 else 0.0)) * starPreset.evolutionFactor * branchSci * techSci
+
+            planet.biomassPerEra = SimConstants.clampf(bioRaw, 0.0, 60.0)
+            planet.sciencePerEra = SimConstants.clampf(sciRaw, 0.0, 60.0)
+            planet.biomass = (planet.biomass + planet.biomassPerEra).coerceAtMost(9999.0)
+            planet.sciencePoints = (planet.sciencePoints + planet.sciencePerEra).coerceAtMost(9999.0)
 
             // Multiplicador global pausado según estrella, ciencia y estabilidad
             val stabMult = (planet.stability / 72.0).coerceIn(0.25, 1.30)
@@ -552,15 +583,16 @@ object SimEngine {
                 eventPair = "Era $epoch: Regresión en ${planet.name} (${stageLabel(prevRank)} → Fauna) por $cause" to true
             }
 
-            // === DISPARO DE DILEMAS INTERACTIVOS ===
+            // === DISPARO DE DILEMAS INTERACTIVOS SIN REPETICIÓN ===
             if (planet.pendingDilemmaId == null && planet.civRank >= 1) {
                 planet.dilemmaCooldown = (planet.dilemmaCooldown - 1).coerceAtLeast(0)
-                val crisisHit = (planet.pollution >= 58.0 && planet.civRank >= 8) || (planet.societyUnity <= 38.0 && planet.civRank >= 7)
+                val crisisHit = (planet.pollution >= 62.0 && planet.civRank >= 8 && !planet.seenDilemmaIds.contains("pollution_emergency")) ||
+                    (planet.societyUnity <= 36.0 && planet.civRank >= 7 && !planet.seenDilemmaIds.contains("unity_revolt"))
                 if (planet.dilemmaCooldown == 0 || crisisHit) {
                     val chosen = SimDilemmas.pickContextualDilemma(star, planet)
                     if (chosen != null) {
                         planet.pendingDilemmaId = chosen.id
-                        planet.dilemmaCooldown = 16
+                        planet.dilemmaCooldown = 14
                     }
                 }
             }
@@ -966,15 +998,28 @@ object SimEngine {
         return speciesName
     }
 
-    fun seedLifeOnPlanet(state: WorldState, planet: PlanetData): String {
+    fun seedLifeOnPlanet(state: WorldState, planet: PlanetData, branchId: String? = null): String {
         if (planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id) {
             return "${planet.name} es un Gigante Gaseoso: no admite vida superficial"
         }
         val star = state.stars.firstOrNull() ?: return ""
-        val speciesName = spawnMicrobes(state, star, planet, bySeeding = true)
+        val chosenBranch = SimLifeBranches.getById(branchId)
+            ?: SimLifeBranches.branchesFor(star, planet).firstOrNull()
+
+        if (chosenBranch != null && planet.lifeBranchId.isEmpty()) {
+            planet.lifeBranchId = chosenBranch.id
+            planet.lifeBranchName = chosenBranch.name
+            planet.addTrait(chosenBranch.traitLabel)
+            planet.oxygenPct = SimConstants.clampf(planet.oxygenPct + chosenBranch.o2Bonus * 8.0, 0.0, 38.0)
+        }
+
+        val speciesName = chosenBranch?.name ?: spawnMicrobes(state, star, planet, bySeeding = true)
+        spawnMicrobes(state, star, planet, bySeeding = true)
         planet.stability = SimConstants.clampf(planet.stability + 6.0, 0.0, 100.0)
-        planet.dilemmaCooldown = planet.dilemmaCooldown.coerceAtMost(8)
-        val msg = "Era ${state.epoch}: Sembrada $speciesName en ${planet.name}"
+        planet.biomass = (planet.biomass + 18.0).coerceAtMost(9999.0)
+        planet.sciencePoints = (planet.sciencePoints + 12.0).coerceAtMost(9999.0)
+        planet.dilemmaCooldown = planet.dilemmaCooldown.coerceAtMost(7)
+        val msg = "Era ${state.epoch}: Sembrada «$speciesName» en ${planet.name}"
         appendPlanetEvent(planet, msg)
         appendGlobalEvent(state, msg)
         updateArchetypeAndCivilization(state, star, planet, logEvents = false)

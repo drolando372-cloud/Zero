@@ -39,10 +39,12 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Whatshot
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -73,10 +75,15 @@ import com.example.ui.InspectorTab
 import com.example.ui.SimSpeed
 import com.example.ui.ViewMode
 import com.example.ui.ZeroEpochUiState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.Brush
 import com.example.ui.components.DilemmaOverlay
+import com.example.ui.components.LifeBranchDialog
 import com.example.ui.components.PlanetFocusCanvas
 import com.example.ui.components.SolarSystemCanvas
 import com.example.ui.components.StatusPill
+import com.example.ui.components.TechTreeTab
 import com.example.ui.theme.BioEmerald
 import com.example.ui.theme.CosmicBackground
 import com.example.ui.theme.CosmicOutline
@@ -101,7 +108,6 @@ fun SandboxScreen(
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onZoomChange: (Float) -> Unit,
-    onAdvanceEra: (Int) -> Unit,
     onSelectSpeed: (SimSpeed) -> Unit,
     onSelectInspectorTab: (InspectorTab) -> Unit,
     onResolveDilemma: (String) -> Unit,
@@ -111,6 +117,12 @@ fun SandboxScreen(
     onEnrichAtmosphere: () -> Unit,
     onStabilize: () -> Unit,
     onSeedLife: () -> Unit,
+    onConfirmSeedLife: (String) -> Unit,
+    onDismissBranchPicker: () -> Unit,
+    onPurchaseTech: (String) -> Unit,
+    onOpenAddPlanet: () -> Unit,
+    onDismissAddPlanet: () -> Unit,
+    onAddPlanet: (ExoplanetPreset) -> Unit,
     onMeteor: () -> Unit,
     onSave: () -> Unit,
     onLoad: () -> Unit,
@@ -150,7 +162,7 @@ fun SandboxScreen(
                     star = star,
                     planets = uiState.world.planets,
                     selectedBodyId = planet.id,
-                    simSpeed = com.example.ui.SimSpeed.PAUSE, // el sistema muestra posición orbital calmada
+                    simSpeed = uiState.simSpeed,
                     revision = uiState.revision,
                     meteorPlanetId = uiState.meteorPlanetId,
                     meteorTick = uiState.meteorTick,
@@ -301,7 +313,33 @@ fun SandboxScreen(
                 }
             }
 
-            // Barra inferior de tiempo compacta: ERA + Pausa | 1x–5x + Saltos +1 / +5 (sin recortes)
+            // Botón compacto "+ Planeta" visible en vista de Sistema Solar
+            if (uiState.viewMode == ViewMode.SYSTEM && uiState.world.planets.size < 8) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 10.dp, bottom = 54.dp)
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(CosmicSurface.copy(alpha = 0.92f))
+                        .border(1.dp, BioEmerald.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
+                        .clickable { onOpenAddPlanet() }
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                        .testTag("add_planet_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = "Añadir planeta", tint = BioEmerald, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = "Planeta",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = BioEmerald,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            // Barra inferior de tiempo limpia: E000 + II | 1x | 2x | 3x | 5x
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -310,14 +348,14 @@ fun SandboxScreen(
                     .background(CosmicSurface.copy(alpha = 0.92f))
                     .border(1.dp, CosmicOutline.copy(alpha = 0.85f), RoundedCornerShape(14.dp))
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 6.dp, vertical = 1.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val ageText = if (planet.geologicalAgeMya < 1.0) {
                     String.format(Locale.US, "E%03d", uiState.world.epoch)
                 } else {
-                    String.format(Locale.US, "E%03d·%.0fM", uiState.world.epoch, planet.geologicalAgeMya)
+                    String.format(Locale.US, "E%03d · %.0fM", uiState.world.epoch, planet.geologicalAgeMya)
                 }
                 Text(
                     text = ageText,
@@ -325,7 +363,7 @@ fun SandboxScreen(
                     color = SolarAmber,
                     maxLines = 1,
                     softWrap = false,
-                    modifier = Modifier.padding(end = 3.dp)
+                    modifier = Modifier.padding(end = 4.dp)
                 )
                 SimSpeed.entries.forEach { spd ->
                     val active = uiState.simSpeed == spd
@@ -336,45 +374,18 @@ fun SandboxScreen(
                             .background(if (active) SolarAmber.copy(alpha = 0.24f) else CosmicSurfaceHigh.copy(alpha = 0.65f))
                             .border(1.dp, if (active) SolarAmber else Color.Transparent, RoundedCornerShape(8.dp))
                             .clickable { onSelectSpeed(spd) }
-                            .padding(horizontal = 6.dp, vertical = 5.dp)
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
                             .testTag("speed_${spd.name.lowercase()}"),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (spd == SimSpeed.PAUSE) "II" else spd.label,
+                            text = spd.label,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = if (active) SolarAmber else TextSecondary,
                             maxLines = 1,
                             softWrap = false
                         )
                     }
-                }
-                Spacer(Modifier.width(1.dp))
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(BioEmerald.copy(alpha = 0.20f))
-                        .border(1.dp, BioEmerald, RoundedCornerShape(8.dp))
-                        .clickable { onAdvanceEra(1) }
-                        .padding(horizontal = 7.dp, vertical = 5.dp)
-                        .testTag("advance_era_1"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("+1", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = BioEmerald, maxLines = 1, softWrap = false)
-                }
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(OrbitalCyan.copy(alpha = 0.20f))
-                        .border(1.dp, OrbitalCyan, RoundedCornerShape(8.dp))
-                        .clickable { onAdvanceEra(5) }
-                        .padding(horizontal = 7.dp, vertical = 5.dp)
-                        .testTag("advance_era_5"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("+5", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = OrbitalCyan, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -476,7 +487,50 @@ fun SandboxScreen(
                 }
             }
 
-            // 4 pestañas compactas y legibles sin recorte
+            // Píldoras compactas de Biomasa y Ciencia (tocables para abrir árbol tecnológico)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(BioEmerald.copy(alpha = 0.11f))
+                        .border(1.dp, BioEmerald.copy(alpha = 0.45f), RoundedCornerShape(9.dp))
+                        .clickable { onSelectInspectorTab(InspectorTab.SCIENCE) }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .testTag("resource_pill_biomass"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Eco, contentDescription = null, tint = BioEmerald, modifier = Modifier.size(13.dp))
+                        Text(String.format(Locale.US, "%.0f Bio", planet.biomass), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = BioEmerald, maxLines = 1)
+                    }
+                    Text(String.format(Locale.US, "+%.1f", planet.biomassPerEra), style = MaterialTheme.typography.labelSmall, color = TextSecondary, maxLines = 1)
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(OrbitalCyan.copy(alpha = 0.11f))
+                        .border(1.dp, OrbitalCyan.copy(alpha = 0.45f), RoundedCornerShape(9.dp))
+                        .clickable { onSelectInspectorTab(InspectorTab.SCIENCE) }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .testTag("resource_pill_science"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Science, contentDescription = null, tint = OrbitalCyan, modifier = Modifier.size(13.dp))
+                        Text(String.format(Locale.US, "%.0f Sci", planet.sciencePoints), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = OrbitalCyan, maxLines = 1)
+                    }
+                    Text(String.format(Locale.US, "+%.1f", planet.sciencePerEra), style = MaterialTheme.typography.labelSmall, color = TextSecondary, maxLines = 1)
+                }
+            }
+
+            // 5 pestañas compactas y legibles sin recorte
             SecondaryTabRow(
                 selectedTabIndex = uiState.inspectorTab.ordinal,
                 containerColor = CosmicSurface,
@@ -518,6 +572,10 @@ fun SandboxScreen(
                         onSeedLife = onSeedLife,
                         onMeteor = onMeteor
                     )
+                    InspectorTab.SCIENCE -> TechTreeTab(
+                        planet = planet,
+                        onPurchaseTech = onPurchaseTech
+                    )
                     InspectorTab.DATA -> DataTabContent(star = star, planet = planet)
                     InspectorTab.EVENTS -> EventsTabContent(events = planet.events.ifEmpty { uiState.world.globalLog })
                     InspectorTab.CODEX -> CodexTabContent(codex = uiState.codex, boomBustCycles = uiState.world.boomBustCycles)
@@ -531,6 +589,25 @@ fun SandboxScreen(
             DilemmaOverlay(
                 dilemma = dilemma,
                 onChoose = onResolveDilemma
+            )
+        }
+
+        // Selector de rama evolutiva al sembrar vida en un mundo estéril
+        if (uiState.showLifeBranchPicker) {
+            LifeBranchDialog(
+                planetName = planet.name,
+                planetTypeLabel = planetPreset.label,
+                branches = uiState.availableBranches,
+                onSelectBranch = onConfirmSeedLife,
+                onDismiss = onDismissBranchPicker
+            )
+        }
+
+        // Selector de nuevo planeta desde la vista del Sistema Solar
+        if (uiState.showAddPlanetPicker) {
+            AddPlanetDialog(
+                onSelectPreset = onAddPlanet,
+                onDismiss = onDismissAddPlanet
             )
         }
     }
@@ -553,15 +630,48 @@ private fun ActionsTabContent(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        // Resumen instantáneo para tomar decisiones
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        // Barras compactas de zona óptima (inspiradas en TerraGenesis)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(CosmicSurfaceHigh.copy(alpha = 0.8f))
+                .border(1.dp, CosmicOutline.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            MiniStatBadge("Agua", "${planet.waterResources.toInt()}%", OrbitalCyan, Modifier.weight(1f))
-            MiniStatBadge("O₂", "${String.format(Locale.US, "%.0f", planet.oxygenPct)}%", BioEmerald, Modifier.weight(1f))
-            MiniStatBadge("Estab.", "${planet.stability.toInt()}%", if (planet.stability < 40) SolarCrimson else HydroTeal, Modifier.weight(1f))
-            MiniStatBadge("Crát.", "${planet.craters.size}", SolarAmber, Modifier.weight(1f))
+            OptimalRangeBar(
+                label = "Temp.",
+                valueText = String.format(Locale.US, "%.0f°C", planet.avgTempC),
+                fraction = ((planet.avgTemp - 180.0) / 220.0).toFloat(),
+                targetFraction = ((288.0 - 180.0) / 220.0).toFloat(),
+                accent = when {
+                    planet.avgTemp < 252.0 -> PolarIce
+                    planet.avgTemp > 322.0 -> SolarCrimson
+                    else -> BioEmerald
+                }
+            )
+            OptimalRangeBar(
+                label = "Presión",
+                valueText = String.format(Locale.US, "%.2f bar", planet.atmosphere),
+                fraction = (planet.atmosphere / 2.0).toFloat(),
+                targetFraction = 0.50f,
+                accent = OrbitalCyan
+            )
+            OptimalRangeBar(
+                label = "O₂",
+                valueText = String.format(Locale.US, "%.1f%%", planet.oxygenPct),
+                fraction = (planet.oxygenPct / 30.0).toFloat(),
+                targetFraction = 0.70f,
+                accent = BioEmerald
+            )
+            OptimalRangeBar(
+                label = "Agua",
+                valueText = String.format(Locale.US, "%.0f%%", planet.waterResources),
+                fraction = (planet.waterResources / 100.0).toFloat(),
+                targetFraction = 0.65f,
+                accent = HydroTeal
+            )
         }
 
         // Acción principal: Sembrar Vida
@@ -579,7 +689,7 @@ private fun ActionsTabContent(
             Icon(Icons.Filled.Eco, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(
-                text = if (planet.civRank == 0) "Sembrar Vida (Iniciar Biosfera)" else "Reforzar Biosfera",
+                text = if (planet.civRank == 0) "Sembrar Vida (Elegir Linaje)" else "Reforzar Biosfera",
                 style = MaterialTheme.typography.labelLarge
             )
         }
@@ -596,6 +706,137 @@ private fun ActionsTabContent(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             PlanetActionBtn("Estabilizar", Icons.Filled.Shield, BioEmerald, onStabilize, "action_stabilize", Modifier.weight(1f))
             PlanetActionBtn("Asteroide", Icons.Filled.CrisisAlert, SolarCrimson, onMeteor, "action_meteor", Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun OptimalRangeBar(
+    label: String,
+    valueText: String,
+    fraction: Float,
+    targetFraction: Float,
+    accent: Color
+) {
+    val f = fraction.coerceIn(0.02f, 1f)
+    val t = targetFraction.coerceIn(0.08f, 0.92f)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = TextMuted, modifier = Modifier.width(44.dp), maxLines = 1)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(CosmicBackground)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(accent)
+            )
+            // Marca vertical de zona óptima objetivo
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(t)
+                    .fillMaxHeight()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(Color.White.copy(alpha = 0.85f))
+                )
+            }
+        }
+        Text(
+            text = valueText,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = accent,
+            modifier = Modifier.width(50.dp),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun AddPlanetDialog(
+    onSelectPreset: (ExoplanetPreset) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF03060E).copy(alpha = 0.78f))
+            .clickable(enabled = false) { }
+            .padding(16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 520.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Brush.verticalGradient(listOf(CosmicSurfaceHigh, CosmicSurface)))
+                .border(1.5.dp, OrbitalCyan.copy(alpha = 0.8f), RoundedCornerShape(20.dp))
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Public, contentDescription = null, tint = OrbitalCyan, modifier = Modifier.size(20.dp))
+                    Text(
+                        text = "Añadir planeta al sistema",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = TextPrimary
+                    )
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.testTag("add_planet_close")) {
+                    Icon(Icons.Filled.Close, contentDescription = "Cerrar selector de planeta", tint = TextMuted)
+                }
+            }
+            ExoplanetPreset.entries.chunked(2).forEach { pair ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { preset ->
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(CosmicOutline.copy(alpha = 0.25f))
+                                .border(1.dp, OrbitalCyan.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                .clickable { onSelectPreset(preset) }
+                                .padding(horizontal = 10.dp, vertical = 9.dp)
+                                .testTag("add_preset_${preset.id}"),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = preset.label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = TextPrimary,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = preset.shortDesc,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary,
+                                maxLines = 2
+                            )
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
         }
     }
 }
@@ -661,7 +902,11 @@ private fun DataTabContent(star: StarData, planet: PlanetData) {
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             DataCell("Arquetipo vida", planet.lifeArchetype, HydroTeal, Modifier.weight(1f))
+            DataCell("Linaje elegido", planet.lifeBranchName.ifEmpty { "Sin sembrar" }, BioEmerald, Modifier.weight(1f))
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             DataCell("Civilización", if (planet.civSubtype == "Ninguno") planet.civStage else "${planet.civStage} · ${planet.civSubtype}", SolarAmber, Modifier.weight(1f))
+            DataCell("Investigaciones", "${planet.unlockedTechs.size}/10 activas", OrbitalCyan, Modifier.weight(1f))
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             DataCell("Bioma", planet.biomeLabel, OrbitalCyan, Modifier.weight(1f))

@@ -96,7 +96,7 @@ fun PlanetFocusCanvas(
     val vfxProgress = remember { Animatable(1f) }
     val shakeAnim = remember { Animatable(0f) }
 
-    // Doble buffer fuera del hilo principal para mantener 60 FPS incluso con 208x208 + bump mapping
+    // Doble buffer fuera del hilo principal para mantener fluidez con 240x240 + bump mapping y ciclones orgánicos
     val backBitmap = remember {
         Bitmap.createBitmap(ProceduralGlobeRenderer.SIZE, ProceduralGlobeRenderer.SIZE, Bitmap.Config.ARGB_8888)
     }
@@ -154,9 +154,9 @@ fun PlanetFocusCanvas(
         }
     }
 
-    val spin = (timeSec * (0.08f + simSpeedMultiplier * 0.012f) + manualSpinOffset) % (2f * PI.toFloat())
-    val cloudSpin = (timeSec * (0.115f + simSpeedMultiplier * 0.016f + weather.windSpeed * 0.03f) + manualSpinOffset * 1.05f) % (2f * PI.toFloat())
-    val quantizedBucket = (timeSec * 12f).toInt()
+    val spin = (timeSec * (0.11f + simSpeedMultiplier * 0.018f) + manualSpinOffset) % (2f * PI.toFloat())
+    val cloudSpin = (timeSec * (0.155f + simSpeedMultiplier * 0.022f + weather.windSpeed * 0.035f) + manualSpinOffset * 1.06f) % (2f * PI.toFloat())
+    val quantizedBucket = (timeSec * 14f).toInt()
 
     // Render procedural asíncrono en hilo de fondo
     LaunchedEffect(quantizedBucket, revision, planet.id, manualSpinOffset) {
@@ -299,7 +299,7 @@ fun PlanetFocusCanvas(
                     addOval(Rect(cx - planetRadius * 0.995f, cy - planetRadius * 0.995f, cx + planetRadius * 0.995f, cy + planetRadius * 0.995f))
                 }
                 clipPath(diskPath) {
-                    drawLiveWeatherOverlay(cx, cy, planetRadius, weather, timeSec, cloudSpin)
+                    drawLiveWeatherOverlay(cx, cy, planetRadius, weather, timeSec)
                 }
 
                 // 6. Auroras magnéticas animadas sobre el polo
@@ -349,50 +349,12 @@ private fun DrawScope.drawLiveWeatherOverlay(
     cy: Float,
     r: Float,
     weather: WeatherState,
-    timeSec: Float,
-    cloudSpin: Float
+    timeSec: Float
 ) {
-    // 1. Ciclones / huracanes giratorios
-    if (weather.cycloneCount > 0) {
-        for (i in 0 until weather.cycloneCount) {
-            val baseLon = i * 2.1f + cloudSpin * 0.9f
-            val visible = cos(baseLon)
-            if (visible > -0.25f) {
-                val lat = when (i % 3) {
-                    0 -> -0.28f
-                    1 -> 0.30f
-                    else -> 0.08f
-                }
-                val sx = cx + sin(baseLon) * r * 0.72f
-                val sy = cy + lat * r
-                val alpha = ((visible + 0.25f) / 1.25f).coerceIn(0f, 1f) * (0.28f + weather.stormIntensity * 0.38f)
-                val sw = r * (0.14f + weather.stormIntensity * 0.08f)
+    // Los ciclones ahora se renderizan como nubes espirales orgánicas dentro de ProceduralGlobeRenderer.
+    // Aquí solo dibujamos destellos breves de tormenta nocturna y ráfagas polares sutiles.
 
-                rotate(degrees = (timeSec * 85f * (if (i % 2 == 0) 1f else -1f)), pivot = Offset(sx, sy)) {
-                    for (arm in 0 until 3) {
-                        val a0 = arm * 120f
-                        drawArc(
-                            color = Color.White.copy(alpha = alpha),
-                            startAngle = a0,
-                            sweepAngle = 78f,
-                            useCenter = false,
-                            topLeft = Offset(sx - sw, sy - sw * 0.65f),
-                            size = Size(sw * 2f, sw * 1.3f),
-                            style = Stroke(width = (r * 0.028f).coerceAtLeast(2f), cap = StrokeCap.Round)
-                        )
-                    }
-                    // Ojo calmo del ciclón
-                    drawCircle(
-                        color = Color(0xFF0B1120).copy(alpha = alpha * 0.6f),
-                        radius = sw * 0.18f,
-                        center = Offset(sx, sy)
-                    )
-                }
-            }
-        }
-    }
-
-    // 2. Relámpagos breves en el hemisferio nocturno (derecha-abajo)
+    // 1. Relámpagos breves en el hemisferio nocturno (derecha-abajo)
     if (weather.lightningRate > 0.26f) {
         for (l in 0 until 2) {
             val cycle = (timeSec * (1.8f + l * 0.7f + weather.lightningRate * 1.4f) + l * 3.1f) % 4.0f
