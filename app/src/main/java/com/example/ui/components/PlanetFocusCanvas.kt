@@ -105,11 +105,16 @@ fun PlanetFocusCanvas(
     )
     var timeSec by remember { mutableFloatStateOf(0f) }
     var manualSpinOffset by remember { mutableFloatStateOf(0f) }
+    var manualSpinVelocity by remember { mutableFloatStateOf(0f) }
     val vfxProgress = remember { Animatable(1f) }
     val shakeAnim = remember { Animatable(0f) }
 
     val currentPaused by rememberUpdatedState(isPaused)
     val currentSpeedMult by rememberUpdatedState(simSpeedMultiplier)
+    val latestStar by rememberUpdatedState(star)
+    val latestPlanet by rememberUpdatedState(planet)
+    val latestWeather by rememberUpdatedState(weather)
+    val latestRevision by rememberUpdatedState(revision)
 
     val backBitmap = remember {
         Bitmap.createBitmap(ProceduralGlobeRenderer.SIZE, ProceduralGlobeRenderer.SIZE, Bitmap.Config.ARGB_8888)
@@ -144,8 +149,14 @@ fun PlanetFocusCanvas(
                 if (lastNanos != 0L) {
                     val dt = ((nanos - lastNanos) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.05f)
                     if (!currentPaused) {
-                        val spinRate = 0.90f + currentSpeedMult * 0.25f
+                        val spinRate = 0.95f + currentSpeedMult * 0.34f
                         timeSec += dt * spinRate
+                    }
+                    if (abs(manualSpinVelocity) > 0.001f) {
+                        manualSpinOffset += manualSpinVelocity * dt
+                        manualSpinVelocity *= (1f - dt * 4.5f).coerceIn(0f, 1f)
+                    } else if (manualSpinVelocity != 0f) {
+                        manualSpinVelocity = 0f
                     }
                 }
                 lastNanos = nanos
@@ -174,41 +185,72 @@ fun PlanetFocusCanvas(
         }
     }
 
-    val spin = (timeSec * 0.42f + manualSpinOffset) % (2f * PI.toFloat())
-    val cloudSpin = (timeSec * (0.54f + weather.windSpeed * 0.12f) + manualSpinOffset * 1.08f) % (2f * PI.toFloat())
-    val quantizedBucket = (timeSec * 24f).toInt()
-    val manualBucket = (manualSpinOffset * 65f).toInt()
+    val spin = (timeSec * 0.62f + manualSpinOffset) % (2f * PI.toFloat())
+    val cloudSpin = (timeSec * (0.78f + weather.windSpeed * 0.16f) + manualSpinOffset * 1.06f) % (2f * PI.toFloat())
 
-    LaunchedEffect(
-        quantizedBucket,
-        manualBucket,
-        revision,
-        planet.id,
-        planet.unlockedTechs.size,
-        planet.civRank,
-        planet.species.size,
-        planet.tectonicScars.size,
-        planet.craters.size
-    ) {
-        val target = if (useFront) backBitmap else frontBitmap
-        val snapSpin = spin
-        val snapCloud = cloudSpin
-        val snapTime = timeSec
-        val img = withContext(Dispatchers.Default) {
-            ProceduralGlobeRenderer.renderInto(
-                bitmap = target,
-                pixels = pixelBuffer,
-                star = star,
-                planet = planet,
-                weather = weather,
-                spinRad = snapSpin,
-                cloudSpinRad = snapCloud,
-                pulsePhase = snapTime
-            )
-            target.asImageBitmap()
+    // Bucle persistente sin cancelaciones: garantiza rotación 3D fluida sobre su eje sin congelarse
+    LaunchedEffect(Unit) {
+        var lastSpin = Float.NaN
+        var lastRevision = -1
+        var lastPlanetId = ""
+        var lastTechCount = -1
+        var lastRank = -1
+        var lastCraters = -1
+        var lastScars = -1
+        var lastSpecies = -1
+
+        while (true) {
+            val wSnap = latestWeather
+            val pSnap = latestPlanet
+            val sSnap = latestStar
+            val tSnap = timeSec
+            val mSnap = manualSpinOffset
+            val revSnap = latestRevision
+
+            val curSpin = (tSnap * 0.62f + mSnap) % (2f * PI.toFloat())
+            val curCloud = (tSnap * (0.78f + wSnap.windSpeed * 0.16f) + mSnap * 1.06f) % (2f * PI.toFloat())
+
+            val needsRender = lastSpin.isNaN() ||
+                abs(curSpin - lastSpin) > 0.0045f ||
+                revSnap != lastRevision ||
+                pSnap.id != lastPlanetId ||
+                pSnap.unlockedTechs.size != lastTechCount ||
+                pSnap.civRank != lastRank ||
+                pSnap.craters.size != lastCraters ||
+                pSnap.tectonicScars.size != lastScars ||
+                pSnap.species.size != lastSpecies
+
+            if (needsRender) {
+                val target = if (useFront) backBitmap else frontBitmap
+                val img = withContext(Dispatchers.Default) {
+                    ProceduralGlobeRenderer.renderInto(
+                        bitmap = target,
+                        pixels = pixelBuffer,
+                        star = sSnap,
+                        planet = pSnap,
+                        weather = wSnap,
+                        spinRad = curSpin,
+                        cloudSpinRad = curCloud,
+                        pulsePhase = tSnap
+                    )
+                    target.asImageBitmap()
+                }
+                currentImageBitmap = img
+                useFront = !useFront
+
+                lastSpin = curSpin
+                lastRevision = revSnap
+                lastPlanetId = pSnap.id
+                lastTechCount = pSnap.unlockedTechs.size
+                lastRank = pSnap.civRank
+                lastCraters = pSnap.craters.size
+                lastScars = pSnap.tectonicScars.size
+                lastSpecies = pSnap.species.size
+            }
+
+            val idle = currentPaused && abs(manualSpinVelocity) < 0.01f
+            kotlinx.coroutines.delay(if (idle) 45L else 16L)
         }
-        currentImageBitmap = img
-        useFront = !useFront
     }
 
     var initializedOnce by remember { mutableIntStateOf(0) }
@@ -234,7 +276,10 @@ fun PlanetFocusCanvas(
                         if (abs(gestureZoom - 1f) > 0.005f) {
                             onZoomChange((zoom * gestureZoom).coerceIn(0.75f, 2.55f))
                         }
-                        manualSpinOffset += pan.x * 0.006f
+                        if (abs(pan.x) > 0.25f) {
+                            manualSpinOffset += pan.x * 0.0068f
+                            manualSpinVelocity = (pan.x * 0.24f).coerceIn(-4.2f, 4.2f)
+                        }
                     }
                 }
         ) {
@@ -336,7 +381,7 @@ fun PlanetFocusCanvas(
                         image = img,
                         dstOffset = IntOffset((cx - drawDiameter * 0.5f).toInt(), (cy - drawDiameter * 0.5f).toInt()),
                         dstSize = IntSize(drawDiameter, drawDiameter),
-                        filterQuality = FilterQuality.High
+                        filterQuality = FilterQuality.Medium
                     )
                 }
 

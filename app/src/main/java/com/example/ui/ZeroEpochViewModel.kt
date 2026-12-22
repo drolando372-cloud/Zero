@@ -47,8 +47,8 @@ enum class SimSpeed(val label: String, val multiplier: Float, val intervalMs: Lo
     PAUSE("II", 0f, 0L),
     ONE_X("1x", 1f, 1450L),
     TWO_X("2x", 2f, 820L),
-    THREE_X("3x", 3f, 420L),
-    FIVE_X("5x", 5f, 180L)
+    THREE_X("3x", 3f, 440L),
+    FIVE_X("5x", 5f, 240L)
 }
 
 enum class ViewMode(val label: String) {
@@ -716,6 +716,43 @@ class ZeroEpochViewModel : ViewModel() {
             }
             audioEngine.playSfx(PlanetSfx.TECH_UNLOCK)
             triggerVfx(PlanetVfxType.SHIELD, target)
+            _uiState.update { it.copy(codex = SimEngine.evaluateCodex(it.world)) }
+        } else {
+            audioEngine.playSfx(PlanetSfx.CHOICE)
+        }
+        showEventBanner(msg)
+    }
+
+    fun ascendStageSelectedPlanet() {
+        val st = _uiState.value
+        val target = st.selectedPlanet ?: return
+        val (ok, msg) = SimEngine.ascendStageByMilestone(st.world, target)
+        if (ok) {
+            audioEngine.playSfx(PlanetSfx.STAGE_UP)
+            val vfx = if (target.civRank >= 10) PlanetVfxType.ATMOSPHERE_WAVE else PlanetVfxType.BIO_BLOOM
+            val weather = refreshWeather(st.world, target)
+            _uiState.update { current ->
+                current.copy(
+                    weather = weather,
+                    codex = SimEngine.evaluateCodex(current.world),
+                    vfxType = vfx,
+                    vfxTick = current.vfxTick + 1,
+                    revision = current.revision + 1
+                )
+            }
+        } else {
+            audioEngine.playSfx(PlanetSfx.CHOICE)
+        }
+        showEventBanner(msg)
+    }
+
+    fun evolveSpeciesSelectedPlanet(speciesId: String) {
+        val st = _uiState.value
+        val target = st.selectedPlanet ?: return
+        val (ok, msg) = SimEngine.evolveSpeciesTier(st.world, target, speciesId)
+        if (ok) {
+            audioEngine.playSfx(PlanetSfx.BRANCH_CHOSEN)
+            triggerVfx(PlanetVfxType.BIO_BLOOM, target)
             _uiState.update { it.copy(codex = SimEngine.evaluateCodex(it.world)) }
         } else {
             audioEngine.playSfx(PlanetSfx.CHOICE)

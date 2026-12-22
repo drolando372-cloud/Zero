@@ -7,6 +7,7 @@ import com.example.core.PlanetSizePreset
 import com.example.core.SimConstants
 import com.example.core.SimDilemmas
 import com.example.core.SimEngine
+import com.example.core.SimFormat
 import com.example.core.SimLifeBranches
 import com.example.core.SimTechTree
 import com.example.core.SimTestRunner
@@ -165,7 +166,8 @@ class SimEngineTest {
 
         // Espejos orbitales o Fuego NO deben poder comprarse con microbios (aunque haya recursos)
         planet.sciencePoints = 500.0
-        planet.biomass = 200.0
+        planet.culture = 500.0
+        planet.biomass = 260.0
         assertFalse("Espejos Orbitales prohibidos en etapa microbiana", SimTechTree.canUnlock(planet, SimTechTree.getById("tech_orbital_mirrors")!!))
         assertFalse("Fuego prohibido antes de Paleolítica", SimTechTree.canUnlock(planet, SimTechTree.getById("tech_hearth")!!))
 
@@ -179,14 +181,17 @@ class SimEngineTest {
         assertTrue("Debe desbloquear Fotosíntesis Basal en Etapa 2", okBio2)
         assertTrue("Fotosíntesis debe elevar O₂", planet.oxygenPct > prevO2)
 
-        // Al despertar inteligencia (Etapa 6+), empieza la generación de Ciencia y se habilitan tecnologías de época
+        // Al despertar inteligencia (Etapa 6+), empieza la generación de Cultura/Ciencia y se habilitan tecnologías de época
         planet.sciencePoints = 0.0
+        planet.culture = 0.0
         planet.civRank = 6
         SimEngine.advanceEpoch(world, 1.0)
         assertTrue("En Etapa 6+ debe generar Ciencia/era", planet.sciencePerEra > 0.0)
         assertTrue("En Etapa 6+ debe acumular Ciencia", planet.sciencePoints > 0.0)
 
+        planet.biomass = 60000.0
         planet.sciencePoints = 100.0
+        planet.culture = 100.0
         val (okHearth, _) = SimTechTree.purchase(world, planet, "tech_hearth")
         assertTrue("En Paleolítica debe desbloquear Fuego y Refugios", okHearth)
         assertFalse("Irrigación sigue bloqueada hasta Etapa Agrícola (7)", SimTechTree.canUnlock(planet, SimTechTree.getById("tech_irrigation")!!))
@@ -350,5 +355,68 @@ class SimEngineTest {
         val restored = WorldState.fromJson(world.toJson())
         assertEquals(planet.tectonicScars.size, restored.planets[0].tectonicScars.size)
         assertEquals(world.systemIndex, restored.systemIndex)
+    }
+
+    @Test
+    fun phase11ExponentialChainMilestonesAndCardsWork() {
+        assertEquals("120", SimFormat.compact(120.0))
+        assertEquals("4.50K", SimFormat.compact(4500.0))
+        assertEquals("2.35M", SimFormat.compact(2_350_000.0))
+        assertEquals("1.10B", SimFormat.compact(1_100_000_000.0))
+
+        val world = SimEngine.createGenesisWorld(StarPreset.YELLOW, ExoplanetPreset.OCEAN, 1.02, false)
+        val star = world.stars[0]
+        val planet = world.planets[0]
+        SimEngine.seedLifeOnPlanet(world, planet)
+        val initialRank = planet.civRank
+        assertTrue("Inicia en etapa 1 o 2", initialRank in 1..2)
+
+        // Incluso tras 160 eras seguidas, sin completar el hito obligatorio NO sube de etapa automáticamente
+        repeat(160) {
+            planet.dilemmaCooldown = 99
+            SimEngine.advanceEpoch(world, 1.0)
+        }
+        assertEquals("Hito obligatorio impide saltar de etapa automáticamente", initialRank, planet.civRank)
+        assertTrue("Madurez de etapa debe quedar lista en 100%", planet.stageProgress >= 99.9)
+
+        // Desbloquear la cadena hasta bio_photosynthesis y ascender por hito a Etapa 3
+        planet.civRank = 2
+        planet.stageProgress = 100.0
+        planet.biomass = 1200.0
+        SimTechTree.purchase(world, planet, "bio_membranes")
+        SimTechTree.purchase(world, planet, "bio_photosynthesis")
+        val msBefore = SimEngine.milestoneForNextStage(star, planet)
+        assertTrue("Hito 2→3 debe quedar listo", msBefore.canAscend)
+        val (okAscend, _) = SimEngine.ascendStageByMilestone(world, planet)
+        assertTrue("Ascenso manual de hito debe funcionar", okAscend)
+        assertEquals(3, planet.civRank)
+
+        // En Etapa 3+ comienza la generación de Genoma
+        SimEngine.advanceEpoch(world, 1.0)
+        assertTrue("En Etapa 3 debe generar Genoma/era", planet.genomePerEra > 0.0)
+        assertTrue("En Etapa 3 debe acumular Genoma", planet.genome > 0.0)
+        assertEquals("Cultura sigue en 0 antes de Etapa 6", 0.0, planet.culture, 0.001)
+
+        // En Etapa 10+ comienza Energía Estelar
+        planet.civRank = 10
+        planet.societyUnity = 70.0
+        SimEngine.advanceEpoch(world, 1.0)
+        assertTrue("En Etapa 10 debe generar Cultura/era", planet.culturePerEra > 0.0)
+        assertTrue("En Etapa 10 debe generar Energía Estelar/era", planet.stellarEnergyPerEra > 0.0)
+
+        // Evolución de tarjeta de especie
+        val sp = planet.species.first { !it.extinct }
+        sp.tierLevel = 1
+        planet.biomass = 5000.0
+        planet.genome = 500.0
+        val (okEvo, _) = SimEngine.evolveSpeciesTier(world, planet, sp.id)
+        assertTrue("Debe evolucionar tarjeta de especie a Nivel 2", okEvo)
+        assertEquals(2, sp.tierLevel)
+
+        // Dilemas tienen condición afectada y vida afectada explícitas para las tarjetas gráficas
+        val d = SimDilemmas.pickContextualDilemma(star, planet)
+        assertNotNull(d)
+        assertTrue(d!!.targetCondition.isNotBlank())
+        assertTrue(d.affectedLifeHint.isNotBlank())
     }
 }

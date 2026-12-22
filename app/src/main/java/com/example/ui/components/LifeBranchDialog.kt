@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,12 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -26,17 +25,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.core.ExoplanetPreset
 import com.example.core.LifeBranch
 import com.example.ui.theme.BioEmerald
-import com.example.ui.theme.CosmicOutline
-import com.example.ui.theme.CosmicSurface
-import com.example.ui.theme.CosmicSurfaceHigh
 import com.example.ui.theme.OrbitalCyan
 import com.example.ui.theme.SolarAmber
 import com.example.ui.theme.TextMuted
@@ -57,17 +58,17 @@ fun LifeBranchDialog(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF03060E).copy(alpha = 0.65f))
+            .background(Color(0xFF03060E).copy(alpha = 0.68f))
             .clickable(enabled = false) { }
             .padding(16.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 580.dp)
+                .widthIn(max = 600.dp)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xE8101A30), Color(0xDC09101E))))
+                .background(Brush.verticalGradient(listOf(Color(0xEA101A30), Color(0xE009101E))))
                 .border(1.dp, BioEmerald.copy(alpha = 0.65f), RoundedCornerShape(22.dp))
                 .verticalScroll(rememberScrollState())
                 .padding(18.dp),
@@ -113,55 +114,83 @@ fun LifeBranchDialog(
                 val swatch = Color(branch.floraRgb.first, branch.floraRgb.second, branch.floraRgb.third)
                 val citySwatch = Color(branch.cityRgb.first, branch.cityRgb.second, branch.cityRgb.third)
                 val bioBonus = String.format(Locale.US, "×%.2f Biomasa", branch.biomassMult)
-                val sciBonus = String.format(Locale.US, "×%.2f Ciencia", branch.scienceMult)
+                val culBonus = String.format(Locale.US, "×%.2f Cultura", branch.scienceMult)
+                val bgDrawable = when {
+                    branch.id.contains("pelagic") || branch.id.contains("coral") || branch.id.contains("cryo") || planetType == ExoplanetPreset.OCEAN.id || planetType == ExoplanetPreset.ICE.id ->
+                        R.drawable.img_card_algae_reef_1797923437820
+                    branch.id.contains("basalt") || branch.id.contains("thermal") || planetType == ExoplanetPreset.VOLCANIC.id ->
+                        R.drawable.img_card_prehistoric_fauna_1797923437470
+                    else -> R.drawable.img_card_biosphere_forest_1797923438825
+                }
 
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(swatch.copy(alpha = 0.11f))
                         .border(1.2.dp, swatch.copy(alpha = 0.72f), RoundedCornerShape(14.dp))
                         .clickable { onSelectBranch(branch.id) }
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                        .testTag("life_branch_${branch.id}"),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .testTag("life_branch_${branch.id}")
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Image(
+                        painter = painterResource(id = bgDrawable),
+                        contentDescription = branch.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .matchParentSize()
+                            .alpha(0.24f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xE80A1324), Color(0xCD0E192E), swatch.copy(alpha = 0.16f))
+                                )
+                            )
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            LifeEmblemCanvas(
-                                branchId = branch.id,
-                                planetType = planetType,
-                                primaryColor = swatch,
-                                secondaryColor = citySwatch,
-                                modifier = Modifier.size(26.dp)
-                            )
-                            Text(
-                                text = branch.name,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = TextPrimary
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                LifeEmblemCanvas(
+                                    branchId = branch.id,
+                                    planetType = planetType,
+                                    primaryColor = swatch,
+                                    secondaryColor = citySwatch,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                                Text(
+                                    text = branch.name,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = TextPrimary
+                                )
+                            }
+                            StatusPill(text = branch.shortTag, accent = swatch)
                         }
-                        StatusPill(text = branch.shortTag, accent = swatch)
-                    }
-                    Text(
-                        text = branch.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        StatusPill(text = bioBonus, accent = BioEmerald)
-                        StatusPill(text = sciBonus, accent = OrbitalCyan)
-                        StatusPill(text = branch.traitLabel, accent = SolarAmber)
+                        Text(
+                            text = branch.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            StatusPill(text = bioBonus, accent = BioEmerald)
+                            StatusPill(text = culBonus, accent = OrbitalCyan)
+                            StatusPill(text = branch.traitLabel, accent = SolarAmber)
+                        }
                     }
                 }
             }

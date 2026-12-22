@@ -1,9 +1,31 @@
 package com.example.core
 
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.max
 
 /**
- * Modelos de datos deterministas de Zero-Epoch (Fase 5: Profundidad, Evolución Lenta y Dilemas).
+ * Formateador compacto exponencial (120, 4.5K, 2.35M, 1.10B).
+ */
+object SimFormat {
+    fun compact(value: Double): String {
+        if (!value.isFinite()) return "0"
+        val a = abs(value)
+        return when {
+            a >= 1_000_000_000.0 -> String.format(Locale.US, "%.2fB", value / 1_000_000_000.0)
+            a >= 1_000_000.0 -> String.format(Locale.US, "%.2fM", value / 1_000_000.0)
+            a >= 10_000.0 -> String.format(Locale.US, "%.1fK", value / 1_000.0)
+            a >= 1_000.0 -> String.format(Locale.US, "%.2fK", value / 1_000.0)
+            a >= 100.0 -> String.format(Locale.US, "%.0f", value)
+            a >= 10.0 -> String.format(Locale.US, "%.1f", value).removeSuffix(".0")
+            a > 0.0 -> String.format(Locale.US, "%.1f", value).removeSuffix(".0")
+            else -> "0"
+        }
+    }
+}
+
+/**
+ * Modelos de datos deterministas de Zero-Epoch (Fase 11: Cadena Exponencial e Hitos Obligatorios).
  * Compatible con serialización JSON hacia user://sandbox_save.json.
  */
 object SimConstants {
@@ -432,7 +454,27 @@ data class SimDilemma(
     val category: String, // Estrella, Clima, Biología, Sociedad, Crisis
     val title: String,
     val narrative: String,
-    val choices: List<DilemmaChoice>
+    val choices: List<DilemmaChoice>,
+    val targetCondition: String = "CLIMA", // HEAT, COLD, STORM, TECTONIC, METEOR, RADIATION, POLLUTION, BLOOM, COSMOS, SOCIETY
+    val affectedLifeHint: String = "" // MICROBE, ALGAE, FLORA, DINOSAUR, CIVILIZATION
+)
+
+data class StageMilestoneStatus(
+    val currentRank: Int,
+    val nextRank: Int,
+    val nextStageName: String,
+    val requiredNodeId: String?,
+    val requiredNodeName: String?,
+    val nodeUnlocked: Boolean,
+    val envMet: Boolean,
+    val envRequirementText: String,
+    val readinessPct: Double,
+    val biomassCost: Double,
+    val genomeCost: Double,
+    val cultureCost: Double,
+    val energyCost: Double,
+    val canPayCosts: Boolean,
+    val canAscend: Boolean
 )
 
 data class CodexMilestone(
@@ -519,7 +561,9 @@ data class SpeciesData(
     var refugeType: String = "HYDROTHERMAL",
     var refugeCap: Double = 0.0,
     var refugeProtection: Double = 0.0,
-    var extinct: Boolean = false
+    var extinct: Boolean = false,
+    var tierLevel: Int = 1, // 1=Microbio, 2=Alga/Pluricelular, 3=Flora, 4=Dinosaurio/Megafauna, 5=Civilización
+    var speciesKind: String = "MICROBE"
 ) {
     val refugeFloor: Double
         get() = max(SimConstants.safeDouble(refugeCap, 0.0), 0.0) *
@@ -535,22 +579,45 @@ data class SpeciesData(
         "refuge_type" to refugeType,
         "refuge_cap" to max(SimConstants.safeDouble(refugeCap, 0.0), 0.0),
         "refuge_protection" to SimConstants.clampf(SimConstants.safeDouble(refugeProtection, 0.0), 0.0, 1.0),
-        "extinct" to extinct
+        "extinct" to extinct,
+        "tier_level" to tierLevel.coerceIn(1, 5),
+        "species_kind" to speciesKind
     )
 
     companion object {
-        fun fromDict(d: Map<String, Any?>): SpeciesData = SpeciesData(
-            id = d["id"]?.toString() ?: "",
-            name = d["name"]?.toString() ?: "",
-            tempOpt = SimConstants.clampf(SimConstants.safeDouble(d["temp_opt"], 290.0), SimConstants.TEMP_MIN, SimConstants.TEMP_MAX),
-            sigma = max(SimConstants.safeDouble(d["sigma"], 25.0), 1.0),
-            population = max(SimConstants.safeDouble(d["population"], 0.0), 0.0),
-            growthRate = SimConstants.clampf(SimConstants.safeDouble(d["growth_rate"], 0.8), 0.0, 5.0),
-            refugeType = d["refuge_type"]?.toString() ?: "HYDROTHERMAL",
-            refugeCap = max(SimConstants.safeDouble(d["refuge_cap"], 0.0), 0.0),
-            refugeProtection = SimConstants.clampf(SimConstants.safeDouble(d["refuge_protection"], 0.0), 0.0, 1.0),
-            extinct = d["extinct"] as? Boolean ?: false
-        )
+        fun inferKind(name: String, tierLevel: Int): String {
+            val n = name.lowercase()
+            return when {
+                n.contains("dino") || n.contains("megafauna") || n.contains("reptil") || n.contains("depred") || n.contains("fauna") || tierLevel == 4 -> "DINOSAUR"
+                n.contains("alga") || n.contains("arrecif") || n.contains("coral") || n.contains("pelág") || n.contains("marea") || tierLevel == 2 -> "ALGAE"
+                n.contains("bosque") || n.contains("flora") || n.contains("raíc") || n.contains("esmeralda") || n.contains("oasis") || n.contains("fung") || tierLevel == 3 -> "FLORA"
+                n.contains("termo") || n.contains("basalt") || n.contains("magma") || n.contains("silíc") -> "THERMOPHILE"
+                n.contains("crio") || n.contains("subglacial") || n.contains("escarcha") || n.contains("medusa") -> "CRYO"
+                n.contains("duna") || n.contains("nómada") || n.contains("arena") -> "ARID"
+                tierLevel >= 5 -> "CIVILIZATION"
+                else -> "MICROBE"
+            }
+        }
+
+        fun fromDict(d: Map<String, Any?>): SpeciesData {
+            val name = d["name"]?.toString() ?: ""
+            val tier = SimConstants.safeDouble(d["tier_level"], 1.0).toInt().coerceIn(1, 5)
+            val rawKind = d["species_kind"]?.toString()?.takeIf { it.isNotBlank() } ?: inferKind(name, tier)
+            return SpeciesData(
+                id = d["id"]?.toString() ?: "",
+                name = name,
+                tempOpt = SimConstants.clampf(SimConstants.safeDouble(d["temp_opt"], 290.0), SimConstants.TEMP_MIN, SimConstants.TEMP_MAX),
+                sigma = max(SimConstants.safeDouble(d["sigma"], 25.0), 1.0),
+                population = max(SimConstants.safeDouble(d["population"], 0.0), 0.0),
+                growthRate = SimConstants.clampf(SimConstants.safeDouble(d["growth_rate"], 0.8), 0.0, 5.0),
+                refugeType = d["refuge_type"]?.toString() ?: "HYDROTHERMAL",
+                refugeCap = max(SimConstants.safeDouble(d["refuge_cap"], 0.0), 0.0),
+                refugeProtection = SimConstants.clampf(SimConstants.safeDouble(d["refuge_protection"], 0.0), 0.0, 1.0),
+                extinct = d["extinct"] as? Boolean ?: false,
+                tierLevel = tier,
+                speciesKind = rawKind
+            )
+        }
     }
 }
 
@@ -608,8 +675,14 @@ data class PlanetData(
     var pendingDilemmaId: String? = null,
     var decisionsMade: Int = 0,
     var biomass: Double = 0.0,
+    var genome: Double = 0.0,
+    var culture: Double = 0.0,
+    var stellarEnergy: Double = 0.0,
     var sciencePoints: Double = 0.0,
     var biomassPerEra: Double = 0.0,
+    var genomePerEra: Double = 0.0,
+    var culturePerEra: Double = 0.0,
+    var stellarEnergyPerEra: Double = 0.0,
     var sciencePerEra: Double = 0.0,
     var lifeBranchId: String = "",
     var lifeBranchName: String = "Sin definir",
@@ -689,8 +762,14 @@ data class PlanetData(
         "pending_dilemma_id" to pendingDilemmaId,
         "decisions_made" to decisionsMade.coerceAtLeast(0),
         "biomass" to max(SimConstants.safeDouble(biomass, 0.0), 0.0),
+        "genome" to max(SimConstants.safeDouble(genome, 0.0), 0.0),
+        "culture" to max(SimConstants.safeDouble(culture, 0.0), 0.0),
+        "stellar_energy" to max(SimConstants.safeDouble(stellarEnergy, 0.0), 0.0),
         "science_points" to max(SimConstants.safeDouble(sciencePoints, 0.0), 0.0),
         "biomass_per_era" to max(SimConstants.safeDouble(biomassPerEra, 0.0), 0.0),
+        "genome_per_era" to max(SimConstants.safeDouble(genomePerEra, 0.0), 0.0),
+        "culture_per_era" to max(SimConstants.safeDouble(culturePerEra, 0.0), 0.0),
+        "stellar_energy_per_era" to max(SimConstants.safeDouble(stellarEnergyPerEra, 0.0), 0.0),
         "science_per_era" to max(SimConstants.safeDouble(sciencePerEra, 0.0), 0.0),
         "life_branch_id" to lifeBranchId,
         "life_branch_name" to lifeBranchName,
@@ -759,8 +838,14 @@ data class PlanetData(
                 pendingDilemmaId = d["pending_dilemma_id"]?.toString()?.takeIf { it.isNotEmpty() },
                 decisionsMade = SimConstants.safeDouble(d["decisions_made"], 0.0).toInt().coerceAtLeast(0),
                 biomass = max(SimConstants.safeDouble(d["biomass"], 0.0), 0.0),
+                genome = max(SimConstants.safeDouble(d["genome"], 0.0), 0.0),
+                culture = max(SimConstants.safeDouble(d["culture"], SimConstants.safeDouble(d["science_points"], 0.0)), 0.0),
+                stellarEnergy = max(SimConstants.safeDouble(d["stellar_energy"], 0.0), 0.0),
                 sciencePoints = max(SimConstants.safeDouble(d["science_points"], 0.0), 0.0),
                 biomassPerEra = max(SimConstants.safeDouble(d["biomass_per_era"], 0.0), 0.0),
+                genomePerEra = max(SimConstants.safeDouble(d["genome_per_era"], 0.0), 0.0),
+                culturePerEra = max(SimConstants.safeDouble(d["culture_per_era"], SimConstants.safeDouble(d["science_per_era"], 0.0)), 0.0),
+                stellarEnergyPerEra = max(SimConstants.safeDouble(d["stellar_energy_per_era"], 0.0), 0.0),
                 sciencePerEra = max(SimConstants.safeDouble(d["science_per_era"], 0.0), 0.0),
                 lifeBranchId = d["life_branch_id"]?.toString() ?: "",
                 lifeBranchName = d["life_branch_name"]?.toString() ?: "Sin definir",

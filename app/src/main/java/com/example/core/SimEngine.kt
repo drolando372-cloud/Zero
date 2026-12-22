@@ -390,7 +390,7 @@ object SimEngine {
                 else -> 0.002
             }
 
-            // Producción orgánica de Biomasa (desde Etapa 1) y Ciencia (solo al despertar inteligencia Etapa 6+)
+            // Producción exponencial encadenada: Biomasa -> Genoma -> Cultura -> Energía Estelar
             val branch = SimLifeBranches.getById(planet.lifeBranchId)
             val branchBio = branch?.biomassMult ?: 1.0
             val branchSci = branch?.scienceMult ?: 1.0
@@ -398,58 +398,135 @@ object SimEngine {
             val sizeBioMult = when (sizePreset) {
                 PlanetSizePreset.SMALL -> 0.90
                 PlanetSizePreset.MEDIUM -> 1.00
-                PlanetSizePreset.LARGE -> 1.12
+                PlanetSizePreset.LARGE -> 1.15
             }
             val moonTideBio = when (planet.moonCount) {
                 0 -> if (planet.isMoon) 1.0 else 0.92
-                1 -> 1.04
-                else -> 1.0 + (planet.moonCount - 1) * 0.06
+                1 -> 1.06
+                else -> 1.0 + (planet.moonCount - 1) * 0.08
             }
-            val livingSpeciesCount = planet.species.count { !it.extinct }.coerceAtLeast(1)
-            val nicheBonus = 1.0 + ((livingSpeciesCount - 1) * 0.14)
-            val techBio = (if (planet.unlockedTechs.contains("bio_chemosynthesis")) 1.20 else 1.0) *
-                (if (planet.unlockedTechs.contains("bio_photosynthesis")) 1.25 else 1.0) *
-                (if (planet.unlockedTechs.contains("bio_vascular_flora")) 1.22 else 1.0) *
-                (if (planet.unlockedTechs.contains("bio_symbiosis")) 1.18 else 1.0) *
-                (if (planet.unlockedTechs.contains("tech_irrigation")) 1.20 else 1.0)
-            val techSci = (if (planet.unlockedTechs.contains("tech_lithic_tools")) 1.14 else 1.0) *
-                (if (planet.unlockedTechs.contains("tech_writing")) 1.22 else 1.0) *
-                (if (planet.unlockedTechs.contains("tech_observatories")) 1.30 else 1.0) *
-                (if (planet.unlockedTechs.contains("tech_steam_engines")) 1.22 else 1.0) *
-                (if (planet.unlockedTechs.contains("tech_planetary_grid")) 1.35 else 1.0) *
-                (if (planet.hasRings) 1.08 else 1.0)
+            val livingSpecies = planet.species.filter { !it.extinct }
+            val livingSpeciesCount = livingSpecies.size.coerceAtLeast(1)
+            val speciesExpoSum = if (livingSpecies.isEmpty()) 1.0 else livingSpecies.sumOf { sp ->
+                when (sp.tierLevel) {
+                    1 -> 1.0
+                    2 -> 4.2
+                    3 -> 18.0
+                    4 -> 95.0
+                    else -> 420.0
+                }
+            }.coerceAtLeast(1.0)
+            val nicheBonus = 1.0 + ((livingSpeciesCount - 1) * 0.25)
+            val techBio = (if (planet.unlockedTechs.contains("bio_chemosynthesis")) 1.45 else 1.0) *
+                (if (planet.unlockedTechs.contains("bio_photosynthesis")) 1.65 else 1.0) *
+                (if (planet.unlockedTechs.contains("bio_vascular_flora")) 2.10 else 1.0) *
+                (if (planet.unlockedTechs.contains("bio_symbiosis")) 1.80 else 1.0) *
+                (if (planet.unlockedTechs.contains("tech_irrigation")) 1.90 else 1.0)
+            val techSci = (if (planet.unlockedTechs.contains("tech_lithic_tools")) 1.35 else 1.0) *
+                (if (planet.unlockedTechs.contains("tech_writing")) 1.55 else 1.0) *
+                (if (planet.unlockedTechs.contains("tech_observatories")) 1.65 else 1.0) *
+                (if (planet.unlockedTechs.contains("tech_steam_engines")) 1.60 else 1.0) *
+                (if (planet.unlockedTechs.contains("tech_planetary_grid")) 1.80 else 1.0) *
+                (if (planet.hasRings) 1.12 else 1.0)
 
-            val envQuality = (planet.stability / 80.0).coerceIn(0.25, 1.35)
+            val stageBioMult = when (planet.civRank) {
+                0 -> 0.0
+                1 -> 1.2
+                2 -> 3.4
+                3 -> 11.5
+                4 -> 42.0
+                5 -> 195.0
+                6 -> 640.0
+                7 -> 1850.0
+                8 -> 4900.0
+                9 -> 13000.0
+                10 -> 36000.0
+                11 -> 105000.0
+                else -> 280000.0
+            }
+            val stageGenomeMult = when (planet.civRank) {
+                in 0..2 -> 0.0
+                3 -> 1.9
+                4 -> 9.0
+                5 -> 52.0
+                6 -> 165.0
+                7 -> 440.0
+                8 -> 1200.0
+                9 -> 3100.0
+                10 -> 8200.0
+                11 -> 22000.0
+                else -> 58000.0
+            }
+            val stageCultureMult = when (planet.civRank) {
+                in 0..5 -> 0.0
+                6 -> 3.0
+                7 -> 13.0
+                8 -> 58.0
+                9 -> 255.0
+                10 -> 1220.0
+                11 -> 5100.0
+                else -> 20500.0
+            }
+            val stageEnergyMult = when (planet.civRank) {
+                in 0..9 -> 0.0
+                10 -> 14.0
+                11 -> 88.0
+                else -> 480.0
+            }
+
+            val envQuality = (planet.stability / 78.0).coerceIn(0.30, 1.40)
             val bioRaw = if (planet.civRank >= 1) {
-                (1.6 + planet.civRank * 0.36 + planet.floraLevel * 0.036 + planet.waterResources * 0.014) *
-                    envQuality * branchBio * techBio * sizeBioMult * moonTideBio * nicheBonus
-            } else {
-                0.0
-            }
-            val sciRaw = if (planet.civRank >= 6) {
-                (1.1 + (planet.civRank - 5) * 0.72 + (if (planet.decisionsMade > 0) 0.25 else 0.0)) *
-                    starPreset.evolutionFactor * branchSci * techSci * (planet.stability / 75.0).coerceIn(0.45, 1.25)
-            } else {
-                0.0
-            }
+                (1.4 + planet.floraLevel * 0.024 + planet.waterResources * 0.010 + speciesExpoSum * 0.12) *
+                    stageBioMult * envQuality * branchBio * techBio * sizeBioMult * moonTideBio * nicheBonus
+            } else 0.0
 
-            planet.biomassPerEra = SimConstants.clampf(bioRaw, 0.0, 48.0)
-            planet.sciencePerEra = SimConstants.clampf(sciRaw, 0.0, 48.0)
-            planet.biomass = (planet.biomass + planet.biomassPerEra).coerceAtMost(9999.0)
+            val genomeRaw = if (planet.civRank >= 3) {
+                val dinoBonus = if (planet.unlockedTechs.contains("bio_predation")) 1.55 else 1.0
+                stageGenomeMult * (1.0 + livingSpeciesCount * 0.22 + speciesExpoSum * 0.02) *
+                    branchSci * dinoBonus * envQuality
+            } else 0.0
+
+            val cultureRaw = if (planet.civRank >= 6) {
+                val decisionBonus = 1.0 + (planet.decisionsMade.coerceAtMost(12) * 0.06)
+                stageCultureMult * (0.75 + planet.societyUnity * 0.006) * decisionBonus *
+                    starPreset.evolutionFactor * branchSci * techSci * (planet.stability / 75.0).coerceIn(0.45, 1.30)
+            } else 0.0
+
+            val energyRaw = if (planet.civRank >= 10) {
+                val gridBonus = (if (planet.unlockedTechs.contains("tech_planetary_grid")) 1.65 else 1.0) *
+                    (if (planet.unlockedTechs.contains("tech_orbital_mirrors")) 2.10 else 1.0) *
+                    (if (planet.unlockedTechs.contains("tech_fusion_ark")) 2.80 else 1.0)
+                stageEnergyMult * gridBonus * (planet.stability / 78.0).coerceIn(0.40, 1.35)
+            } else 0.0
+
+            planet.biomassPerEra = SimConstants.clampf(bioRaw, 0.0, 1e10)
+            planet.genomePerEra = SimConstants.clampf(genomeRaw, 0.0, 1e10)
+            planet.culturePerEra = SimConstants.clampf(cultureRaw, 0.0, 1e10)
+            planet.stellarEnergyPerEra = SimConstants.clampf(energyRaw, 0.0, 1e10)
+            planet.sciencePerEra = planet.culturePerEra
+
+            planet.biomass = (planet.biomass + planet.biomassPerEra).coerceAtMost(1e12)
+            if (planet.civRank >= 3) {
+                planet.genome = (planet.genome + planet.genomePerEra).coerceAtMost(1e12)
+            }
             if (planet.civRank >= 6) {
-                planet.sciencePoints = (planet.sciencePoints + planet.sciencePerEra).coerceAtMost(9999.0)
+                val nextCulture = (maxOf(planet.culture, planet.sciencePoints) + planet.culturePerEra).coerceAtMost(1e12)
+                planet.culture = nextCulture
+                planet.sciencePoints = nextCulture
+            }
+            if (planet.civRank >= 10) {
+                planet.stellarEnergy = (planet.stellarEnergy + planet.stellarEnergyPerEra).coerceAtMost(1e12)
             }
 
-            // Ritmo ultra lento en cientos de eras: ~75–125 eras por etapa según estabilidad, estrella y nodos
-            val stabMult = (planet.stability / 75.0).coerceIn(0.25, 1.25)
+            // Ritmo estratégico lento + HITO OBLIGATORIO: ninguna etapa 1..11 sube sola por esperar en 5x
+            val stabMult = (planet.stability / 78.0).coerceIn(0.25, 1.25)
             val gravPenalty = if (planet.civRank >= 10 && planet.gravity > 1.55 && !planet.unlockedTechs.contains("tech_magneto_elevator")) 0.70 else 1.0
             val pace = starPreset.evolutionFactor * planet.scienceRate * stabMult * gravPenalty
 
-            // === PROGRESIÓN ORGÁNICA ULTRA LENTA CON HITOS REALES ===
             when (planet.civRank) {
                 0 -> { // Estéril -> Química Prebiótica
                     if (envGood) {
-                        planet.stageProgress = (planet.stageProgress + 1.05 * pace).coerceAtMost(100.0)
+                        planet.stageProgress = (planet.stageProgress + 0.85 * pace).coerceAtMost(100.0)
                         if (planet.stageProgress >= 100.0) {
                             planet.civRank = 1
                             planet.stageProgress = 0.0
@@ -459,65 +536,41 @@ object SimEngine {
                         planet.stageProgress = (planet.stageProgress - 0.8).coerceAtLeast(0.0)
                     }
                 }
-                1 -> { // Prebiótica -> Microbiana
+                1 -> { // Prebiótica -> Microbiana (Hito obligatorio)
                     if (envGood) {
-                        val boost = if (planet.unlockedTechs.contains("bio_membranes")) 1.22 else 1.0
-                        planet.stageProgress = (planet.stageProgress + 1.02 * pace * boost).coerceAtMost(100.0)
-                        if (planet.stageProgress >= 100.0) {
-                            spawnMicrobes(state, star, planet, bySeeding = false)
-                            planet.civRank = 2
-                            planet.stageProgress = 0.0
-                            eventPair = "Era $epoch: ¡Nace vida Microbiana en ${planet.name}!" to true
-                        }
+                        val boost = if (planet.unlockedTechs.contains("bio_membranes")) 1.25 else 1.0
+                        planet.stageProgress = (planet.stageProgress + 0.65 * pace * boost).coerceAtMost(100.0)
                     } else {
-                        planet.stageProgress = (planet.stageProgress - 0.8).coerceAtLeast(0.0)
+                        planet.stageProgress = (planet.stageProgress - 0.6).coerceAtLeast(0.0)
                     }
                 }
-                2 -> if (alive) { // Microbiana -> Multicelular
+                2 -> if (alive) { // Microbiana -> Multicelular (Hito obligatorio)
                     val photoBoost = if (planet.unlockedTechs.contains("bio_photosynthesis")) 0.11 else 0.05
                     planet.oxygenPct = (planet.oxygenPct + photoBoost).coerceAtMost(38.0)
                     if (planet.waterResources >= 18.0 && planet.stability >= 35.0) {
                         val bioBoost = (if (planet.unlockedTechs.contains("bio_photosynthesis")) 1.25 else 1.0) *
                             (if (planet.unlockedTechs.contains("bio_stromatolites")) 1.15 else 1.0)
-                        planet.stageProgress = (planet.stageProgress + 0.90 * pace * bioBoost).coerceAtMost(100.0)
-                        if (planet.stageProgress >= 100.0) {
-                            planet.civRank = 3
-                            planet.stageProgress = 0.0
-                            planet.floraLevel = 10.0
-                            eventPair = "Era $epoch: Primeros organismos Multicelulares en ${planet.name}" to true
-                        }
+                        planet.stageProgress = (planet.stageProgress + 0.62 * pace * bioBoost).coerceAtMost(100.0)
                     }
                 }
-                3 -> if (alive) { // Multicelular -> Flora
+                3 -> if (alive) { // Multicelular -> Flora (Hito obligatorio)
                     planet.oxygenPct = (planet.oxygenPct + 0.10).coerceAtMost(38.0)
                     planet.floraLevel = (planet.floraLevel + 0.32).coerceAtMost(100.0)
                     if (planet.oxygenPct >= 3.0 && planet.waterResources >= 20.0 && planet.stability >= 38.0) {
                         val multiBoost = if (planet.unlockedTechs.contains("bio_multicellular")) 1.22 else 1.0
-                        planet.stageProgress = (planet.stageProgress + 0.86 * pace * multiBoost).coerceAtMost(100.0)
-                        if (planet.stageProgress >= 100.0) {
-                            planet.civRank = 4
-                            planet.stageProgress = 0.0
-                            planet.floraLevel = 28.0
-                            eventPair = "Era $epoch: ¡La Flora conquista ${planet.name}!" to true
-                        }
+                        planet.stageProgress = (planet.stageProgress + 0.58 * pace * multiBoost).coerceAtMost(100.0)
                     }
                 }
-                4 -> if (alive) { // Flora -> Fauna
+                4 -> if (alive) { // Flora -> Fauna (Hito obligatorio)
                     val floraGrowth = if (planet.waterResources >= 30.0) 0.78 else 0.32
                     planet.floraLevel = (planet.floraLevel + floraGrowth - planet.radiation * 0.015).coerceIn(10.0, 100.0)
                     planet.oxygenPct = (planet.oxygenPct + (planet.floraLevel / 100.0) * 0.24).coerceAtMost(38.0)
                     if (planet.oxygenPct >= 10.0 && planet.floraLevel >= 40.0 && planet.stability >= 42.0) {
                         val floraBoost = if (planet.unlockedTechs.contains("bio_lungs")) 1.25 else 1.0
-                        planet.stageProgress = (planet.stageProgress + 0.82 * pace * floraBoost).coerceAtMost(100.0)
-                        if (planet.stageProgress >= 100.0) {
-                            planet.civRank = 5
-                            planet.stageProgress = 0.0
-                            planet.faunaLevel = 24.0
-                            eventPair = "Era $epoch: ¡Emerge Fauna compleja en ${planet.name}! (O₂=${planet.oxygenPct.toInt()}%)" to true
-                        }
+                        planet.stageProgress = (planet.stageProgress + 0.54 * pace * floraBoost).coerceAtMost(100.0)
                     }
                 }
-                5 -> if (alive) { // Fauna -> Paleolítica (exige madurez ecológica y red nerviosa)
+                5 -> if (alive) { // Fauna -> Paleolítica (Hito obligatorio)
                     planet.floraLevel = (planet.floraLevel + 0.45).coerceIn(15.0, 100.0)
                     planet.faunaLevel = (planet.faunaLevel + 0.62).coerceIn(15.0, 100.0)
                     val o2Ready = planet.oxygenPct >= 12.0 ||
@@ -525,105 +578,59 @@ object SimEngine {
                         planet.lifeArchetype == "Criovida"
                     if (planet.faunaLevel >= 60.0 && planet.stability >= 55.0 && planet.radiation < 55.0 && o2Ready) {
                         val neuralRate = when {
-                            planet.unlockedTechs.contains("bio_nervous") -> 1.15
-                            planet.unlockedTechs.contains("bio_predation") -> 0.72
-                            else -> 0.42
+                            planet.unlockedTechs.contains("bio_nervous") -> 0.85
+                            planet.unlockedTechs.contains("bio_predation") -> 0.56
+                            else -> 0.36
                         }
                         planet.stageProgress = (planet.stageProgress + neuralRate * pace).coerceAtMost(100.0)
-                        if (planet.stageProgress >= 100.0) {
-                            planet.civRank = 6
-                            planet.stageProgress = 0.0
-                            planet.sciencePoints = (planet.sciencePoints + 12.0).coerceAtMost(9999.0)
-                            val sub = determineCivSubtype(star, planet)
-                            eventPair = "Era $epoch: ¡Despertar Cognitivo en ${planet.name}! Inteligencia Paleolítica ($sub)" to true
-                        }
                     }
                 }
-                6 -> if (alive) { // Paleolítica -> Agrícola
+                6 -> if (alive) { // Paleolítica -> Agrícola (Hito obligatorio)
                     if (planet.stability >= 46.0 && planet.societyUnity >= 32.0) {
                         val boost = if (planet.unlockedTechs.contains("tech_hearth")) 1.20 else 1.0
-                        planet.stageProgress = (planet.stageProgress + 0.88 * pace * boost).coerceAtMost(100.0)
-                        if (planet.stageProgress >= 100.0) {
-                            planet.civRank = 7
-                            planet.stageProgress = 0.0
-                            planet.techLevel = 12.0
-                            eventPair = "Era $epoch: Revolución Agrícola en ${planet.name}. Nacen las aldeas" to true
-                        }
+                        planet.stageProgress = (planet.stageProgress + 0.58 * pace * boost).coerceAtMost(100.0)
                     }
                 }
-                7 -> if (alive) { // Agrícola -> Clásica
+                7 -> if (alive) { // Agrícola -> Clásica (Hito obligatorio)
                     if (planet.stability >= 48.0 && planet.societyUnity >= 35.0) {
                         val boost = if (planet.unlockedTechs.contains("tech_irrigation")) 1.20 else 1.0
-                        planet.stageProgress = (planet.stageProgress + 0.84 * pace * boost).coerceAtMost(100.0)
+                        planet.stageProgress = (planet.stageProgress + 0.54 * pace * boost).coerceAtMost(100.0)
                         planet.techLevel = (planet.techLevel + 0.25).coerceAtMost(28.0)
-                        if (planet.stageProgress >= 100.0) {
-                            planet.civRank = 8
-                            planet.stageProgress = 0.0
-                            planet.techLevel = 32.0
-                            eventPair = "Era $epoch: Edad Clásica en ${planet.name}. Imperios y comercio" to true
-                        }
                     }
                 }
-                8 -> if (alive) { // Clásica -> Industrial
+                8 -> if (alive) { // Clásica -> Industrial (Hito obligatorio)
                     if (planet.stability >= 48.0 && planet.societyUnity >= 36.0) {
                         val boost = if (planet.unlockedTechs.contains("tech_observatories")) 1.20 else 1.0
-                        planet.stageProgress = (planet.stageProgress + 0.80 * pace * boost).coerceAtMost(100.0)
+                        planet.stageProgress = (planet.stageProgress + 0.52 * pace * boost).coerceAtMost(100.0)
                         planet.techLevel = (planet.techLevel + 0.25).coerceAtMost(48.0)
-                        if (planet.stageProgress >= 100.0) {
-                            planet.civRank = 9
-                            planet.stageProgress = 0.0
-                            planet.techLevel = 52.0
-                            eventPair = "Era $epoch: Revolución Industrial en ${planet.name}. Luces y polución" to true
-                        }
                     }
                 }
-                9 -> if (alive) { // Industrial -> Digital
+                9 -> if (alive) { // Industrial -> Digital (Hito obligatorio)
                     val polRate = if (planet.activeTraits.contains("Industria Verde")) 0.38 else 0.92
                     planet.pollution = (planet.pollution + polRate).coerceAtMost(100.0)
                     planet.floraLevel = (planet.floraLevel - planet.pollution * 0.010).coerceIn(10.0, 100.0)
                     if (planet.stability >= 46.0 && planet.pollution < 80.0 && planet.societyUnity >= 34.0) {
                         val boost = if (planet.unlockedTechs.contains("tech_scrubbers")) 1.22 else 1.0
-                        planet.stageProgress = (planet.stageProgress + 0.78 * pace * boost).coerceAtMost(100.0)
+                        planet.stageProgress = (planet.stageProgress + 0.50 * pace * boost).coerceAtMost(100.0)
                         planet.techLevel = (planet.techLevel + 0.25).coerceAtMost(68.0)
-                        if (planet.stageProgress >= 100.0) {
-                            planet.civRank = 10
-                            planet.stageProgress = 0.0
-                            planet.techLevel = 72.0
-                            eventPair = "Era $epoch: Era Digital en ${planet.name}. Megalópolis conectadas" to true
-                        }
                     }
                 }
-                10 -> if (alive) { // Digital -> Espacial
+                10 -> if (alive) { // Digital -> Espacial (Hito obligatorio)
                     val polDrift = if (planet.activeTraits.contains("Síntesis Digital")) -0.5 else 0.22
                     planet.pollution = (planet.pollution + polDrift).coerceIn(0.0, 100.0)
                     if (planet.stability >= 50.0 && planet.pollution < 75.0 && planet.societyUnity >= 40.0) {
                         val boost = if (planet.unlockedTechs.contains("tech_clean_geo")) 1.22 else 1.0
-                        planet.stageProgress = (planet.stageProgress + 0.74 * pace * boost).coerceAtMost(100.0)
+                        planet.stageProgress = (planet.stageProgress + 0.48 * pace * boost).coerceAtMost(100.0)
                         planet.techLevel = (planet.techLevel + 0.22).coerceAtMost(84.0)
-                        if (planet.stageProgress >= 100.0) {
-                            planet.civRank = 11
-                            planet.stageProgress = 0.0
-                            planet.techLevel = 88.0
-                            planet.satellites = 3
-                            eventPair = "Era $epoch: ¡Era Espacial en ${planet.name}! Satélites en órbita" to true
-                        }
                     }
                 }
-                11 -> if (alive) { // Espacial -> Interplanetaria
+                11 -> if (alive) { // Espacial -> Interplanetaria (Hito obligatorio)
                     planet.pollution = (planet.pollution - 0.35).coerceAtLeast(0.0)
                     planet.satellites = (3 + (planet.stageProgress / 20.0).toInt()).coerceIn(3, 8)
                     if (planet.stability >= 52.0 && planet.societyUnity >= 45.0 && planet.radiation < 58.0) {
                         val elevatorMult = if (planet.unlockedTechs.contains("tech_magneto_elevator")) 1.32 else 1.0
-                        planet.stageProgress = (planet.stageProgress + 0.70 * pace * elevatorMult).coerceAtMost(100.0)
+                        planet.stageProgress = (planet.stageProgress + 0.45 * pace * elevatorMult).coerceAtMost(100.0)
                         planet.techLevel = (planet.techLevel + 0.20).coerceAtMost(98.0)
-                        if (planet.stageProgress >= 100.0) {
-                            planet.civRank = 12
-                            planet.stageProgress = 100.0
-                            planet.techLevel = 100.0
-                            planet.satellites = 8
-                            planet.ships = 4
-                            eventPair = "Era $epoch: ¡Civilización Interplanetaria en ${planet.name}!" to true
-                        }
                     }
                 }
                 12 -> if (alive) {
@@ -690,12 +697,15 @@ object SimEngine {
             !it.extinct && it.refugeFloor >= SimConstants.EXTINCTION_THRESHOLD &&
                 (star.lum < 0.28 || it.population <= it.refugeFloor * 1.35)
         }
+        val msReady = if (planet.civRank in 1..11) milestoneForNextStage(star, planet) else null
         planet.statusTag = when {
             planet.civRank == 0 && planet.peakCivRank > 0 -> "Extinta"
             planet.civRank == 0 -> "Inerte"
             planet.civRank < prevRank -> "En colapso"
             planet.pollution >= 60.0 -> "Riesgo crítico"
             planet.societyUnity <= 35.0 && planet.civRank >= 6 -> "Tensión social"
+            msReady?.canAscend == true -> "Hito listo"
+            planet.stageProgress >= 99.9 && planet.civRank in 1..11 -> "Hito requerido"
             refugeActive -> "Refugio activo"
             planet.stability < 40.0 -> "Inestable"
             planet.civRank > prevRank -> "En auge"
@@ -800,6 +810,25 @@ object SimEngine {
     private fun updateCurrentGoal(star: StarData, planet: PlanetData) {
         val nextName = stageLabel((planet.civRank + 1).coerceAtMost(SimConstants.MAX_STAGE_RANK))
         planet.currentGoalProgress = (planet.stageProgress / 100.0).coerceIn(0.0, 1.0)
+        if (planet.civRank in 1..11) {
+            val ms = milestoneForNextStage(star, planet)
+            planet.currentGoalTitle = if (ms.canAscend) "¡Hito listo! Ascender a $nextName" else "Hito rumbo a $nextName"
+            planet.currentGoalHint = when {
+                ms.canAscend -> "Pulsa «Completar Hito» para ascender a ${ms.nextStageName}"
+                ms.readinessPct >= 99.9 && !ms.nodeUnlocked -> "Madurez lista: evoluciona «${ms.requiredNodeName}»"
+                ms.readinessPct >= 99.9 && !ms.canPayCosts -> buildString {
+                    append("Falta inversión del hito: ")
+                    val parts = mutableListOf<String>()
+                    if (ms.biomassCost > 0) parts += "${SimFormat.compact(ms.biomassCost)} Bio"
+                    if (ms.genomeCost > 0) parts += "${SimFormat.compact(ms.genomeCost)} Gen"
+                    if (ms.cultureCost > 0) parts += "${SimFormat.compact(ms.cultureCost)} Cul"
+                    if (ms.energyCost > 0) parts += "${SimFormat.compact(ms.energyCost)} Ene"
+                    append(parts.joinToString(" · "))
+                }
+                else -> "${ms.envRequirementText} · Nodo hito: ${ms.requiredNodeName ?: "-"}"
+            }
+            return
+        }
         when (planet.civRank) {
             0 -> {
                 val ready = isHabitablyPrepared(star, planet)
@@ -807,54 +836,201 @@ object SimEngine {
                 planet.currentGoalHint = if (ready) "Entorno apto: avanza en 3x–5x o inicia «Chispa Prebiótica»"
                 else "Ajusta Agua (≥14%), Atmósfera (≥0.2) y T° (${planet.avgTempC.toInt()}°C)"
             }
-            1 -> {
-                planet.currentGoalTitle = "Rumbo a $nextName"
-                planet.currentGoalHint = "Sostén química estable para las primeras células"
-            }
-            2 -> {
-                planet.currentGoalTitle = "Rumbo a $nextName"
-                planet.currentGoalHint = "Las bacterias producen O₂ (${String.format(Locale.US, "%.1f", planet.oxygenPct)}%)"
-            }
-            3 -> {
-                planet.currentGoalTitle = "Rumbo a $nextName"
-                planet.currentGoalHint = "Necesita O₂ ≥3% (${String.format(Locale.US, "%.1f", planet.oxygenPct)}%) y Agua ≥20%"
-            }
-            4 -> {
-                planet.currentGoalTitle = "Rumbo a $nextName"
-                planet.currentGoalHint = "Flora al ${planet.floraLevel.toInt()}% · O₂ ${String.format(Locale.US, "%.1f", planet.oxygenPct)}/10%"
-            }
-            5 -> {
-                planet.currentGoalTitle = "Rumbo a $nextName"
-                val hasBrain = planet.unlockedTechs.contains("bio_nervous")
-                planet.currentGoalHint = if (!hasBrain)
-                    "Fauna ${planet.faunaLevel.toInt()}/60% · Estab. ${planet.stability.toInt()}/55% · Evoluciona Red Nerviosa"
-                else
-                    "Fauna ${planet.faunaLevel.toInt()}/60% · Estab. ${planet.stability.toInt()}/55% · Hacia el Despertar"
-            }
-            6, 7, 8 -> {
-                planet.currentGoalTitle = "Rumbo a $nextName"
-                planet.currentGoalHint = "Unidad ${planet.societyUnity.toInt()}% · Estab. ${planet.stability.toInt()}% · Toma decisiones"
-            }
-            9 -> {
-                planet.currentGoalTitle = "Rumbo a $nextName"
-                planet.currentGoalHint = if (planet.pollution >= 50.0)
-                    "¡Polución alta (${planet.pollution.toInt()}%)! Usa «Estabilizar» o energía limpia"
-                else "Industria activa · Polución ${planet.pollution.toInt()}% · Unidad ${planet.societyUnity.toInt()}%"
-            }
-            10 -> {
-                planet.currentGoalTitle = "Rumbo a $nextName"
-                planet.currentGoalHint = "Mantén Estab. ≥48% y Unidad ≥40% para lanzar satélites"
-            }
-            11 -> {
-                planet.currentGoalTitle = "Rumbo a $nextName"
-                planet.currentGoalHint = "Satélites activos: ${planet.satellites}. Consolida tu flota orbital"
-            }
             else -> {
                 planet.currentGoalTitle = "¡Civilización Interplanetaria!"
-                planet.currentGoalHint = "Ciudades, satélites y naves activos. Explora el Códice o crea otro mundo"
+                planet.currentGoalHint = "Ciudades, satélites y arcas activos. Viaja a otro sistema estelar"
                 planet.currentGoalProgress = 1.0
             }
         }
+    }
+
+    fun milestoneForNextStage(star: StarData, planet: PlanetData): StageMilestoneStatus {
+        val cur = planet.civRank.coerceIn(0, SimConstants.MAX_STAGE_RANK)
+        val next = (cur + 1).coerceAtMost(SimConstants.MAX_STAGE_RANK)
+        val nextName = stageLabel(next)
+        if (cur >= SimConstants.MAX_STAGE_RANK) {
+            return StageMilestoneStatus(cur, cur, nextName, null, null, true, true, "Etapa máxima alcanzada", 100.0, 0.0, 0.0, 0.0, 0.0, true, false)
+        }
+        val reqNodeId = when (cur) {
+            1 -> "bio_membranes"
+            2 -> "bio_photosynthesis"
+            3 -> "bio_multicellular"
+            4 -> "bio_vascular_flora"
+            5 -> "bio_nervous"
+            6 -> "tech_hearth"
+            7 -> "tech_irrigation"
+            8 -> "tech_observatories"
+            9 -> "tech_scrubbers"
+            10 -> "tech_clean_geo"
+            11 -> "tech_magneto_elevator"
+            else -> null
+        }
+        val reqNodeName = reqNodeId?.let { SimTechTree.getById(it)?.name ?: it }
+        val nodeUnlocked = reqNodeId == null || planet.unlockedTechs.contains(reqNodeId)
+
+        val (bioCost, genCost, culCost, eneCost) = when (cur) {
+            1 -> listOf(60.0, 0.0, 0.0, 0.0)
+            2 -> listOf(260.0, 0.0, 0.0, 0.0)
+            3 -> listOf(1100.0, 65.0, 0.0, 0.0)
+            4 -> listOf(5200.0, 260.0, 0.0, 0.0)
+            5 -> listOf(32000.0, 1900.0, 0.0, 0.0)
+            6 -> listOf(70000.0, 0.0, 75.0, 0.0)
+            7 -> listOf(200000.0, 0.0, 360.0, 0.0)
+            8 -> listOf(0.0, 9500.0, 2400.0, 0.0)
+            9 -> listOf(560000.0, 0.0, 9800.0, 0.0)
+            10 -> listOf(0.0, 0.0, 44000.0, 460.0)
+            11 -> listOf(0.0, 0.0, 145000.0, 3400.0)
+            else -> listOf(0.0, 0.0, 0.0, 0.0)
+        }
+
+        val (envMet, envText) = when (cur) {
+            0 -> isHabitablyPrepared(star, planet) to "Agua ≥14% · Atm ≥0.20 · T° apta"
+            1 -> isHabitablyPrepared(star, planet) to "Sostén química estable"
+            2 -> (planet.waterResources >= 18.0 && planet.stability >= 35.0) to "Agua ≥18% · Estab. ≥35%"
+            3 -> (planet.oxygenPct >= 3.0 && planet.waterResources >= 20.0 && planet.stability >= 38.0) to "O₂ ≥3% · Agua ≥20%"
+            4 -> (planet.oxygenPct >= 10.0 && planet.floraLevel >= 40.0 && planet.stability >= 42.0) to "Flora ≥40% · O₂ ≥10%"
+            5 -> {
+                val o2Ok = planet.oxygenPct >= 12.0 || planet.lifeArchetype == "Quimiosintética" || planet.lifeArchetype == "Criovida"
+                (planet.faunaLevel >= 60.0 && planet.stability >= 55.0 && o2Ok) to "Fauna ≥60% · Estab. ≥55%"
+            }
+            6 -> (planet.stability >= 46.0 && planet.societyUnity >= 32.0) to "Estab. ≥46% · Unidad ≥32%"
+            7 -> (planet.stability >= 48.0 && planet.societyUnity >= 35.0) to "Estab. ≥48% · Unidad ≥35%"
+            8 -> (planet.stability >= 48.0 && planet.societyUnity >= 36.0) to "Estab. ≥48% · Unidad ≥36%"
+            9 -> (planet.stability >= 46.0 && planet.pollution < 80.0 && planet.societyUnity >= 34.0) to "Polución <80% · Unidad ≥34%"
+            10 -> (planet.stability >= 50.0 && planet.pollution < 75.0 && planet.societyUnity >= 40.0) to "Estab. ≥50% · Polución <75%"
+            11 -> (planet.stability >= 52.0 && planet.societyUnity >= 45.0 && planet.radiation < 58.0) to "Estab. ≥52% · Rad <58%"
+            else -> true to "Completado"
+        }
+
+        val availCulture = maxOf(planet.culture, planet.sciencePoints)
+        val canPay = (planet.biomass + 0.001 >= bioCost) &&
+            (planet.genome + 0.001 >= genCost) &&
+            (availCulture + 0.001 >= culCost) &&
+            (planet.stellarEnergy + 0.001 >= eneCost)
+        val readiness = planet.stageProgress.coerceIn(0.0, 100.0)
+        val canAscend = cur in 1..11 && readiness >= 99.9 && envMet && nodeUnlocked && canPay
+
+        return StageMilestoneStatus(
+            currentRank = cur,
+            nextRank = next,
+            nextStageName = nextName,
+            requiredNodeId = reqNodeId,
+            requiredNodeName = reqNodeName,
+            nodeUnlocked = nodeUnlocked,
+            envMet = envMet,
+            envRequirementText = envText,
+            readinessPct = readiness,
+            biomassCost = bioCost,
+            genomeCost = genCost,
+            cultureCost = culCost,
+            energyCost = eneCost,
+            canPayCosts = canPay,
+            canAscend = canAscend
+        )
+    }
+
+    fun ascendStageByMilestone(state: WorldState, planet: PlanetData): Pair<Boolean, String> {
+        val star = state.stars.firstOrNull() ?: return false to "Sin estrella"
+        val ms = milestoneForNextStage(star, planet)
+        if (planet.civRank !in 1..11) return false to "No requiere hito en esta etapa"
+        if (ms.readinessPct < 99.9) return false to "Madurez de etapa al ${ms.readinessPct.toInt()}% (requiere 100%)"
+        if (!ms.envMet) return false to "Falta condición ambiental: ${ms.envRequirementText}"
+        if (!ms.nodeUnlocked) return false to "Falta nodo obligatorio: ${ms.requiredNodeName}"
+        if (!ms.canPayCosts) return false to "Recursos insuficientes para el hito"
+
+        planet.biomass = (planet.biomass - ms.biomassCost).coerceAtLeast(0.0)
+        planet.genome = (planet.genome - ms.genomeCost).coerceAtLeast(0.0)
+        val nextCulture = (maxOf(planet.culture, planet.sciencePoints) - ms.cultureCost).coerceAtLeast(0.0)
+        planet.culture = nextCulture
+        planet.sciencePoints = nextCulture
+        planet.stellarEnergy = (planet.stellarEnergy - ms.energyCost).coerceAtLeast(0.0)
+
+        val epoch = state.epoch
+        val targetRank = ms.nextRank
+        planet.civRank = targetRank
+        planet.stageProgress = 0.0
+
+        val banner = when (targetRank) {
+            2 -> {
+                spawnMicrobes(state, star, planet, bySeeding = false)
+                "Era $epoch: ¡Nace vida Microbiana en ${planet.name}!"
+            }
+            3 -> {
+                planet.floraLevel = max(planet.floraLevel, 12.0)
+                if (planet.species.none { !it.extinct && it.tierLevel >= 2 }) {
+                    planet.species.firstOrNull { !it.extinct }?.let { it.tierLevel = 2; it.speciesKind = "ALGAE" }
+                }
+                "Era $epoch: Primeras Algas y Pluricelulares en ${planet.name}"
+            }
+            4 -> {
+                planet.floraLevel = max(planet.floraLevel, 30.0)
+                planet.species.firstOrNull { !it.extinct && it.tierLevel == 2 }?.let { it.tierLevel = 3; it.speciesKind = "FLORA" }
+                "Era $epoch: ¡La Flora conquista ${planet.name}!"
+            }
+            5 -> {
+                planet.faunaLevel = max(planet.faunaLevel, 28.0)
+                if (planet.species.none { !it.extinct && it.speciesKind == "DINOSAUR" } && planet.species.count { !it.extinct } < 4) {
+                    planet.species.add(
+                        SpeciesData(
+                            id = "sp_dino_ms_$epoch",
+                            name = "Dinosaurios y Megafauna",
+                            tempOpt = planet.avgTemp,
+                            sigma = 44.0,
+                            population = 260.0,
+                            growthRate = 1.05,
+                            refugeType = ExoplanetPreset.fromId(planet.exoplanetType).refugeType,
+                            refugeCap = 210.0,
+                            refugeProtection = 0.80,
+                            extinct = false,
+                            tierLevel = 4,
+                            speciesKind = "DINOSAUR"
+                        )
+                    )
+                }
+                "Era $epoch: ¡Emerge Megafauna y Dinosaurios en ${planet.name}!"
+            }
+            6 -> {
+                val initCul = maxOf(planet.culture, 30.0)
+                planet.culture = initCul
+                planet.sciencePoints = initCul
+                val sub = determineCivSubtype(star, planet)
+                "Era $epoch: ¡Despertar Cognitivo en ${planet.name}! Paleolítica ($sub)"
+            }
+            7 -> {
+                planet.techLevel = max(planet.techLevel, 14.0)
+                "Era $epoch: Revolución Agrícola en ${planet.name}"
+            }
+            8 -> {
+                planet.techLevel = max(planet.techLevel, 34.0)
+                "Era $epoch: Edad Clásica en ${planet.name}"
+            }
+            9 -> {
+                planet.techLevel = max(planet.techLevel, 54.0)
+                "Era $epoch: Revolución Industrial en ${planet.name}"
+            }
+            10 -> {
+                planet.techLevel = max(planet.techLevel, 74.0)
+                planet.stellarEnergy = max(planet.stellarEnergy, 25.0)
+                "Era $epoch: Era Digital y Energía Estelar en ${planet.name}"
+            }
+            11 -> {
+                planet.techLevel = max(planet.techLevel, 88.0)
+                planet.satellites = max(planet.satellites, 3)
+                "Era $epoch: ¡Era Espacial en ${planet.name}! Satélites en órbita"
+            }
+            else -> {
+                planet.stageProgress = 100.0
+                planet.techLevel = 100.0
+                planet.satellites = 8
+                planet.ships = max(planet.ships, 4)
+                "Era $epoch: ¡Civilización Interplanetaria en ${planet.name}!"
+            }
+        }
+        appendPlanetEvent(planet, banner)
+        appendGlobalEvent(state, banner)
+        updateArchetypeAndCivilization(state, star, planet, logEvents = false)
+        evaluateCodex(state)
+        return true to banner
     }
 
     fun evaluateCodex(state: WorldState): List<CodexMilestone> {
@@ -1261,7 +1437,9 @@ object SimEngine {
                         refugeType = ExoplanetPreset.fromId(planet.exoplanetType).refugeType,
                         refugeCap = 180.0,
                         refugeProtection = 0.78,
-                        extinct = false
+                        extinct = false,
+                        tierLevel = 1,
+                        speciesKind = SpeciesData.inferKind(speciesName, 1)
                     )
                 )
             }
@@ -1269,7 +1447,7 @@ object SimEngine {
             spawnMicrobes(state, star, planet, bySeeding = true)
         }
         planet.stability = SimConstants.clampf(planet.stability + 6.0, 0.0, 100.0)
-        planet.biomass = (planet.biomass + 20.0).coerceAtMost(9999.0)
+        planet.biomass = (planet.biomass + 20.0).coerceAtMost(1e12)
         planet.dilemmaCooldown = planet.dilemmaCooldown.coerceAtMost(8)
         val msg = "Era ${state.epoch}: Sembrada «$speciesName» en ${planet.name}"
         appendPlanetEvent(planet, msg)
@@ -1344,7 +1522,66 @@ object SimEngine {
 
     fun nicheCostFor(planet: PlanetData): Int {
         val living = planet.species.count { !it.extinct }
-        return if (living >= 4) 40 else 45 + living * 30
+        val rankScale = when (planet.civRank) {
+            in 0..2 -> 1
+            3 -> 4
+            4 -> 14
+            5 -> 60
+            in 6..8 -> 240
+            else -> 950
+        }
+        return if (living >= 4) 45 * rankScale else (45 + living * 35) * rankScale
+    }
+
+    fun evolveSpeciesTierCost(sp: SpeciesData): Pair<Double, Double> {
+        return when (sp.tierLevel) {
+            1 -> 140.0 to 0.0
+            2 -> 680.0 to 30.0
+            3 -> 3800.0 to 210.0
+            4 -> 22000.0 to 1200.0
+            else -> 0.0 to 0.0
+        }
+    }
+
+    fun evolveSpeciesTier(state: WorldState, planet: PlanetData, speciesId: String): Pair<Boolean, String> {
+        val sp = planet.species.firstOrNull { it.id == speciesId && !it.extinct } ?: return false to "Especie no disponible"
+        if (sp.tierLevel >= 5) return false to "${sp.name} ya está en rango máximo"
+        val (bioCost, genCost) = evolveSpeciesTierCost(sp)
+        if (planet.biomass + 0.001 < bioCost) return false to "Necesitas ${SimFormat.compact(bioCost)} Biomasa"
+        if (planet.genome + 0.001 < genCost) return false to "Necesitas ${SimFormat.compact(genCost)} Genoma"
+
+        planet.biomass = (planet.biomass - bioCost).coerceAtLeast(0.0)
+        planet.genome = (planet.genome - genCost).coerceAtLeast(0.0)
+        sp.tierLevel = (sp.tierLevel + 1).coerceAtMost(5)
+        sp.speciesKind = when (sp.tierLevel) {
+            2 -> if (planet.exoplanetType == ExoplanetPreset.VOLCANIC.id) "THERMOPHILE" else "ALGAE"
+            3 -> when (planet.exoplanetType) {
+                ExoplanetPreset.ICE.id -> "CRYO"
+                ExoplanetPreset.ARID.id -> "ARID"
+                ExoplanetPreset.VOLCANIC.id -> "THERMOPHILE"
+                else -> "FLORA"
+            }
+            4 -> "DINOSAUR"
+            else -> "CIVILIZATION"
+        }
+        sp.name = when (sp.tierLevel) {
+            2 -> if (planet.exoplanetType == ExoplanetPreset.VOLCANIC.id) "Tapete Basáltico" else "Algas y Arrecife"
+            3 -> when (planet.exoplanetType) {
+                ExoplanetPreset.ICE.id -> "Criovida Subglacial"
+                ExoplanetPreset.ARID.id -> "Bosque de Oasis"
+                ExoplanetPreset.VOLCANIC.id -> "Cristales Silíceos"
+                else -> "Bosques Vasculares"
+            }
+            4 -> "Dinosaurios y Megafauna"
+            else -> "Especie Cognitiva"
+        }
+        sp.population = (sp.population + 95.0).coerceAtMost(1800.0)
+        sp.sigma = (sp.sigma + 6.0).coerceAtMost(95.0)
+        planet.stability = SimConstants.clampf(planet.stability + 5.0, 0.0, 100.0)
+        val msg = "Era ${state.epoch}: ¡Especie evolucionada a «${sp.name}» (Nivel ${sp.tierLevel})!"
+        appendPlanetEvent(planet, msg)
+        state.stars.firstOrNull()?.let { updateArchetypeAndCivilization(state, it, planet, logEvents = false) }
+        return true to msg
     }
 
     fun diversifySpeciesNiche(state: WorldState, planet: PlanetData): Pair<Boolean, String> {
@@ -1354,7 +1591,7 @@ object SimEngine {
         val living = planet.species.count { !it.extinct }
         val cost = nicheCostFor(planet)
         if (planet.biomass + 0.001 < cost) {
-            return false to "Necesitas $cost Biomasa"
+            return false to "Necesitas ${SimFormat.compact(cost.toDouble())} Biomasa"
         }
         planet.biomass = (planet.biomass - cost).coerceAtLeast(0.0)
 
@@ -1373,39 +1610,61 @@ object SimEngine {
         }
 
         val nicheDefs = listOf(
-            Triple("Microbiota Abisal", "HYDROTHERMAL", planet.avgTemp - 18.0),
-            Triple("Algas y Arrecifes Costeros", "HYDROTHERMAL", planet.avgTemp),
-            Triple("Anfibios de Marea", "CAVE", planet.avgTemp + 4.0),
-            Triple("Fauna Territorial", "POLAR", planet.avgTemp - 6.0)
+            Triple("Microbiota Abisal", "HYDROTHERMAL", 1 to "MICROBE"),
+            Triple("Algas y Arrecifes", "HYDROTHERMAL", 2 to "ALGAE"),
+            Triple(
+                when (planet.exoplanetType) {
+                    ExoplanetPreset.ICE.id -> "Criolíquenes Polares"
+                    ExoplanetPreset.ARID.id -> "Simbiontes de Dunas"
+                    ExoplanetPreset.VOLCANIC.id -> "Termófilos de Magma"
+                    else -> "Flora Continental"
+                },
+                "CAVE",
+                3 to when (planet.exoplanetType) {
+                    ExoplanetPreset.ICE.id -> "CRYO"
+                    ExoplanetPreset.ARID.id -> "ARID"
+                    ExoplanetPreset.VOLCANIC.id -> "THERMOPHILE"
+                    else -> "FLORA"
+                }
+            ),
+            Triple("Dinosaurios Territoriales", "POLAR", 4 to "DINOSAUR")
         )
         val idx = living.coerceIn(0, nicheDefs.lastIndex)
-        val (spName, refuge, optTemp) = nicheDefs[idx]
+        val (spName, refuge, tierPair) = nicheDefs[idx]
         planet.species.add(
             SpeciesData(
                 id = "sp_niche_${state.epoch}_${planet.species.size}",
                 name = spName,
-                tempOpt = SimConstants.clampf(optTemp, 210.0, 355.0),
+                tempOpt = SimConstants.clampf(planet.avgTemp + (idx - 1) * 4.0, 210.0, 355.0),
                 sigma = 46.0,
                 population = 210.0,
                 growthRate = 0.95,
                 refugeType = refuge,
                 refugeCap = 190.0,
                 refugeProtection = 0.78,
-                extinct = false
+                extinct = false,
+                tierLevel = tierPair.first,
+                speciesKind = tierPair.second
             )
         )
         planet.stability = SimConstants.clampf(planet.stability + 5.0, 0.0, 100.0)
         planet.floraLevel = SimConstants.clampf(planet.floraLevel + 6.0, 0.0, 100.0)
-        val msg = "Era ${state.epoch}: Nuevo nicho «$spName» (+14% Biomasa/era)"
+        val msg = "Era ${state.epoch}: Nuevo nicho «$spName» (+25% producción exponencial)"
         appendPlanetEvent(planet, msg)
         appendGlobalEvent(state, msg)
         state.stars.firstOrNull()?.let { updateArchetypeAndCivilization(state, it, planet, logEvents = false) }
         return true to msg
     }
 
+    fun genomesCostFor(planet: PlanetData): Double = when {
+        planet.civRank >= 6 -> 1200.0
+        planet.civRank >= 3 -> 160.0
+        else -> 35.0
+    }
+
     fun reinforceGenomes(state: WorldState, planet: PlanetData): Pair<Boolean, String> {
-        val cost = 35
-        if (planet.biomass + 0.001 < cost) return false to "Necesitas $cost Biomasa"
+        val cost = genomesCostFor(planet)
+        if (planet.biomass + 0.001 < cost) return false to "Necesitas ${SimFormat.compact(cost)} Biomasa"
         planet.biomass = (planet.biomass - cost).coerceAtLeast(0.0)
         planet.species.forEach { sp ->
             if (!sp.extinct) {
@@ -1421,25 +1680,36 @@ object SimEngine {
         return true to msg
     }
 
+    fun mutationCostFor(planet: PlanetData): Double = when {
+        planet.civRank >= 5 -> 950.0
+        planet.civRank >= 3 -> 140.0
+        else -> 30.0
+    }
+
     fun boostMutation(state: WorldState, planet: PlanetData): Pair<Boolean, String> {
-        val cost = 30
-        if (planet.biomass + 0.001 < cost) return false to "Necesitas $cost Biomasa"
+        val cost = mutationCostFor(planet)
+        if (planet.biomass + 0.001 < cost) return false to "Necesitas ${SimFormat.compact(cost)} Biomasa"
         planet.biomass = (planet.biomass - cost).coerceAtLeast(0.0)
-        planet.stageProgress = (planet.stageProgress + 11.0).coerceAtMost(99.0)
+        planet.stageProgress = (planet.stageProgress + 9.0).coerceAtMost(100.0)
+        if (planet.civRank >= 3) {
+            planet.genome = (planet.genome + cost * 0.14).coerceAtMost(1e12)
+        }
         if (planet.civRank >= 4) {
             planet.faunaLevel = SimConstants.clampf(planet.faunaLevel + 6.0, 0.0, 100.0)
         } else {
             planet.floraLevel = SimConstants.clampf(planet.floraLevel + 6.0, 0.0, 100.0)
         }
-        val msg = "Era ${state.epoch}: Mutación dirigida (+11% progreso evolutivo)"
+        val msg = "Era ${state.epoch}: Mutación dirigida (+9% madurez de etapa)"
         appendPlanetEvent(planet, msg)
         state.stars.firstOrNull()?.let { updateArchetypeAndCivilization(state, it, planet, logEvents = false) }
         return true to msg
     }
 
+    fun bioBalanceCostFor(planet: PlanetData): Double = if (planet.civRank >= 4) 180.0 else 26.0
+
     fun bioClimaticBalance(state: WorldState, planet: PlanetData): Pair<Boolean, String> {
-        val cost = 26
-        if (planet.biomass + 0.001 < cost) return false to "Necesitas $cost Biomasa"
+        val cost = bioBalanceCostFor(planet)
+        if (planet.biomass + 0.001 < cost) return false to "Necesitas ${SimFormat.compact(cost)} Biomasa"
         planet.biomass = (planet.biomass - cost).coerceAtLeast(0.0)
         val delta = (288.0 - planet.avgTemp).coerceIn(-8.0, 8.0)
         planet.cells.forEach { c ->
@@ -1452,9 +1722,11 @@ object SimEngine {
         return true to msg
     }
 
+    fun fertilizeCostFor(planet: PlanetData): Double = if (planet.civRank >= 4) 240.0 else 32.0
+
     fun fertilizeBiosphere(state: WorldState, planet: PlanetData): Pair<Boolean, String> {
-        val cost = 32
-        if (planet.biomass + 0.001 < cost) return false to "Necesitas $cost Biomasa"
+        val cost = fertilizeCostFor(planet)
+        if (planet.biomass + 0.001 < cost) return false to "Necesitas ${SimFormat.compact(cost)} Biomasa"
         planet.biomass = (planet.biomass - cost).coerceAtLeast(0.0)
         planet.floraLevel = SimConstants.clampf(planet.floraLevel + 10.0, 0.0, 100.0)
         planet.oxygenPct = SimConstants.clampf(planet.oxygenPct + 2.2, 0.0, 42.0)
@@ -1465,26 +1737,33 @@ object SimEngine {
         return true to msg
     }
 
+    fun civicAccordCostFor(planet: PlanetData): Double = if (planet.civRank >= 8) 2800.0 else 420.0
+
     fun civicAccord(state: WorldState, planet: PlanetData): Pair<Boolean, String> {
-        val bioCost = 20
-        if (planet.biomass + 0.001 < bioCost) return false to "Necesitas $bioCost Biomasa"
+        val bioCost = civicAccordCostFor(planet)
+        if (planet.biomass + 0.001 < bioCost) return false to "Necesitas ${SimFormat.compact(bioCost)} Biomasa"
         planet.biomass = (planet.biomass - bioCost).coerceAtLeast(0.0)
         planet.societyUnity = SimConstants.clampf(planet.societyUnity + 14.0, 0.0, 100.0)
         planet.stability = SimConstants.clampf(planet.stability + 8.0, 0.0, 100.0)
-        planet.stageProgress = (planet.stageProgress + 6.0).coerceAtMost(99.0)
+        planet.stageProgress = (planet.stageProgress + 6.0).coerceAtMost(100.0)
         val msg = "Era ${state.epoch}: Pacto cívico (+14% Unidad, +8% Estab.)"
         appendPlanetEvent(planet, msg)
         state.stars.firstOrNull()?.let { updateArchetypeAndCivilization(state, it, planet, logEvents = false) }
         return true to msg
     }
 
+    fun ecoTransitionCostsFor(planet: PlanetData): Pair<Double, Double> =
+        (if (planet.civRank >= 9) 6500.0 else 750.0) to (if (planet.civRank >= 9) 240.0 else 40.0)
+
     fun ecologicalTransition(state: WorldState, planet: PlanetData): Pair<Boolean, String> {
-        val bioCost = 40
-        val sciCost = 20
-        if (planet.biomass + 0.001 < bioCost) return false to "Necesitas $bioCost Biomasa"
-        if (planet.sciencePoints + 0.001 < sciCost) return false to "Necesitas $sciCost Ciencia"
+        val (bioCost, culCost) = ecoTransitionCostsFor(planet)
+        val availCulture = maxOf(planet.culture, planet.sciencePoints)
+        if (planet.biomass + 0.001 < bioCost) return false to "Necesitas ${SimFormat.compact(bioCost)} Biomasa"
+        if (availCulture + 0.001 < culCost) return false to "Necesitas ${SimFormat.compact(culCost)} Cultura"
         planet.biomass = (planet.biomass - bioCost).coerceAtLeast(0.0)
-        planet.sciencePoints = (planet.sciencePoints - sciCost).coerceAtLeast(0.0)
+        val nextCul = (availCulture - culCost).coerceAtLeast(0.0)
+        planet.culture = nextCul
+        planet.sciencePoints = nextCul
         planet.pollution = SimConstants.clampf(planet.pollution - 22.0, 0.0, 100.0)
         planet.floraLevel = SimConstants.clampf(planet.floraLevel + 10.0, 0.0, 100.0)
         planet.stability = SimConstants.clampf(planet.stability + 10.0, 0.0, 100.0)
@@ -1494,23 +1773,33 @@ object SimEngine {
         return true to msg
     }
 
+    fun symposiumCostFor(planet: PlanetData): Double = if (planet.civRank >= 8) 3400.0 else 550.0
+
     fun scientificSymposium(state: WorldState, planet: PlanetData): Pair<Boolean, String> {
-        val bioCost = 35
-        if (planet.biomass + 0.001 < bioCost) return false to "Necesitas $bioCost Biomasa"
+        val bioCost = symposiumCostFor(planet)
+        if (planet.biomass + 0.001 < bioCost) return false to "Necesitas ${SimFormat.compact(bioCost)} Biomasa"
         planet.biomass = (planet.biomass - bioCost).coerceAtLeast(0.0)
-        planet.sciencePoints = (planet.sciencePoints + 26.0).coerceAtMost(9999.0)
-        planet.stageProgress = (planet.stageProgress + 8.0).coerceAtMost(99.0)
+        val culGain = 35.0 * (1.0 + (planet.civRank - 5).coerceAtLeast(1) * 1.4)
+        val nextCul = (maxOf(planet.culture, planet.sciencePoints) + culGain).coerceAtMost(1e12)
+        planet.culture = nextCul
+        planet.sciencePoints = nextCul
+        planet.stageProgress = (planet.stageProgress + 8.0).coerceAtMost(100.0)
         planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.03, 0.1, 3.0)
-        val msg = "Era ${state.epoch}: Simposio global (+26 Ciencia, +8% Progreso)"
+        val msg = "Era ${state.epoch}: Simposio global (+${SimFormat.compact(culGain)} Cultura)"
         appendPlanetEvent(planet, msg)
         state.stars.firstOrNull()?.let { updateArchetypeAndCivilization(state, it, planet, logEvents = false) }
         return true to msg
     }
 
+    fun orbitalClimateCostFor(planet: PlanetData): Double = if (planet.civRank >= 10) 1400.0 else 95.0
+
     fun orbitalClimateCorrection(state: WorldState, planet: PlanetData): Pair<Boolean, String> {
-        val sciCost = 30
-        if (planet.sciencePoints + 0.001 < sciCost) return false to "Necesitas $sciCost Ciencia"
-        planet.sciencePoints = (planet.sciencePoints - sciCost).coerceAtLeast(0.0)
+        val culCost = orbitalClimateCostFor(planet)
+        val availCulture = maxOf(planet.culture, planet.sciencePoints)
+        if (availCulture + 0.001 < culCost) return false to "Necesitas ${SimFormat.compact(culCost)} Cultura"
+        val nextCul = (availCulture - culCost).coerceAtLeast(0.0)
+        planet.culture = nextCul
+        planet.sciencePoints = nextCul
         val delta = (288.0 - planet.avgTemp).coerceIn(-10.0, 10.0)
         planet.cells.forEach { c ->
             c.temp = SimConstants.clampf(c.temp + delta, SimConstants.TEMP_MIN, SimConstants.TEMP_MAX)
@@ -1692,6 +1981,7 @@ object SimEngine {
         }
         nextWorld.planets.firstOrNull()?.let { col ->
             col.addTrait("Colonos Interestelares")
+            col.culture = 25.0
             col.sciencePoints = 25.0
             col.biomass = 40.0
             appendPlanetEvent(col, "Sistema $nextSys: Expedición interestelar funda nueva colonia en ${col.name}.")

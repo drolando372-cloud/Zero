@@ -25,7 +25,7 @@ import kotlin.math.sqrt
  * Diseñado para ejecutarse en Dispatchers.Default con doble buffer sin jank.
  */
 object ProceduralGlobeRenderer {
-    const val SIZE = 216
+    const val SIZE = 156
 
     // Vector de luz solar desde arriba-izquierda-frente (terminador dramático tipo TerraGenesis)
     private const val LX = -0.72f

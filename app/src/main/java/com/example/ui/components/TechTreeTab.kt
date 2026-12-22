@@ -62,6 +62,7 @@ import com.example.core.PlanetData
 import com.example.core.PlanetaryTech
 import com.example.core.ProgressionPhase
 import com.example.core.SimEngine
+import com.example.core.SimFormat
 import com.example.core.SimLifeBranches
 import com.example.core.SimTechTree
 import com.example.core.TechCategory
@@ -76,7 +77,6 @@ import com.example.ui.theme.SolarAmber
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -85,12 +85,14 @@ fun TechTreeTab(
     onPurchaseTech: (String) -> Unit,
     onDiversifyNiche: () -> Unit,
     onReinforceGenomes: () -> Unit,
+    onEvolveSpecies: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val bioUnlocked = SimTechTree.biologyNodes.count { planet.unlockedTechs.contains(it.id) }
     val techUnlocked = SimTechTree.techNodes.count { planet.unlockedTechs.contains(it.id) }
     val livingSpecies = planet.species.filter { !it.extinct }
     val nicheCost = SimEngine.nicheCostFor(planet)
+    val genomeActionCost = SimEngine.genomesCostFor(planet)
     val planetType = planet.exoplanetType
     val branch = SimLifeBranches.getById(planet.lifeBranchId)
     val branchColor = branch?.let { Color(it.floraRgb.first, it.floraRgb.second, it.floraRgb.third) }
@@ -106,37 +108,66 @@ fun TechTreeTab(
     }
     var selectedTechId by remember(planet.id) { mutableStateOf(defaultSelectedId) }
     val selectedTech = SimTechTree.getById(selectedTechId) ?: SimTechTree.biologyNodes.first()
+    val availCulture = maxOf(planet.culture, planet.sciencePoints)
+    val availCultureRate = maxOf(planet.culturePerEra, planet.sciencePerEra)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 1. Recursos (Biomasa + Ciencia)
+        // 1. Cadena exponencial de recursos: Biomasa -> Genoma -> Cultura -> Energía Estelar
         item(key = "resources_row") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                ResourceSummaryCard(
-                    label = "Biomasa",
-                    value = String.format(Locale.US, "%.0f", planet.biomass),
-                    rate = if (planet.civRank >= 1) String.format(Locale.US, "+%.1f/era", planet.biomassPerEra) else "Estéril",
-                    accent = BioEmerald,
-                    isBio = true,
-                    planetType = planetType,
-                    locked = planet.civRank < 1,
-                    modifier = Modifier.weight(1f)
-                )
-                ResourceSummaryCard(
-                    label = "Ciencia",
-                    value = if (planet.civRank >= 6) String.format(Locale.US, "%.0f", planet.sciencePoints) else "0",
-                    rate = if (planet.civRank >= 6) String.format(Locale.US, "+%.1f/era", planet.sciencePerEra) else "Etapa 6+",
-                    accent = OrbitalCyan,
-                    isBio = false,
-                    planetType = planetType,
-                    locked = planet.civRank < 6,
-                    modifier = Modifier.weight(1f)
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ResourceSummaryCard(
+                        label = "Biomasa",
+                        value = SimFormat.compact(planet.biomass),
+                        rate = if (planet.civRank >= 1) "+${SimFormat.compact(planet.biomassPerEra)}/era" else "Estéril",
+                        accent = BioEmerald,
+                        isBio = true,
+                        planetType = planetType,
+                        locked = planet.civRank < 1,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ResourceSummaryCard(
+                        label = "Genoma",
+                        value = if (planet.civRank >= 3) SimFormat.compact(planet.genome) else "0",
+                        rate = if (planet.civRank >= 3) "+${SimFormat.compact(planet.genomePerEra)}/era" else "Etapa 3+",
+                        accent = HydroTeal,
+                        isBio = true,
+                        planetType = planetType,
+                        locked = planet.civRank < 3,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ResourceSummaryCard(
+                        label = "Cultura",
+                        value = if (planet.civRank >= 6 || availCulture > 0.0) SimFormat.compact(availCulture) else "0",
+                        rate = if (planet.civRank >= 6) "+${SimFormat.compact(availCultureRate)}/era" else "Etapa 6+",
+                        accent = OrbitalCyan,
+                        isBio = false,
+                        planetType = planetType,
+                        locked = planet.civRank < 6,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ResourceSummaryCard(
+                        label = "Energía Est.",
+                        value = if (planet.civRank >= 10) SimFormat.compact(planet.stellarEnergy) else "0",
+                        rate = if (planet.civRank >= 10) "+${SimFormat.compact(planet.stellarEnergyPerEra)}/era" else "Etapa 10+",
+                        accent = SolarAmber,
+                        isBio = false,
+                        planetType = planetType,
+                        locked = planet.civRank < 10,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 
@@ -214,27 +245,22 @@ fun TechTreeTab(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "¿Cómo funciona la Evolución?",
+                        text = "¿Cómo funciona la Progresión Exponencial?",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = SolarAmber
                     )
                     Text(
-                        text = "• Biomasa (verde): nutre adaptaciones biológicas (Etapas 1–5) y crea nuevos nichos.",
+                        text = "• Cadena: Biomasa (E1+) → Genoma (E3+) → Cultura (E6+) → Energía Estelar (E10+).",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextSecondary
                     )
                     Text(
-                        text = "• Nuevo Nicho: añade otra especie al planeta (+14% Biomasa/era, hasta 4 activas).",
+                        text = "• Especies y Nichos: evoluciona cada especie (Microbio → Alga → Flora → Dinosaurio) para multiplicar tu producción exponencial.",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextSecondary
                     )
                     Text(
-                        text = "• Genomas: amplía tolerancia térmica y capacidad de refugio ante crisis.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary
-                    )
-                    Text(
-                        text = "• Ciencia (cian): despierta en Etapa 6 (Paleolítica) para tecnologías hasta Arcas Espaciales.",
+                        text = "• Hito Obligatorio: ninguna etapa sube sola al 100%. Desbloquea el nodo clave y paga el Hito arriba para avanzar.",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextSecondary
                     )
@@ -242,7 +268,7 @@ fun TechTreeTab(
             }
         }
 
-        // 4. Ecosistema y Nichos con emblemas e iconos coherentes al planeta
+        // 4. Ecosistema y Nichos con Tarjetas Ilustradas de Especies
         if (planet.civRank >= 1) {
             item(key = "ecosystem_niches_card") {
                 Column(
@@ -252,7 +278,7 @@ fun TechTreeTab(
                         .background(HydroTeal.copy(alpha = 0.09f))
                         .border(1.dp, HydroTeal.copy(alpha = 0.42f), RoundedCornerShape(14.dp))
                         .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -271,44 +297,22 @@ fun TechTreeTab(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = "Ecosistema y Nichos (${livingSpecies.size}/4)",
+                                text = "Especies y Nichos (${livingSpecies.size}/4)",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = HydroTeal
                             )
                         }
-                        StatusPill(text = "+14% Bio/nicho", accent = BioEmerald)
+                        StatusPill(text = "+25% exp./nicho", accent = BioEmerald)
                     }
 
                     if (livingSpecies.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             livingSpecies.forEach { sp ->
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(CosmicGlass)
-                                        .border(1.dp, branchColor.copy(alpha = 0.42f), RoundedCornerShape(10.dp))
-                                        .padding(horizontal = 7.dp, vertical = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = speciesIcon(sp, planetType),
-                                        contentDescription = null,
-                                        tint = branchColor,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = "${sp.name} (${sp.population.toInt()})",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = TextPrimary,
-                                        maxLines = 1
-                                    )
-                                }
+                                SpeciesIllustratedCard(
+                                    species = sp,
+                                    planet = planet,
+                                    onEvolveSpecies = onEvolveSpecies
+                                )
                             }
                         }
                     }
@@ -334,14 +338,14 @@ fun TechTreeTab(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                         ) {
                             Text(
-                                text = if (livingSpecies.size < 4) "Nuevo Nicho · $nicheCost B" else "Expandir · $nicheCost B",
+                                text = if (livingSpecies.size < 4) "Nicho · ${SimFormat.compact(nicheCost.toDouble())}B" else "Expandir · ${SimFormat.compact(nicheCost.toDouble())}B",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 maxLines = 1
                             )
                         }
                         Button(
                             onClick = onReinforceGenomes,
-                            enabled = planet.biomass + 0.001 >= 35,
+                            enabled = planet.biomass + 0.001 >= genomeActionCost,
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
@@ -356,7 +360,7 @@ fun TechTreeTab(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                         ) {
                             Text(
-                                text = "Genomas · 35 B",
+                                text = "Genomas · ${SimFormat.compact(genomeActionCost)}B",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 maxLines = 1
                             )
@@ -616,7 +620,12 @@ private fun ConnectedBranchGraph(
                             tint = nodeAccent,
                             modifier = Modifier.size(13.dp)
                         )
-                        val costLabel = if (node.scienceCost > 0) "${node.scienceCost}S" else "${node.biomassCost}B"
+                        val costLabel = when {
+                            node.energyCost > 0.0 -> "${SimFormat.compact(node.energyCost)}E"
+                            node.cultureCost > 0.0 -> "${SimFormat.compact(node.cultureCost)}C"
+                            node.genomeCost > 0.0 -> "${SimFormat.compact(node.genomeCost)}G"
+                            else -> "${SimFormat.compact(node.biomassCost)}B"
+                        }
                         Text(
                             text = if (unlocked) "OK" else costLabel,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
@@ -846,24 +855,40 @@ private fun EvolutionNodeCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
-                if (tech.biomassCost > 0) {
+                if (tech.biomassCost > 0.0) {
                     val hasBio = planet.biomass + 0.001 >= tech.biomassCost
                     Text(
-                        text = "${tech.biomassCost} Bio",
+                        text = "${SimFormat.compact(tech.biomassCost)} Bio",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = if (unlocked || hasBio) BioEmerald else TextMuted
                     )
                 }
-                if (tech.scienceCost > 0) {
-                    val hasSci = planet.sciencePoints + 0.001 >= tech.scienceCost
+                if (tech.genomeCost > 0.0) {
+                    val hasGen = planet.genome + 0.001 >= tech.genomeCost
                     Text(
-                        text = "${tech.scienceCost} Sci",
+                        text = "${SimFormat.compact(tech.genomeCost)} Gen",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (unlocked || hasSci) OrbitalCyan else TextMuted
+                        color = if (unlocked || hasGen) HydroTeal else TextMuted
+                    )
+                }
+                if (tech.cultureCost > 0.0) {
+                    val hasCul = maxOf(planet.culture, planet.sciencePoints) + 0.001 >= tech.cultureCost
+                    Text(
+                        text = "${SimFormat.compact(tech.cultureCost)} Cul",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (unlocked || hasCul) OrbitalCyan else TextMuted
+                    )
+                }
+                if (tech.energyCost > 0.0) {
+                    val hasEne = planet.stellarEnergy + 0.001 >= tech.energyCost
+                    Text(
+                        text = "${SimFormat.compact(tech.energyCost)} Ene",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (unlocked || hasEne) SolarAmber else TextMuted
                     )
                 }
                 if (!unlocked && lockReason != null && (!stageMet || !reqMet)) {

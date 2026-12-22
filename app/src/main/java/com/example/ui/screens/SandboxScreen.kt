@@ -15,6 +15,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -98,6 +99,7 @@ import com.example.core.MagneticPreset
 import com.example.core.PlanetData
 import com.example.core.PlanetSizePreset
 import com.example.core.SimEngine
+import com.example.core.SimFormat
 import com.example.core.SimTechTree
 import com.example.core.StarData
 import com.example.core.StarPreset
@@ -114,16 +116,17 @@ import com.example.ui.components.IntroTutorialOverlay
 import com.example.ui.components.LifeBranchDialog
 import com.example.ui.components.PlanetFocusCanvas
 import com.example.ui.components.SolarSystemCanvas
+import com.example.ui.components.SpeciesIllustratedCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TechTreeTab
 import com.example.ui.components.lifeBranchIcon
 import com.example.ui.components.planetAccentColor
-import com.example.ui.components.speciesIcon
 import com.example.ui.theme.BioEmerald
 import com.example.ui.theme.CosmicBackground
 import com.example.ui.theme.CosmicGlass
 import com.example.ui.theme.CosmicGlassBorder
 import com.example.ui.theme.CosmicGlassHairline
+import com.example.ui.theme.CosmicOutline
 import com.example.ui.theme.CosmicVoid
 import com.example.ui.theme.HydroTeal
 import com.example.ui.theme.OrbitalCyan
@@ -172,6 +175,8 @@ fun SandboxScreen(
     onSymposium: () -> Unit,
     onOrbitalClimate: () -> Unit,
     onPurchaseTech: (String) -> Unit,
+    onAscendMilestone: () -> Unit = {},
+    onEvolveSpecies: (String) -> Unit = {},
     onOpenAddPlanet: () -> Unit,
     onDismissAddPlanet: () -> Unit,
     onAddPlanet: (ExoplanetPreset, PlanetSizePreset, Int, Boolean, MagneticPreset) -> Unit,
@@ -391,12 +396,31 @@ fun SandboxScreen(
                             }
                         }
 
-                        IconButton(onClick = onToggleAudio, modifier = Modifier.testTag("audio_toggle_button")) {
+                        val audioAccent = if (uiState.audioEnabled) OrbitalCyan else SolarCrimson
+                        Row(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(audioAccent.copy(alpha = 0.18f))
+                                .border(1.dp, audioAccent.copy(alpha = 0.65f), RoundedCornerShape(50))
+                                .clickable(onClick = onToggleAudio)
+                                .padding(horizontal = 10.dp)
+                                .testTag("audio_toggle_button"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
                             Icon(
                                 imageVector = if (uiState.audioEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                                 contentDescription = stringResource(if (uiState.audioEnabled) R.string.cd_audio_on else R.string.cd_audio_off),
-                                tint = if (uiState.audioEnabled) OrbitalCyan else TextMuted,
-                                modifier = Modifier.size(18.dp)
+                                tint = audioAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (uiState.audioEnabled) "Sonido" else "Silenciado",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = audioAccent,
+                                maxLines = 1
                             )
                         }
                         IconButton(onClick = onSave, modifier = Modifier.testTag("sandbox_save_button")) {
@@ -484,15 +508,20 @@ fun SandboxScreen(
                             .padding(horizontal = 11.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Objetivo actual + Escalera evolutiva limpia
+                        // Objetivo actual + Hito Obligatorio de Etapa + Escalera evolutiva
+                        val ms = if (planet.civRank in 1..11) SimEngine.milestoneForNextStage(star, planet) else null
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(CosmicGlass)
-                                .border(1.dp, OrbitalCyan.copy(alpha = 0.30f), RoundedCornerShape(14.dp))
+                                .border(
+                                    1.dp,
+                                    if (ms?.canAscend == true) BioEmerald.copy(alpha = 0.78f) else OrbitalCyan.copy(alpha = 0.30f),
+                                    RoundedCornerShape(14.dp)
+                                )
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -532,12 +561,55 @@ fun SandboxScreen(
                                     .fillMaxWidth()
                                     .height(5.dp)
                                     .clip(RoundedCornerShape(4.dp)),
-                                color = BioEmerald,
+                                color = if (ms?.canAscend == true) SolarAmber else BioEmerald,
                                 trackColor = CosmicBackground
                             )
+                            if (ms != null) {
+                                val costSummary = buildList {
+                                    if (ms.biomassCost > 0.0) add("${SimFormat.compact(ms.biomassCost)}B")
+                                    if (ms.genomeCost > 0.0) add("${SimFormat.compact(ms.genomeCost)}G")
+                                    if (ms.cultureCost > 0.0) add("${SimFormat.compact(ms.cultureCost)}C")
+                                    if (ms.energyCost > 0.0) add("${SimFormat.compact(ms.energyCost)}E")
+                                }.joinToString("+")
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = (if (ms.nodeUnlocked) "✓ " else "🔒 ") + (ms.requiredNodeName ?: "Hito") + if (costSummary.isNotEmpty()) " · $costSummary" else "",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (ms.nodeUnlocked) BioEmerald else SolarAmber,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Button(
+                                        onClick = onAscendMilestone,
+                                        enabled = ms.canAscend,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .height(32.dp)
+                                            .testTag("milestone_ascend_button"),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = BioEmerald,
+                                            contentColor = Color(0xFF06101D),
+                                            disabledContainerColor = CosmicOutline.copy(alpha = 0.28f),
+                                            disabledContentColor = TextMuted
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp)
+                                    ) {
+                                        Text(
+                                            text = if (ms.canAscend) "Ascender →" else "Hito ${ms.readinessPct.toInt()}%",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
                             // 13 segmentos sutiles de etapa
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                modifier = Modifier.fillMaxWidth().padding(top = 1.dp),
                                 horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 for (idx in 0..12) {
@@ -621,7 +693,8 @@ fun SandboxScreen(
                                     planet = planet,
                                     onPurchaseTech = onPurchaseTech,
                                     onDiversifyNiche = onDiversifyNiche,
-                                    onReinforceGenomes = onReinforceGenomes
+                                    onReinforceGenomes = onReinforceGenomes,
+                                    onEvolveSpecies = onEvolveSpecies
                                 )
                                 InspectorTab.WORLD -> WorldOverviewTab(
                                     star = star,
@@ -629,7 +702,8 @@ fun SandboxScreen(
                                     vital = vital,
                                     events = planet.events.ifEmpty { uiState.world.globalLog },
                                     codex = uiState.codex,
-                                    boomBustCycles = uiState.world.boomBustCycles
+                                    boomBustCycles = uiState.world.boomBustCycles,
+                                    onEvolveSpecies = onEvolveSpecies
                                 )
                             }
                         }
@@ -645,16 +719,18 @@ fun SandboxScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Cápsula de Recursos (Biomasa + Ciencia condicionada a Etapa 6+)
+                // Cápsula de Recursos Exponenciales: Biomasa -> Genoma -> Cultura -> Energía Estelar
+                val availCulture = maxOf(planet.culture, planet.sciencePoints)
                 GlassPanel(
                     shape = RoundedCornerShape(50),
                     accentBorder = BioEmerald.copy(alpha = 0.45f)
                 ) {
                     Row(
                         modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
                             .clickable { onSelectInspectorTab(InspectorTab.EVOLUTION) }
                             .padding(horizontal = 11.dp, vertical = 7.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
@@ -669,13 +745,21 @@ fun SandboxScreen(
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = String.format(Locale.US, "%.0f Bio (+%.1f)", planet.biomass, planet.biomassPerEra),
+                                text = "${SimFormat.compact(planet.biomass)} Bio (+${SimFormat.compact(planet.biomassPerEra)})",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = BioEmerald,
                                 maxLines = 1
                             )
                         }
-                        if (planet.civRank >= 6 || planet.sciencePoints > 0.0) {
+                        if (planet.civRank >= 3 || planet.genome > 0.0) {
+                            Text(
+                                text = "${SimFormat.compact(planet.genome)} Gen",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = HydroTeal,
+                                maxLines = 1
+                            )
+                        }
+                        if (planet.civRank >= 6 || availCulture > 0.0) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -683,7 +767,7 @@ fun SandboxScreen(
                             ) {
                                 Icon(Icons.Filled.Science, contentDescription = null, tint = OrbitalCyan, modifier = Modifier.size(14.dp))
                                 Text(
-                                    text = String.format(Locale.US, "%.0f Sci (+%.1f)", planet.sciencePoints, planet.sciencePerEra),
+                                    text = "${SimFormat.compact(availCulture)} Cul",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = OrbitalCyan,
                                     maxLines = 1
@@ -697,12 +781,20 @@ fun SandboxScreen(
                             ) {
                                 Icon(Icons.Filled.Lock, contentDescription = null, tint = TextMuted, modifier = Modifier.size(12.dp))
                                 Text(
-                                    text = "Ciencia en Etapa 6",
+                                    text = if (planet.civRank < 3) "Genoma E3" else "Cultura E6",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TextMuted,
                                     maxLines = 1
                                 )
                             }
+                        }
+                        if (planet.civRank >= 10 || planet.stellarEnergy > 0.0) {
+                            Text(
+                                text = "${SimFormat.compact(planet.stellarEnergy)} Ene",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = SolarAmber,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
@@ -807,10 +899,12 @@ fun SandboxScreen(
             }
         }
 
-        // Diálogo de Evento de Decisión con contexto de planeta
+        // Diálogo de Evento de Decisión con tarjeta del planeta y condición afectada
         uiState.activeDilemma?.let { dilemma ->
             DilemmaOverlay(
                 dilemma = dilemma,
+                planet = planet,
+                star = star,
                 planetName = planet.name,
                 planetBiome = planetPreset.label,
                 planetClock = "${vital.clockEon} · ${vital.clockDate}",
@@ -1034,6 +1128,10 @@ private fun StageActionsTab(
             }
 
             planet.civRank in 1..5 -> {
+                val mutCost = SimFormat.compact(SimEngine.mutationCostFor(planet))
+                val genCost = SimFormat.compact(SimEngine.genomesCostFor(planet))
+                val balCost = SimFormat.compact(SimEngine.bioBalanceCostFor(planet))
+                val fertCost = SimFormat.compact(SimEngine.fertilizeCostFor(planet))
                 Text(
                     text = "ERA BIOLÓGICA · GESTIÓN DE BIOSFERA",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
@@ -1054,18 +1152,19 @@ private fun StageActionsTab(
                     Icon(branchIcon, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     val living = planet.species.count { !it.extinct }
+                    val nicheLabel = SimFormat.compact(nicheCost.toDouble())
                     Text(
-                        text = if (living < 4) "Diversificar Nicho · $nicheCost Bio" else "Expandir Nichos · $nicheCost Bio",
+                        text = if (living < 4) "Diversificar Nicho · ${nicheLabel}B" else "Expandir Nichos · ${nicheLabel}B",
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn("Mutación · 30B", "+11% salto evolutivo", Icons.Filled.AutoAwesome, OrbitalCyan, onBoostMutation, "action_mutation", Modifier.weight(1f))
-                    PlanetActionBtn("Genomas · 35B", "+Refugio y tolerancia", Icons.Filled.Shield, HydroTeal, onReinforceGenomes, "action_genomes", Modifier.weight(1f))
+                    PlanetActionBtn("Mutación · ${mutCost}B", "+9% madurez y Genoma", Icons.Filled.AutoAwesome, OrbitalCyan, onBoostMutation, "action_mutation", Modifier.weight(1f))
+                    PlanetActionBtn("Genomas · ${genCost}B", "+Refugio y tolerancia", Icons.Filled.Shield, HydroTeal, onReinforceGenomes, "action_genomes", Modifier.weight(1f))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn("Bio-Clima · 26B", "Termorregulación viva", Icons.Filled.Whatshot, SolarAmber, onBioBalance, "action_bio_balance", Modifier.weight(1f))
-                    PlanetActionBtn("Fertilizar · 32B", "+10% bioma y +O₂", branchIcon, BioEmerald, onFertilizeBiosphere, "action_fertilize", Modifier.weight(1f))
+                    PlanetActionBtn("Bio-Clima · ${balCost}B", "Termorregulación viva", Icons.Filled.Whatshot, SolarAmber, onBioBalance, "action_bio_balance", Modifier.weight(1f))
+                    PlanetActionBtn("Fertilizar · ${fertCost}B", "+10% bioma y +O₂", branchIcon, BioEmerald, onFertilizeBiosphere, "action_fertilize", Modifier.weight(1f))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     PlanetActionBtn("Nutrir Vida", "Impulsa colonia actual", Icons.Filled.WaterDrop, OrbitalCyan, onSeedLife, "action_seed_life", Modifier.weight(1f))
@@ -1074,6 +1173,11 @@ private fun StageActionsTab(
             }
 
             else -> {
+                val civicCost = SimFormat.compact(SimEngine.civicAccordCostFor(planet))
+                val (ecoBio, ecoCul) = SimEngine.ecoTransitionCostsFor(planet)
+                val symCost = SimFormat.compact(SimEngine.symposiumCostFor(planet))
+                val orbCost = SimFormat.compact(SimEngine.orbitalClimateCostFor(planet))
+                val nicheLabel = SimFormat.compact(nicheCost.toDouble())
                 Text(
                     text = "CIVILIZACIÓN · SOCIEDAD Y ÓRBITA",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
@@ -1093,15 +1197,15 @@ private fun StageActionsTab(
                 ) {
                     Icon(Icons.Filled.Groups, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Pacto Cívico (+Unidad) · 20 Bio", style = MaterialTheme.typography.labelLarge)
+                    Text("Pacto Cívico (+Unidad) · ${civicCost}B", style = MaterialTheme.typography.labelLarge)
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn("Eco-Transición", "-22% Polución global", branchIcon, BioEmerald, onEcoTransition, "action_eco_transition", Modifier.weight(1f))
-                    PlanetActionBtn("Simposio · 35B", "+26 Ciencia mundial", Icons.Filled.Psychology, SolarAmber, onSymposium, "action_symposium", Modifier.weight(1f))
+                    PlanetActionBtn("Eco · ${SimFormat.compact(ecoBio)}B+${SimFormat.compact(ecoCul)}C", "-22% Polución global", branchIcon, BioEmerald, onEcoTransition, "action_eco_transition", Modifier.weight(1f))
+                    PlanetActionBtn("Simposio · ${symCost}B", "Genera Cultura", Icons.Filled.Psychology, SolarAmber, onSymposium, "action_symposium", Modifier.weight(1f))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn("Órbita Clima · 30S", "Corrige T° desde órbita", Icons.Filled.Public, HydroTeal, onOrbitalClimate, "action_orbital_climate", Modifier.weight(1f))
-                    PlanetActionBtn("Nicho · ${nicheCost}B", "Sostiene ecosistemas", branchIcon, BioEmerald, onDiversifyNiche, "action_diversify_niche", Modifier.weight(1f))
+                    PlanetActionBtn("Órbita Clima · ${orbCost}C", "Corrige T° desde órbita", Icons.Filled.Public, HydroTeal, onOrbitalClimate, "action_orbital_climate", Modifier.weight(1f))
+                    PlanetActionBtn("Nicho · ${nicheLabel}B", "Sostiene ecosistemas", branchIcon, BioEmerald, onDiversifyNiche, "action_diversify_niche", Modifier.weight(1f))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     PlanetActionBtn("Estabilizar", "-Polución y +Estab.", Icons.Filled.Shield, OrbitalCyan, onStabilize, "action_stabilize", Modifier.weight(1f))
@@ -1119,7 +1223,8 @@ private fun WorldOverviewTab(
     vital: VitalSummary,
     events: List<String>,
     codex: List<CodexMilestone>,
-    boomBustCycles: Int
+    boomBustCycles: Int,
+    onEvolveSpecies: (String) -> Unit = {}
 ) {
     val unlockedCount = codex.count { it.unlocked }
     val totalNodes = SimTechTree.all.size
@@ -1160,36 +1265,18 @@ private fun WorldOverviewTab(
         }
 
         if (planet.species.isNotEmpty()) {
-            val worldAccent = planetAccentColor(planet.exoplanetType)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(CosmicGlass)
-                    .border(1.dp, BioEmerald.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 9.dp, vertical = 7.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text("Especies y Nichos (${planet.species.count { !it.extinct }} vivas)", style = MaterialTheme.typography.labelSmall, color = BioEmerald)
+            Text(
+                text = "TARJETAS DE ESPECIES (${planet.species.count { !it.extinct }} vivas)",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = BioEmerald
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 planet.species.take(4).forEach { sp ->
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = speciesIcon(sp, planet.exoplanetType),
-                            contentDescription = null,
-                            tint = if (sp.extinct) SolarCrimson else worldAccent,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = if (sp.extinct) "${sp.name} (Extinta)" else "${sp.name}: ${sp.population.toInt()} ind.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (sp.extinct) SolarCrimson else TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    SpeciesIllustratedCard(
+                        species = sp,
+                        planet = planet,
+                        onEvolveSpecies = onEvolveSpecies
+                    )
                 }
             }
         }

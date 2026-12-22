@@ -39,15 +39,25 @@ data class AudioEnvironment(
     val simPaused: Boolean = false
 )
 
+private data class ChordVoicing(
+    val rootHz: Double,
+    val thirdHz: Double,
+    val fifthHz: Double,
+    val seventhHz: Double,
+    val motifNotes: DoubleArray
+)
+
 /**
  * Motor de audio procedural melódico nativo usando AudioTrack PCM (mono, 22.05 kHz, 16-bit).
- * Compone bandas sonoras armónicas suaves y diferenciadas por planeta sin disonancias ásperas.
+ * Compone progresiones armónicas de 4 acordes diferenciadas por bioma planetario,
+ * arpegios orgánicos con silencios respirados y efectos espaciales suaves.
  */
 class PlanetAudioEngine {
     companion object {
         private const val SAMPLE_RATE = 22050
         private const val CHUNK_SAMPLES = 512
         private const val TWO_PI = (2.0 * PI)
+        private const val CHORD_BAR_SAMPLES = (SAMPLE_RATE * 4.8).toInt()
     }
 
     private class ActiveVoice(
@@ -106,6 +116,54 @@ class PlanetAudioEngine {
         workerThread = null
     }
 
+    private fun buildProgressions(): Map<String, List<ChordVoicing>> {
+        val rocky = listOf(
+            ChordVoicing(98.00, 123.47, 146.83, 185.00, doubleArrayOf(293.66, 369.99, 440.00, 587.33)), // Gmaj7
+            ChordVoicing(92.50, 110.00, 138.59, 164.81, doubleArrayOf(277.18, 329.63, 440.00, 554.37)), // Dmaj7/F#
+            ChordVoicing(82.41, 98.00, 123.47, 185.00, doubleArrayOf(246.94, 329.63, 392.00, 493.88)),  // Em9
+            ChordVoicing(65.41, 98.00, 123.47, 146.83, doubleArrayOf(261.63, 329.63, 392.00, 523.25))   // Cmaj9
+        )
+        val ocean = listOf(
+            ChordVoicing(87.31, 110.00, 130.81, 196.00, doubleArrayOf(261.63, 349.23, 440.00, 523.25)), // Fmaj9
+            ChordVoicing(73.42, 110.00, 130.81, 174.61, doubleArrayOf(293.66, 349.23, 440.00, 587.33)), // Dm11
+            ChordVoicing(116.54, 146.83, 174.61, 220.00, doubleArrayOf(293.66, 392.00, 466.16, 587.33)),// Bbmaj7
+            ChordVoicing(65.41, 98.00, 130.81, 174.61, doubleArrayOf(261.63, 349.23, 392.00, 523.25))   // Csus4
+        )
+        val volcanic = listOf(
+            ChordVoicing(65.41, 73.42, 98.00, 130.81, doubleArrayOf(196.00, 261.63, 293.66, 392.00)),   // Csus2
+            ChordVoicing(51.91, 77.78, 98.00, 130.81, doubleArrayOf(207.65, 261.63, 311.13, 392.00)),   // Abmaj7
+            ChordVoicing(58.27, 87.31, 116.54, 146.83, doubleArrayOf(233.08, 293.66, 349.23, 466.16)),  // Bb6
+            ChordVoicing(49.00, 73.42, 98.00, 130.81, doubleArrayOf(196.00, 246.94, 293.66, 392.00))    // Gsus4
+        )
+        val ice = listOf(
+            ChordVoicing(110.00, 130.81, 164.81, 246.94, doubleArrayOf(523.25, 659.25, 783.99, 987.77)),// Am9
+            ChordVoicing(87.31, 110.00, 130.81, 164.81, doubleArrayOf(440.00, 523.25, 659.25, 880.00)), // Fmaj7
+            ChordVoicing(65.41, 98.00, 130.81, 196.00, doubleArrayOf(523.25, 587.33, 783.99, 1046.50)), // Cmaj7
+            ChordVoicing(98.00, 123.47, 146.83, 164.81, doubleArrayOf(493.88, 587.33, 659.25, 783.99))  // G6
+        )
+        val arid = listOf(
+            ChordVoicing(73.42, 87.31, 110.00, 164.81, doubleArrayOf(293.66, 329.63, 440.00, 523.25)),  // Dm9
+            ChordVoicing(98.00, 123.47, 146.83, 164.81, doubleArrayOf(293.66, 392.00, 493.88, 587.33)), // G6
+            ChordVoicing(110.00, 130.81, 164.81, 196.00, doubleArrayOf(329.63, 392.00, 440.00, 659.25)),// Am7
+            ChordVoicing(65.41, 98.00, 130.81, 164.81, doubleArrayOf(261.63, 329.63, 392.00, 523.25))   // Cmaj7
+        )
+        val gas = listOf(
+            ChordVoicing(82.41, 123.47, 146.83, 196.00, doubleArrayOf(246.94, 293.66, 392.00, 493.88)), // Em11
+            ChordVoicing(65.41, 98.00, 123.47, 146.83, doubleArrayOf(246.94, 329.63, 392.00, 523.25)),  // Cmaj9
+            ChordVoicing(98.00, 123.47, 146.83, 185.00, doubleArrayOf(293.66, 369.99, 493.88, 587.33)), // Gmaj7
+            ChordVoicing(73.42, 82.41, 110.00, 164.81, doubleArrayOf(220.00, 293.66, 329.63, 440.00))   // Dsus2
+        )
+        return mapOf(
+            ExoplanetPreset.ROCKY.id to rocky,
+            ExoplanetPreset.SUPER_EARTH.id to rocky,
+            ExoplanetPreset.OCEAN.id to ocean,
+            ExoplanetPreset.VOLCANIC.id to volcanic,
+            ExoplanetPreset.ICE.id to ice,
+            ExoplanetPreset.ARID.id to arid,
+            ExoplanetPreset.GAS_GIANT.id to gas
+        )
+    }
+
     private fun audioLoop() {
         val minBuf = AudioTrack.getMinBufferSize(
             SAMPLE_RATE,
@@ -142,19 +200,33 @@ class PlanetAudioEngine {
 
         val buffer = ShortArray(CHUNK_SAMPLES)
         val voices = mutableListOf<ActiveVoice>()
+        val progressions = buildProgressions()
 
         var phaseRoot = 0.0
+        var phaseThird = 0.0
         var phaseFifth = 0.0
-        var phaseNinth = 0.0
+        var phaseSeventh = 0.0
         var phaseSub = 0.0
         var phaseMelody = 0.0
+        var phaseShimmer = 0.0
         var phaseHarmony = 0.0
 
+        // Frecuencias suavizadas para glissando orgánico entre acordes
+        var curRoot = 98.0
+        var curThird = 123.47
+        var curFifth = 146.83
+        var curSeventh = 185.0
+
+        var chordIndex = 0
+        var chordSamplesLeft = CHORD_BAR_SAMPLES
+
         var melodyEnv = 0.0
+        var melodyAge = 0
         var melodyFreq = 392.0
         var harmonyFreq = 587.33
         var melodyCooldown = SAMPLE_RATE / 2
-        var noteIndex = 0
+        var phraseStep = 0
+        var phrasePatternIdx = 0
 
         var lpNoise = 0.0
         var lpSurf = 0.0
@@ -162,6 +234,13 @@ class PlanetAudioEngine {
         var masterGain = 0.0
         var pauseGain = 1.0
         var frameIdx = 0L
+
+        val motifPatterns = arrayOf(
+            intArrayOf(0, 1, 2, 3),
+            intArrayOf(2, 1, 3, 2),
+            intArrayOf(0, 2, 1, 3),
+            intArrayOf(3, 2, 1, 0)
+        )
 
         fun nextNoise(): Double {
             rng = rng xor (rng shl 13)
@@ -177,14 +256,6 @@ class PlanetAudioEngine {
             running = false
             return
         }
-
-        // Escalas melódicas suaves sin disonancias
-        val rockyScale = doubleArrayOf(261.63, 293.66, 329.63, 392.00, 440.00, 523.25)        // Do mayor pentatónica
-        val oceanScale = doubleArrayOf(293.66, 329.63, 392.00, 440.00, 493.88, 587.33)        // Re suspendida fluida
-        val volcanicScale = doubleArrayOf(196.00, 220.00, 261.63, 293.66, 329.63, 392.00)     // Sol grave cálido (marimba)
-        val iceScale = doubleArrayOf(523.25, 587.33, 659.25, 783.99, 880.00, 1046.50)         // Campanas cristalinas
-        val aridScale = doubleArrayOf(220.00, 246.94, 293.66, 329.63, 392.00, 440.00)         // La dórica del desierto
-        val gasScale = doubleArrayOf(164.81, 196.00, 246.94, 293.66, 329.63)                  // Coro cósmico profundo
 
         try {
             while (running) {
@@ -224,106 +295,141 @@ class PlanetAudioEngine {
                 val isArid = e.planetType == ExoplanetPreset.ARID.id
                 val isGas = e.planetType == ExoplanetPreset.GAS_GIANT.id
 
-                val baseFreq = when {
-                    isVolcanic -> 65.41 // C2 profundo y estable
-                    isGas -> 55.00      // A1 cósmico
-                    isIce -> 110.00     // A2 cristalino
-                    isOcean -> 87.31    // F2 suave
-                    isArid -> 73.42     // D2 cálido
-                    e.starType == StarPreset.BLUE.id -> 110.00
-                    e.starType == StarPreset.RED.id -> 82.41
-                    e.starType == StarPreset.OFF.id -> 65.41
-                    else -> 98.00       // G2 sereno
+                val prog = progressions[e.planetType] ?: progressions.getValue(ExoplanetPreset.ROCKY.id)
+                val activeChord = prog[chordIndex % prog.size]
+                val starPitchShift = when (e.starType) {
+                    StarPreset.BLUE.id -> 1.059
+                    StarPreset.RED.id -> 0.944
+                    StarPreset.OFF.id -> 0.891
+                    else -> 1.0
                 }
 
-                // Siempre intervalos limpios (quinta justa 1.498x y novena 2.245x / octava 2.0x)
-                val fifthFreq = baseFreq * 1.498
-                val ninthFreq = if (isIce || isOcean) baseFreq * 2.245 else baseFreq * 2.0
+                val targetRoot = activeChord.rootHz * starPitchShift
+                val targetThird = activeChord.thirdHz * starPitchShift
+                val targetFifth = activeChord.fifthHz * starPitchShift
+                val targetSeventh = activeChord.seventhHz * starPitchShift
 
-                val activeScale = when {
-                    isVolcanic -> volcanicScale
-                    isOcean -> oceanScale
-                    isIce -> iceScale
-                    isArid -> aridScale
-                    isGas -> gasScale
-                    else -> rockyScale
-                }
-
-                val targetPauseGain = if (e.simPaused) 0.42 else 1.0
-                val surfAmt = if (isOcean) (0.045 + e.windSpeed * 0.035) else (0.014 + e.windSpeed * 0.025)
+                val targetPauseGain = if (e.simPaused) 0.16 else 1.0
+                val surfAmt = if (isOcean) (0.032 + e.windSpeed * 0.024) else (0.010 + e.windSpeed * 0.016)
+                val lumGain = (0.76 + e.starLum.coerceIn(0.2f, 1.2f) * 0.24)
 
                 for (i in 0 until CHUNK_SAMPLES) {
                     frameIdx++
-                    masterGain += (1.0 - masterGain) * 0.0028
+                    masterGain += (1.0 - masterGain) * 0.0026
                     pauseGain += (targetPauseGain - pauseGain) * 0.0018
 
+                    // Avanzar progresión de acordes solo cuando no está en pausa
+                    if (!e.simPaused) {
+                        chordSamplesLeft--
+                        if (chordSamplesLeft <= 0) {
+                            chordIndex = (chordIndex + 1) % prog.size
+                            chordSamplesLeft = CHORD_BAR_SAMPLES
+                        }
+                    }
+
+                    // Transición ultrasuave de frecuencias de acorde (sin chasquidos)
+                    curRoot += (targetRoot - curRoot) * 0.00055
+                    curThird += (targetThird - curThird) * 0.00055
+                    curFifth += (targetFifth - curFifth) * 0.00055
+                    curSeventh += (targetSeventh - curSeventh) * 0.00055
+
                     val n = nextNoise()
-                    lpNoise += 0.016 * (n - lpNoise)
+                    lpNoise += 0.015 * (n - lpNoise)
 
-                    // Respiración musical lenta del pad
-                    val chordBeat = 0.78 + 0.22 * sin(frameIdx * 0.000095)
-                    val fifthSwell = 0.65 + 0.35 * sin(frameIdx * 0.00014 + 1.1)
+                    // Respiración armónica polifónica del pad
+                    val chordBreath = 0.78 + 0.22 * sin(frameIdx * 0.000095)
+                    val upperSwell = 0.62 + 0.38 * sin(frameIdx * 0.000145 + 1.2)
 
-                    phaseRoot += TWO_PI * baseFreq / SAMPLE_RATE
-                    phaseFifth += TWO_PI * fifthFreq / SAMPLE_RATE
-                    phaseNinth += TWO_PI * ninthFreq / SAMPLE_RATE
-                    phaseSub += TWO_PI * (baseFreq * 0.5) / SAMPLE_RATE
+                    phaseRoot += TWO_PI * curRoot / SAMPLE_RATE
+                    phaseThird += TWO_PI * curThird / SAMPLE_RATE
+                    phaseFifth += TWO_PI * curFifth / SAMPLE_RATE
+                    phaseSeventh += TWO_PI * curSeventh / SAMPLE_RATE
+                    phaseSub += TWO_PI * (curRoot * 0.5) / SAMPLE_RATE
+
                     if (phaseRoot > TWO_PI) phaseRoot -= TWO_PI
+                    if (phaseThird > TWO_PI) phaseThird -= TWO_PI
                     if (phaseFifth > TWO_PI) phaseFifth -= TWO_PI
-                    if (phaseNinth > TWO_PI) phaseNinth -= TWO_PI
+                    if (phaseSeventh > TWO_PI) phaseSeventh -= TWO_PI
                     if (phaseSub > TWO_PI) phaseSub -= TWO_PI
 
                     val pad = (
-                        sin(phaseRoot) * 0.055 +
-                            sin(phaseFifth) * 0.038 * fifthSwell +
-                            sin(phaseNinth) * 0.020 +
-                            sin(phaseSub) * 0.032
-                        ) * chordBeat * (0.72 + e.starLum.coerceIn(0.2f, 1.2f) * 0.28)
+                        sin(phaseRoot) * 0.048 +
+                            sin(phaseThird) * 0.030 * upperSwell +
+                            sin(phaseFifth) * 0.034 +
+                            sin(phaseSeventh) * 0.022 * upperSwell +
+                            sin(phaseSub) * 0.026
+                        ) * chordBreath * lumGain
 
-                    // Motivo melódico suave por planeta (sin golpes ni estática)
-                    melodyCooldown--
-                    if (melodyCooldown <= 0) {
-                        val jump = ((rng ushr 6) and 0x7) % 3 + 1
-                        noteIndex = (noteIndex + jump) % activeScale.size
-                        melodyFreq = activeScale[noteIndex]
-                        harmonyFreq = melodyFreq * 1.498
-                        melodyEnv = when {
-                            isVolcanic -> 0.068
-                            isIce -> 0.078
-                            isGas -> 0.052
-                            else -> 0.064 + (e.civRank.coerceAtMost(8) * 0.003)
+                    // Arpegios estructurados por frase musical con descansos naturales
+                    if (!e.simPaused) {
+                        melodyCooldown--
+                        if (melodyCooldown <= 0) {
+                            if (phraseStep < 4) {
+                                val pattern = motifPatterns[phrasePatternIdx % motifPatterns.size]
+                                val noteIdx = pattern[phraseStep] % activeChord.motifNotes.size
+                                melodyFreq = activeChord.motifNotes[noteIdx] * starPitchShift
+                                harmonyFreq = melodyFreq * 1.498
+                                melodyAge = 0
+                                melodyEnv = when {
+                                    isVolcanic -> 0.062
+                                    isIce -> 0.068
+                                    isGas -> 0.048
+                                    else -> 0.058 + (e.civRank.coerceAtMost(8) * 0.0022)
+                                }
+                                phraseStep++
+                                val noteSpacingSec = when {
+                                    isIce -> 0.68
+                                    isVolcanic -> 0.85
+                                    isOcean -> 0.62
+                                    isGas -> 0.92
+                                    else -> (0.74 - e.civRank * 0.015).coerceAtLeast(0.50)
+                                }
+                                melodyCooldown = (SAMPLE_RATE * noteSpacingSec).toInt()
+                            } else {
+                                // Silencio respirado entre frases para evitar monotonía
+                                phraseStep = 0
+                                phrasePatternIdx = (phrasePatternIdx + 1) % motifPatterns.size
+                                val restSec = when {
+                                    isGas -> 2.9
+                                    isVolcanic -> 2.6
+                                    else -> 2.1
+                                }
+                                melodyCooldown = (SAMPLE_RATE * restSec).toInt()
+                            }
                         }
-                        val secInterval = when {
-                            isIce -> 1.85
-                            isVolcanic -> 2.15
-                            isOcean -> 1.65
-                            isGas -> 2.55
-                            else -> (2.25 - e.civRank * 0.07).coerceAtLeast(1.35)
-                        }
-                        melodyCooldown = (SAMPLE_RATE * secInterval).toInt()
                     }
-                    val decayRate = if (isVolcanic) 0.99945 else if (isIce) 0.99968 else 0.99960
+
+                    val decayRate = when {
+                        isVolcanic -> 0.99935
+                        isIce -> 0.99968
+                        isArid -> 0.99945
+                        else -> 0.99958
+                    }
                     melodyEnv *= decayRate
+                    melodyAge++
 
                     phaseMelody += TWO_PI * melodyFreq / SAMPLE_RATE
+                    phaseShimmer += TWO_PI * (melodyFreq * 1.0032) / SAMPLE_RATE
                     phaseHarmony += TWO_PI * harmonyFreq / SAMPLE_RATE
                     if (phaseMelody > TWO_PI) phaseMelody -= TWO_PI
+                    if (phaseShimmer > TWO_PI) phaseShimmer -= TWO_PI
                     if (phaseHarmony > TWO_PI) phaseHarmony -= TWO_PI
 
-                    val attack = ((1.0 - melodyEnv / 0.085) * 4.5).coerceIn(0.15, 1.0)
-                    val melodyTone = when {
-                        isVolcanic -> sin(phaseMelody) * 0.86 + sin(phaseMelody * 2.0) * 0.09
-                        isIce -> sin(phaseMelody) * 0.78 + sin(phaseHarmony) * 0.18
-                        isArid -> sin(phaseMelody) * 0.82 + sin(phaseMelody * 0.5) * 0.22
-                        else -> sin(phaseMelody) * 0.84 + sin(phaseHarmony) * 0.14
+                    // Envolvente de ataque suave sin clics
+                    val attack = 1.0 - exp(-melodyAge / (SAMPLE_RATE * 0.032))
+                    val melodyVoice = when {
+                        isVolcanic -> sin(phaseMelody) * 0.86 + sin(phaseMelody * 2.0) * 0.08
+                        isIce -> sin(phaseMelody) * 0.70 + sin(phaseShimmer) * 0.18 + sin(phaseHarmony) * 0.14
+                        isArid -> sin(phaseMelody) * 0.76 + sin(phaseShimmer) * 0.14 + sin(phaseMelody * 0.5) * 0.16
+                        else -> sin(phaseMelody) * 0.74 + sin(phaseShimmer) * 0.18 + sin(phaseHarmony) * 0.12
                     } * melodyEnv * attack
 
-                    // Brisa u oleaje filtrado muy suave (puro aire tibio, cero chisporroteo)
-                    val waveLfo = sin(frameIdx * 0.00038) * 0.5 + 0.5
-                    lpSurf += (0.012 + waveLfo * 0.032) * (lpNoise - lpSurf)
+                    // Brisa u oleaje filtrado muy suave
+                    val waveLfo = sin(frameIdx * 0.00034) * 0.5 + 0.5
+                    lpSurf += (0.011 + waveLfo * 0.026) * (lpNoise - lpSurf)
                     val airLayer = lpSurf * surfAmt * (0.65 + waveLfo * 0.35)
 
-                    var sample = (pad + melodyTone + airLayer) * pauseGain
+                    var sample = (pad + melodyVoice + airLayer) * pauseGain
 
                     // Mezclar voces SFX activas
                     if (voices.isNotEmpty()) {

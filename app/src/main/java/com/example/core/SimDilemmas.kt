@@ -669,7 +669,44 @@ object SimDilemmas {
         )
     ).associateBy { it.id }
 
-    fun getById(id: String?): SimDilemma? = if (id == null) null else allDilemmas[id]
+    private fun enrichMeta(d: SimDilemma): SimDilemma {
+        if (d.targetCondition != "CLIMA" && d.affectedLifeHint.isNotBlank()) return d
+        val (cond, lifeHint) = when (d.id) {
+            "red_superflare", "blue_uv_burst", "magnetic_reversal", "polar_aurora_storm",
+            "weak_mag_solar_strip", "strong_mag_compass", "small_gas_escape" ->
+                "RADIATION" to "Escudo magnético y membranas celulares"
+            "remnant_vent_fade", "volcanic_caldera", "volcanic_obsidian_shelf",
+            "continental_drift", "rocky_mineral_vein", "small_core_cooling" ->
+                "TECTONIC" to "Litósfera, fumarolas y fauna termófila"
+            "ice_shell_rift", "ice_cryovolcano", "orange_long_winter",
+            "ring_ice_rain", "ring_winter_shadow" ->
+                "COLD" to "Mares subglaciales y especies criofílicas"
+            "ocean_hypercyclone", "rogue_moon_tides", "multi_moon_resonance",
+            "multi_moon_eclipse", "no_moon_tilt", "no_moon_calm_seas" ->
+                "STORM" to "Corrientes oceánicas y hábitats costeros"
+            "arid_great_drought", "greenhouse_feedback", "industrial_energy", "giant_pressure_crush" ->
+                "HEAT" to "Atmósfera, acuíferos y flora superficial"
+            "cometary_shower", "cosmic_dust_cloud", "space_debris",
+            "ring_orbital_harvest", "giant_launch_barrier", "space_lagrange_colony",
+            "interstellar_probe_launch", "alien_signal" ->
+                "METEOR" to "Órbita baja, satélites y arcas estelares"
+            "acid_rain_band", "pollution_emergency", "industrial_railways" ->
+                "POLLUTION" to "Calidad del aire, suelos y bosques"
+            "prebiotic_soup", "microbial_bloom", "cambrian_spark", "oxygen_crisis",
+            "biolum_forests", "apex_predator", "migration_wave", "ancient_fungal_net",
+            "ocean_biolum_reef", "arid_oasis_bloom", "niche_symbiosis",
+            "niche_pollinators", "niche_extinction_scare" ->
+                "BLOOM" to "Nichos vivos: algas, flora y megafauna"
+            "paleo_fire", "paleo_cave_art", "cave_astronomy", "agri_famine",
+            "agri_water_mills", "classical_war", "classical_seafaring", "great_library",
+            "digital_ai_choice", "digital_bio_archive", "unity_revolt" ->
+                "SOCIETY" to "Civilización, cohesión social y cultura"
+            else -> "COSMOS" to "Equilibrio planetario global"
+        }
+        return d.copy(targetCondition = cond, affectedLifeHint = lifeHint)
+    }
+
+    fun getById(id: String?): SimDilemma? = if (id == null) null else allDilemmas[id]?.let(::enrichMeta)
 
     fun totalCount(): Int = allDilemmas.size
 
@@ -679,10 +716,10 @@ object SimDilemmas {
         // 1. Crisis urgentes (solo si no se acaba de ver)
         val lastSeen = planet.seenDilemmaIds.lastOrNull()
         if (planet.pollution >= 62.0 && planet.civRank >= 8 && lastSeen != "pollution_emergency") {
-            return allDilemmas["pollution_emergency"]
+            return allDilemmas["pollution_emergency"]?.let(::enrichMeta)
         }
         if (planet.societyUnity <= 36.0 && planet.civRank >= 7 && lastSeen != "unity_revolt") {
-            return allDilemmas["unity_revolt"]
+            return allDilemmas["unity_revolt"]?.let(::enrichMeta)
         }
 
         // 2. Pool amplio contextual (biología, física inicial, especies, planeta, estrella, sociedad)
@@ -797,7 +834,7 @@ object SimDilemmas {
         }
 
         val seed = abs(planet.decisionsMade * 37 + planet.craters.size * 17 + planet.civRank * 19 + planet.geologicalAgeMya.toInt() + planet.seenDilemmaIds.size * 11)
-        return pool[seed % pool.size]
+        return enrichMeta(pool[seed % pool.size])
     }
 
     /**
@@ -817,12 +854,46 @@ object SimDilemmas {
                 c.temp = SimConstants.clampf(c.temp + delta, SimConstants.TEMP_MIN, SimConstants.TEMP_MAX)
             }
         }
-        fun addBio(amount: Double) { planet.biomass = (planet.biomass + amount).coerceAtMost(9999.0) }
+        val rankExpScale = when (planet.civRank) {
+            in 0..1 -> 1.0
+            2 -> 2.2
+            3 -> 6.0
+            4 -> 22.0
+            5 -> 85.0
+            6 -> 280.0
+            7 -> 950.0
+            8 -> 3200.0
+            9 -> 9500.0
+            10 -> 28000.0
+            11 -> 85000.0
+            else -> 220000.0
+        }
+        val cultureExpScale = when (planet.civRank) {
+            6 -> 1.0
+            7 -> 4.0
+            8 -> 16.0
+            9 -> 65.0
+            10 -> 260.0
+            11 -> 950.0
+            else -> 2800.0
+        }
+        fun addBio(amount: Double) {
+            planet.biomass = (planet.biomass + amount * rankExpScale).coerceAtMost(1e12)
+            if (planet.civRank >= 3) {
+                planet.genome = (planet.genome + amount * rankExpScale * 0.045).coerceAtMost(1e12)
+            }
+        }
         fun addSci(amount: Double) {
             if (planet.civRank >= 6) {
-                planet.sciencePoints = (planet.sciencePoints + amount).coerceAtMost(9999.0)
+                val gain = amount * cultureExpScale
+                val nextCul = (maxOf(planet.culture, planet.sciencePoints) + gain).coerceAtMost(1e12)
+                planet.culture = nextCul
+                planet.sciencePoints = nextCul
+                if (planet.civRank >= 10) {
+                    planet.stellarEnergy = (planet.stellarEnergy + gain * 0.025).coerceAtMost(1e12)
+                }
             } else {
-                // Sin civilización inteligente, el estímulo evolutivo se traduce en Biomasa
+                // Sin civilización inteligente, el estímulo evolutivo se traduce en Biomasa y Genoma
                 addBio(amount * 0.65)
             }
         }

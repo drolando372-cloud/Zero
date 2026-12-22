@@ -30,11 +30,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.core.PlanetData
 import com.example.core.SimDilemma
+import com.example.core.StarData
 import com.example.ui.theme.BioEmerald
 import com.example.ui.theme.CosmicOutline
-import com.example.ui.theme.CosmicSurface
-import com.example.ui.theme.CosmicSurfaceHigh
 import com.example.ui.theme.OrbitalCyan
 import com.example.ui.theme.SolarAmber
 import com.example.ui.theme.SolarCrimson
@@ -44,12 +44,15 @@ import com.example.ui.theme.TextSecondary
 
 /**
  * Superposición atmosférica de Evento de Decisión (Dilema).
- * Se muestra sobre la vista horizontal cuando la civilización o el ecosistema enfrentan un punto clave.
+ * Muestra la tarjeta visual del planeta activo (forma exacta, lunas, anillos)
+ * y la tarjeta ilustrada de la condición y forma de vida afectada.
  */
 @Composable
 fun DilemmaOverlay(
     dilemma: SimDilemma,
-    planetName: String = "",
+    planet: PlanetData = PlanetData(),
+    star: StarData = StarData(),
+    planetName: String = planet.name,
     planetBiome: String = "",
     planetClock: String = "",
     onChoose: (String) -> Unit,
@@ -66,25 +69,25 @@ fun DilemmaOverlay(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF03060E).copy(alpha = 0.62f))
+            .background(Color(0xFF03060E).copy(alpha = 0.68f))
             .clickable(enabled = false) { }
-            .padding(18.dp),
+            .padding(16.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 560.dp)
+                .widthIn(max = 580.dp)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xE8101A30), Color(0xDC09101E))
+                        listOf(Color(0xEC101A30), Color(0xE209101E))
                     )
                 )
                 .border(1.dp, accent.copy(alpha = 0.68f), RoundedCornerShape(22.dp))
                 .verticalScroll(rememberScrollState())
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(11.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Cabecera del dilema
             Row(
@@ -104,25 +107,50 @@ fun DilemmaOverlay(
                 Text("PAUSA ACTIVA", style = MaterialTheme.typography.labelSmall, color = TextMuted)
             }
 
+            // Tarjeta del planeta activo con su forma exacta, anillos y lunas
             if (planetName.isNotEmpty()) {
-                val contextText = buildString {
-                    append("Planeta afectado: $planetName")
-                    if (planetBiome.isNotEmpty()) append(" · $planetBiome")
-                    if (planetClock.isNotEmpty()) append(" · $planetClock")
-                }
-                Text(
-                    text = contextText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = accent,
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(accent.copy(alpha = 0.12f))
-                        .border(1.dp, accent.copy(alpha = 0.40f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                        .testTag("dilemma_planet_context")
-                )
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accent.copy(alpha = 0.11f))
+                        .border(1.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                        .testTag("dilemma_planet_context"),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ActivePlanetBadgeCanvas(
+                        planet = planet,
+                        star = star,
+                        modifier = Modifier.size(48.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "$planetName · ${planetBiome.ifBlank { planet.exoplanetType }}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = buildString {
+                                append(planet.civStage)
+                                if (planetClock.isNotEmpty()) append(" · $planetClock")
+                                append(" · ${planet.moonCount} lunas")
+                                if (planet.hasRings) append(" · Anillos")
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent
+                        )
+                    }
+                }
             }
+
+            // Tarjeta ilustrada de condición afectada y especie impactada
+            ConditionImpactCard(
+                condition = dilemma.targetCondition,
+                lifeHint = dilemma.affectedLifeHint,
+                planet = planet
+            )
 
             Text(
                 text = dilemma.title,

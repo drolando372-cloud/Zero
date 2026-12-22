@@ -1,8 +1,8 @@
 package com.example.core
 
 enum class ProgressionPhase(val label: String, val subtitle: String) {
-    BIOLOGY("Evolución Biológica", "Adaptaciones con Biomasa · Etapas 1–5"),
-    TECHNOLOGY("Tecnología de Civilización", "Investigación con Ciencia · Etapas 6–12")
+    BIOLOGY("Evolución Biológica", "Biomasa y Genoma · Etapas 1–5"),
+    TECHNOLOGY("Civilización y Cosmos", "Cultura y Energía Estelar · Etapas 6–12")
 }
 
 enum class TechCategory(val label: String) {
@@ -18,22 +18,24 @@ data class PlanetaryTech(
     val category: TechCategory,
     val tier: Int,
     val minCivRank: Int,
-    val biomassCost: Int,
-    val scienceCost: Int,
+    val biomassCost: Double,
+    val genomeCost: Double,
+    val cultureCost: Double,
+    val energyCost: Double,
     val effectSummary: String,
     val visualImpact: String,
     val requiresId: String? = null
-)
+) {
+    val scienceCost: Int get() = cultureCost.toInt()
+}
 
 /**
- * Árbol evolutivo y tecnológico profundo de 26 nodos (100% libre de esperas o pagos):
- * - Etapas 1..5: 12 adaptaciones biológicas financiadas con Biomasa.
- * - Etapas 6..12: 14 tecnologías cívicas, ecológicas y espaciales desbloqueadas con Ciencia y Biomasa.
- * Cada nodo desbloqueado altera parámetros reales y genera cambios visibles sobre el globo y la órbita.
+ * Árbol evolutivo y tecnológico exponencial de 26 nodos:
+ * Cadena de recursos: Biomasa -> Genoma -> Cultura -> Energía Estelar.
  */
 object SimTechTree {
     val all: List<PlanetaryTech> = listOf(
-        // === FASE 1: EVOLUCIÓN BIOLÓGICA (Biomasa, Etapas 1–5, 12 nodos) ===
+        // === FASE 1: EVOLUCIÓN BIOLÓGICA (Biomasa + Genoma, Etapas 1–5, 12 nodos) ===
         PlanetaryTech(
             id = "bio_membranes",
             name = "Membranas Extremófilas",
@@ -41,9 +43,11 @@ object SimTechTree {
             category = TechCategory.BIOSPHERE,
             tier = 1,
             minCivRank = 1,
-            biomassCost = 25,
-            scienceCost = 0,
-            effectSummary = "+8% Estabilidad y resistencia celular ante radiación o calor extremo.",
+            biomassCost = 40.0,
+            genomeCost = 0.0,
+            cultureCost = 0.0,
+            energyCost = 0.0,
+            effectSummary = "+8% Estabilidad y resistencia celular inicial (Hito Etapa 1→2).",
             visualImpact = "Resiliencia celular inicial"
         ),
         PlanetaryTech(
@@ -53,9 +57,11 @@ object SimTechTree {
             category = TechCategory.CLIMATE,
             tier = 1,
             minCivRank = 1,
-            biomassCost = 35,
-            scienceCost = 0,
-            effectSummary = "+20% Biomasa por era aprovechando fumarolas y sedimentos minerales.",
+            biomassCost = 85.0,
+            genomeCost = 0.0,
+            cultureCost = 0.0,
+            energyCost = 0.0,
+            effectSummary = "+45% Biomasa/era en fumarolas y sedimentos minerales.",
             visualImpact = "Tapetes minerales abisales",
             requiresId = "bio_membranes"
         ),
@@ -66,9 +72,11 @@ object SimTechTree {
             category = TechCategory.BIOSPHERE,
             tier = 2,
             minCivRank = 2,
-            biomassCost = 55,
-            scienceCost = 0,
-            effectSummary = "+3.5% O₂ inmediato, +25% Biomasa/era y floraciones costeras.",
+            biomassCost = 180.0,
+            genomeCost = 0.0,
+            cultureCost = 0.0,
+            energyCost = 0.0,
+            effectSummary = "+3.5% O₂, floraciones de algas y +65% Biomasa/era (Hito Etapa 2→3).",
             visualImpact = "Mares costeros vivos según linaje",
             requiresId = "bio_membranes"
         ),
@@ -79,8 +87,10 @@ object SimTechTree {
             category = TechCategory.BIOSPHERE,
             tier = 2,
             minCivRank = 2,
-            biomassCost = 75,
-            scienceCost = 0,
+            biomassCost = 320.0,
+            genomeCost = 0.0,
+            cultureCost = 0.0,
+            energyCost = 0.0,
             effectSummary = "+8% Agua retenida, +8% Estabilidad y oxigenación gradual.",
             visualImpact = "Arrecifes calcáreos en costas",
             requiresId = "bio_photosynthesis"
@@ -92,9 +102,11 @@ object SimTechTree {
             category = TechCategory.BIOSPHERE,
             tier = 3,
             minCivRank = 3,
-            biomassCost = 100,
-            scienceCost = 0,
-            effectSummary = "+12% Flora, +0.10 bar Atmósfera biológica y nichos complejos.",
+            biomassCost = 650.0,
+            genomeCost = 35.0,
+            cultureCost = 0.0,
+            energyCost = 0.0,
+            effectSummary = "+12% Flora, +0.10 bar Atmósfera y salto de Genoma (Hito Etapa 3→4).",
             visualImpact = "Colonización de litorales",
             requiresId = "bio_photosynthesis"
         ),
@@ -105,8 +117,10 @@ object SimTechTree {
             category = TechCategory.CLIMATE,
             tier = 3,
             minCivRank = 3,
-            biomassCost = 120,
-            scienceCost = 0,
+            biomassCost = 950.0,
+            genomeCost = 60.0,
+            cultureCost = 0.0,
+            energyCost = 0.0,
             effectSummary = "+10% Estabilidad y refugio biológico ampliado ante UV y mareas.",
             visualImpact = "Fauna acorazada marina",
             requiresId = "bio_stromatolites"
@@ -118,9 +132,11 @@ object SimTechTree {
             category = TechCategory.BIOSPHERE,
             tier = 4,
             minCivRank = 4,
-            biomassCost = 145,
-            scienceCost = 0,
-            effectSummary = "+20% Flora continental, +25% Biomasa/era y absorción térmica.",
+            biomassCost = 2200.0,
+            genomeCost = 140.0,
+            cultureCost = 0.0,
+            energyCost = 0.0,
+            effectSummary = "+20% Flora, +110% Biomasa/era y absorción térmica (Hito Etapa 4→5).",
             visualImpact = "Bosques densos en continentes",
             requiresId = "bio_multicellular"
         ),
@@ -131,8 +147,10 @@ object SimTechTree {
             category = TechCategory.CLIMATE,
             tier = 4,
             minCivRank = 4,
-            biomassCost = 175,
-            scienceCost = 0,
+            biomassCost = 4000.0,
+            genomeCost = 240.0,
+            cultureCost = 0.0,
+            energyCost = 0.0,
             effectSummary = "+4.0% O₂, -12% Polución natural y respiración terrestre.",
             visualImpact = "Cielos azulados oxigenados",
             requiresId = "bio_vascular_flora"
@@ -144,22 +162,26 @@ object SimTechTree {
             category = TechCategory.BIOSPHERE,
             tier = 4,
             minCivRank = 4,
-            biomassCost = 200,
-            scienceCost = 0,
-            effectSummary = "+12% Estabilidad global y +20% Biomasa en todos los biomas.",
-            visualImpact = "Suelos fértiles conectados",
+            biomassCost = 6500.0,
+            genomeCost = 380.0,
+            cultureCost = 0.0,
+            energyCost = 0.0,
+            effectSummary = "+12% Estabilidad global, +80% Biomasa y bioluminiscencia nocturna.",
+            visualImpact = "Suelos fértiles bioluminiscentes",
             requiresId = "bio_exoskeleton"
         ),
         PlanetaryTech(
             id = "bio_predation",
-            name = "Locomoción y Sentidos",
+            name = "Megafauna y Sentidos",
             phase = ProgressionPhase.BIOLOGY,
             category = TechCategory.BIOSPHERE,
             tier = 5,
             minCivRank = 5,
-            biomassCost = 220,
-            scienceCost = 0,
-            effectSummary = "+16% Fauna activa y presión evolutiva hacia inteligencia.",
+            biomassCost = 14000.0,
+            genomeCost = 850.0,
+            cultureCost = 0.0,
+            energyCost = 0.0,
+            effectSummary = "+18% Fauna, despierta Dinosaurios/Megafauna y multiplica Genoma.",
             visualImpact = "Ecosistemas dinámicos globales",
             requiresId = "bio_lungs"
         ),
@@ -170,8 +192,10 @@ object SimTechTree {
             category = TechCategory.BIOSPHERE,
             tier = 5,
             minCivRank = 5,
-            biomassCost = 240,
-            scienceCost = 0,
+            biomassCost = 24000.0,
+            genomeCost = 1400.0,
+            cultureCost = 0.0,
+            energyCost = 0.0,
             effectSummary = "+14% Fauna, +12% Unidad Social base y protección grupal.",
             visualImpact = "Migraciones continentales",
             requiresId = "bio_symbiosis"
@@ -183,14 +207,16 @@ object SimTechTree {
             category = TechCategory.SCIENCE,
             tier = 5,
             minCivRank = 5,
-            biomassCost = 280,
-            scienceCost = 0,
-            effectSummary = "+18% Fauna y madurez cognitiva necesaria para el Despertar Paleolítico.",
+            biomassCost = 42000.0,
+            genomeCost = 2600.0,
+            cultureCost = 0.0,
+            energyCost = 0.0,
+            effectSummary = "+18% Fauna y madurez cognitiva para el Despertar (Hito Etapa 5→6).",
             visualImpact = "Salto cognitivo de especie",
             requiresId = "bio_predation"
         ),
 
-        // === FASE 2: TECNOLOGÍA DE CIVILIZACIÓN (Ciencia + Biomasa, Etapas 6–12, 14 nodos) ===
+        // === FASE 2: CIVILIZACIÓN Y COSMOS (Cultura + Energía Estelar, Etapas 6–12, 14 nodos) ===
         PlanetaryTech(
             id = "tech_hearth",
             name = "Fuego y Refugios",
@@ -198,21 +224,25 @@ object SimTechTree {
             category = TechCategory.CLIMATE,
             tier = 6,
             minCivRank = 6,
-            biomassCost = 25,
-            scienceCost = 24,
-            effectSummary = "+10% Estabilidad, +12% Unidad Social y refugios climáticos.",
+            biomassCost = 55000.0,
+            genomeCost = 0.0,
+            cultureCost = 40.0,
+            energyCost = 0.0,
+            effectSummary = "+10% Estabilidad, +12% Unidad y fogatas nocturnas (Hito Etapa 6→7).",
             visualImpact = "Fogatas nocturnas en valles"
         ),
         PlanetaryTech(
             id = "tech_lithic_tools",
-            name = "Herramientas y Caza",
+            name = "Herramientas y Lenguaje",
             phase = ProgressionPhase.TECHNOLOGY,
             category = TechCategory.SCIENCE,
             tier = 6,
             minCivRank = 6,
-            biomassCost = 20,
-            scienceCost = 36,
-            effectSummary = "+15% Ciencia por era y consolidación hacia asentamientos.",
+            biomassCost = 75000.0,
+            genomeCost = 0.0,
+            cultureCost = 85.0,
+            energyCost = 0.0,
+            effectSummary = "+35% Cultura por era y consolidación de tribus.",
             visualImpact = "Primeros campamentos estables",
             requiresId = "tech_hearth"
         ),
@@ -223,9 +253,11 @@ object SimTechTree {
             category = TechCategory.BIOSPHERE,
             tier = 7,
             minCivRank = 7,
-            biomassCost = 55,
-            scienceCost = 52,
-            effectSummary = "+10% Agua, +12% Flora y +22% Biomasa por era.",
+            biomassCost = 140000.0,
+            genomeCost = 0.0,
+            cultureCost = 220.0,
+            energyCost = 0.0,
+            effectSummary = "+10% Agua, +12% Flora y +90% Biomasa/era (Hito Etapa 7→8).",
             visualImpact = "Aldeas iluminadas junto a ríos",
             requiresId = "tech_hearth"
         ),
@@ -236,8 +268,10 @@ object SimTechTree {
             category = TechCategory.BIOSPHERE,
             tier = 7,
             minCivRank = 7,
-            biomassCost = 70,
-            scienceCost = 64,
+            biomassCost = 210000.0,
+            genomeCost = 2400.0,
+            cultureCost = 420.0,
+            energyCost = 0.0,
             effectSummary = "+12% Unidad Social y reservas ante inviernos y sequías.",
             visualImpact = "Valles agrícolas extensos",
             requiresId = "tech_irrigation"
@@ -249,9 +283,11 @@ object SimTechTree {
             category = TechCategory.SCIENCE,
             tier = 8,
             minCivRank = 8,
-            biomassCost = 0,
-            scienceCost = 88,
-            effectSummary = "+25% Ciencia/era y +12% Unidad Social en imperios clásicos.",
+            biomassCost = 0.0,
+            genomeCost = 5500.0,
+            cultureCost = 950.0,
+            energyCost = 0.0,
+            effectSummary = "+55% Cultura/era y +12% Unidad Social en imperios clásicos.",
             visualImpact = "Calzadas y urbes clásicas",
             requiresId = "tech_domestication"
         ),
@@ -262,9 +298,11 @@ object SimTechTree {
             category = TechCategory.SCIENCE,
             tier = 8,
             minCivRank = 8,
-            biomassCost = 0,
-            scienceCost = 112,
-            effectSummary = "+35% Ciencia/era (extra si hay anillos o múltiples lunas).",
+            biomassCost = 0.0,
+            genomeCost = 8000.0,
+            cultureCost = 1800.0,
+            energyCost = 0.0,
+            effectSummary = "+65% Cultura/era (extra con anillos o lunas) (Hito Etapa 8→9).",
             visualImpact = "Faros y observatorios nocturnos",
             requiresId = "tech_writing"
         ),
@@ -275,9 +313,11 @@ object SimTechTree {
             category = TechCategory.SCIENCE,
             tier = 9,
             minCivRank = 9,
-            biomassCost = 0,
-            scienceCost = 140,
-            effectSummary = "+25% Ciencia y gran impulso industrial (añade +10% Polución inicial).",
+            biomassCost = 450000.0,
+            genomeCost = 0.0,
+            cultureCost = 4200.0,
+            energyCost = 0.0,
+            effectSummary = "+60% Cultura y gran impulso industrial (+10% Polución inicial).",
             visualImpact = "Redes urbanas industriales",
             requiresId = "tech_observatories"
         ),
@@ -288,9 +328,11 @@ object SimTechTree {
             category = TechCategory.CLIMATE,
             tier = 9,
             minCivRank = 9,
-            biomassCost = 60,
-            scienceCost = 165,
-            effectSummary = "-24% Polución inmediata y depuración continua de smog industrial.",
+            biomassCost = 0.0,
+            genomeCost = 18000.0,
+            cultureCost = 7500.0,
+            energyCost = 0.0,
+            effectSummary = "-24% Polución inmediata y depuración de smog (Hito Etapa 9→10).",
             visualImpact = "Despeja la bruma atmosférica",
             requiresId = "tech_steam_engines"
         ),
@@ -301,9 +343,11 @@ object SimTechTree {
             category = TechCategory.SCIENCE,
             tier = 10,
             minCivRank = 10,
-            biomassCost = 0,
-            scienceCost = 195,
-            effectSummary = "+40% Ciencia/era, +10% Unidad y nodos luminosos cian.",
+            biomassCost = 0.0,
+            genomeCost = 0.0,
+            cultureCost = 16000.0,
+            energyCost = 0.0,
+            effectSummary = "+80% Cultura/era y activa generación masiva de Energía Estelar.",
             visualImpact = "Megalópolis digitales nocturnas",
             requiresId = "tech_scrubbers"
         ),
@@ -314,8 +358,10 @@ object SimTechTree {
             category = TechCategory.BIOSPHERE,
             tier = 10,
             minCivRank = 10,
-            biomassCost = 190,
-            scienceCost = 215,
+            biomassCost = 0.0,
+            genomeCost = 48000.0,
+            cultureCost = 24000.0,
+            energyCost = 120.0,
             effectSummary = "Refugia todas las especies vivas y amplía su tolerancia térmica.",
             visualImpact = "Santuarios ecológicos brillantes",
             requiresId = "tech_planetary_grid"
@@ -327,9 +373,11 @@ object SimTechTree {
             category = TechCategory.BIOSPHERE,
             tier = 10,
             minCivRank = 10,
-            biomassCost = 150,
-            scienceCost = 250,
-            effectSummary = "+18% Estabilidad, -22% Polución y cúpulas protectoras visibles.",
+            biomassCost = 0.0,
+            genomeCost = 0.0,
+            cultureCost = 36000.0,
+            energyCost = 340.0,
+            effectSummary = "+18% Estabilidad, -22% Polución y cúpulas (Hito Etapa 10→11).",
             visualImpact = "Bio-cúpulas turquesa en superficie",
             requiresId = "tech_biotech_vaults"
         ),
@@ -340,9 +388,11 @@ object SimTechTree {
             category = TechCategory.CLIMATE,
             tier = 11,
             minCivRank = 11,
-            biomassCost = 0,
-            scienceCost = 300,
-            effectSummary = "+15% Estabilidad y atenúa extremos de temperatura desde órbita.",
+            biomassCost = 0.0,
+            genomeCost = 0.0,
+            cultureCost = 65000.0,
+            energyCost = 950.0,
+            effectSummary = "+15% Estabilidad, atenúa extremos y duplica Energía Estelar/era.",
             visualImpact = "Espejos dorados en órbita",
             requiresId = "tech_clean_geo"
         ),
@@ -353,9 +403,11 @@ object SimTechTree {
             category = TechCategory.SCIENCE,
             tier = 11,
             minCivRank = 11,
-            biomassCost = 0,
-            scienceCost = 360,
-            effectSummary = "+30% Escudo Magnético, -45% Radiación, +3 Satélites y ascensor.",
+            biomassCost = 0.0,
+            genomeCost = 0.0,
+            cultureCost = 110000.0,
+            energyCost = 2400.0,
+            effectSummary = "+30% Escudo Magnético, +3 Satélites y ascensor (Hito Etapa 11→12).",
             visualImpact = "Anillo orbital y ascensor espacial",
             requiresId = "tech_orbital_mirrors"
         ),
@@ -366,9 +418,11 @@ object SimTechTree {
             category = TechCategory.SCIENCE,
             tier = 12,
             minCivRank = 12,
-            biomassCost = 240,
-            scienceCost = 430,
-            effectSummary = "+2 Naves interplanetarias, +15% Estabilidad y blindaje interestelar.",
+            biomassCost = 2500000.0,
+            genomeCost = 0.0,
+            cultureCost = 240000.0,
+            energyCost = 6800.0,
+            effectSummary = "+2 Naves interplanetarias y desbloquea viajes a nuevas estrellas.",
             visualImpact = "Flota dorada de arcas estelares",
             requiresId = "tech_magneto_elevator"
         )
@@ -392,10 +446,17 @@ object SimTechTree {
             return "Requiere: $reqName"
         }
         if (planet.biomass + 0.001 < tech.biomassCost) {
-            return "Falta Biomasa (${tech.biomassCost})"
+            return "Falta Biomasa (${SimFormat.compact(tech.biomassCost)})"
         }
-        if (planet.sciencePoints + 0.001 < tech.scienceCost) {
-            return "Falta Ciencia (${tech.scienceCost})"
+        if (planet.genome + 0.001 < tech.genomeCost) {
+            return "Falta Genoma (${SimFormat.compact(tech.genomeCost)})"
+        }
+        val availCulture = maxOf(planet.culture, planet.sciencePoints)
+        if (availCulture + 0.001 < tech.cultureCost) {
+            return "Falta Cultura (${SimFormat.compact(tech.cultureCost)})"
+        }
+        if (planet.stellarEnergy + 0.001 < tech.energyCost) {
+            return "Falta Energía (${SimFormat.compact(tech.energyCost)})"
         }
         return null
     }
@@ -409,7 +470,12 @@ object SimTechTree {
         if (reason != null) return false to reason
 
         planet.biomass = (planet.biomass - tech.biomassCost).coerceAtLeast(0.0)
-        planet.sciencePoints = (planet.sciencePoints - tech.scienceCost).coerceAtLeast(0.0)
+        planet.genome = (planet.genome - tech.genomeCost).coerceAtLeast(0.0)
+        val availCulture = maxOf(planet.culture, planet.sciencePoints)
+        val nextCulture = (availCulture - tech.cultureCost).coerceAtLeast(0.0)
+        planet.culture = nextCulture
+        planet.sciencePoints = nextCulture
+        planet.stellarEnergy = (planet.stellarEnergy - tech.energyCost).coerceAtLeast(0.0)
         planet.unlockedTechs.add(tech.id)
 
         when (tech.id) {
@@ -419,12 +485,15 @@ object SimTechTree {
             }
             "bio_chemosynthesis" -> {
                 planet.stability = SimConstants.clampf(planet.stability + 5.0, 0.0, 100.0)
-                planet.stageProgress = (planet.stageProgress + 8.0).coerceAtMost(99.0)
+                planet.stageProgress = (planet.stageProgress + 8.0).coerceAtMost(100.0)
             }
             "bio_photosynthesis" -> {
                 planet.oxygenPct = SimConstants.clampf(planet.oxygenPct + 3.5, 0.0, 42.0)
                 planet.floraLevel = SimConstants.clampf(planet.floraLevel + 8.0, 0.0, 100.0)
-                planet.stageProgress = (planet.stageProgress + 8.0).coerceAtMost(99.0)
+                planet.species.firstOrNull { !it.extinct && it.tierLevel < 2 }?.let { sp ->
+                    sp.tierLevel = 2
+                    sp.speciesKind = if (planet.exoplanetType == ExoplanetPreset.VOLCANIC.id) "THERMOPHILE" else "ALGAE"
+                }
             }
             "bio_stromatolites" -> {
                 planet.waterResources = SimConstants.clampf(planet.waterResources + 8.0, 0.0, 100.0)
@@ -448,6 +517,15 @@ object SimTechTree {
             "bio_vascular_flora" -> {
                 planet.floraLevel = SimConstants.clampf(planet.floraLevel + 20.0, 0.0, 100.0)
                 planet.oxygenPct = SimConstants.clampf(planet.oxygenPct + 2.5, 0.0, 42.0)
+                planet.species.firstOrNull { !it.extinct && it.tierLevel < 3 }?.let { sp ->
+                    sp.tierLevel = 3
+                    sp.speciesKind = when (planet.exoplanetType) {
+                        ExoplanetPreset.ICE.id -> "CRYO"
+                        ExoplanetPreset.ARID.id -> "ARID"
+                        ExoplanetPreset.VOLCANIC.id -> "THERMOPHILE"
+                        else -> "FLORA"
+                    }
+                }
             }
             "bio_lungs" -> {
                 planet.floraLevel = SimConstants.clampf(planet.floraLevel + 10.0, 0.0, 100.0)
@@ -459,8 +537,26 @@ object SimTechTree {
                 planet.addTrait("Simbiosis Planetaria")
             }
             "bio_predation" -> {
-                planet.faunaLevel = SimConstants.clampf(planet.faunaLevel + 16.0, 0.0, 100.0)
+                planet.faunaLevel = SimConstants.clampf(planet.faunaLevel + 18.0, 0.0, 100.0)
                 planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.08, 0.1, 3.0)
+                if (planet.species.count { !it.extinct && it.speciesKind == "DINOSAUR" } == 0 && planet.species.count { !it.extinct } < 4) {
+                    planet.species.add(
+                        SpeciesData(
+                            id = "sp_dino_${state.epoch}",
+                            name = "Saurios y Megafauna",
+                            tempOpt = planet.avgTemp,
+                            sigma = 44.0,
+                            population = 240.0,
+                            growthRate = 1.05,
+                            refugeType = "CAVE",
+                            refugeCap = 200.0,
+                            refugeProtection = 0.78,
+                            extinct = false,
+                            tierLevel = 4,
+                            speciesKind = "DINOSAUR"
+                        )
+                    )
+                }
             }
             "bio_social_herds" -> {
                 planet.faunaLevel = SimConstants.clampf(planet.faunaLevel + 14.0, 0.0, 100.0)
@@ -469,7 +565,6 @@ object SimTechTree {
             "bio_nervous" -> {
                 planet.faunaLevel = SimConstants.clampf(planet.faunaLevel + 18.0, 0.0, 100.0)
                 planet.stability = SimConstants.clampf(planet.stability + 6.0, 0.0, 100.0)
-                planet.stageProgress = (planet.stageProgress + 12.0).coerceAtMost(99.0)
                 planet.addTrait("Red Nerviosa Compleja")
             }
             "tech_hearth" -> {
@@ -477,8 +572,7 @@ object SimTechTree {
                 planet.societyUnity = SimConstants.clampf(planet.societyUnity + 12.0, 0.0, 100.0)
             }
             "tech_lithic_tools" -> {
-                planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.10, 0.1, 3.0)
-                planet.stageProgress = (planet.stageProgress + 10.0).coerceAtMost(99.0)
+                planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.12, 0.1, 3.0)
             }
             "tech_irrigation" -> {
                 planet.waterResources = SimConstants.clampf(planet.waterResources + 10.0, 0.0, 100.0)
@@ -490,17 +584,16 @@ object SimTechTree {
             }
             "tech_writing" -> {
                 planet.societyUnity = SimConstants.clampf(planet.societyUnity + 12.0, 0.0, 100.0)
-                planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.12, 0.1, 3.0)
+                planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.14, 0.1, 3.0)
             }
             "tech_observatories" -> {
                 planet.societyUnity = SimConstants.clampf(planet.societyUnity + 8.0, 0.0, 100.0)
-                val astroBonus = if (planet.hasRings || planet.moonCount >= 2) 0.16 else 0.10
+                val astroBonus = if (planet.hasRings || planet.moonCount >= 2) 0.18 else 0.12
                 planet.scienceRate = SimConstants.clampf(planet.scienceRate + astroBonus, 0.1, 3.0)
             }
             "tech_steam_engines" -> {
                 planet.pollution = SimConstants.clampf(planet.pollution + 10.0, 0.0, 100.0)
                 planet.techLevel = (planet.techLevel + 8.0).coerceAtMost(100.0)
-                planet.stageProgress = (planet.stageProgress + 12.0).coerceAtMost(99.0)
             }
             "tech_scrubbers" -> {
                 planet.pollution = SimConstants.clampf(planet.pollution - 24.0, 0.0, 100.0)
@@ -539,7 +632,6 @@ object SimTechTree {
                 planet.magneticField = SimConstants.clampf(planet.magneticField + 30.0, 0.0, 100.0)
                 planet.radiation = SimConstants.clampf(planet.radiation * 0.55, 0.0, 100.0)
                 planet.satellites = (planet.satellites + 3).coerceAtMost(12)
-                planet.stageProgress = (planet.stageProgress + 16.0).coerceAtMost(99.0)
                 planet.techLevel = (planet.techLevel + 8.0).coerceAtMost(100.0)
             }
             "tech_fusion_ark" -> {
@@ -550,7 +642,7 @@ object SimTechTree {
             }
         }
 
-        val tag = if (tech.phase == ProgressionPhase.BIOLOGY) "Biología" else "Ciencia"
+        val tag = if (tech.phase == ProgressionPhase.BIOLOGY) "Biología" else "Cultura"
         val logEntry = "Era ${state.epoch} [$tag]: Desbloqueada «${tech.name}»"
         SimEngine.appendPlanetEvent(planet, logEntry)
         SimEngine.appendGlobalEvent(state, logEntry)

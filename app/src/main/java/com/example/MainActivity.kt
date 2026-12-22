@@ -178,6 +178,8 @@ private fun TabContent(
                 onSymposium = { viewModel.symposiumSelectedPlanet() },
                 onOrbitalClimate = { viewModel.orbitalClimateSelectedPlanet() },
                 onPurchaseTech = { viewModel.purchaseTech(it) },
+                onAscendMilestone = { viewModel.ascendStageSelectedPlanet() },
+                onEvolveSpecies = { viewModel.evolveSpeciesSelectedPlanet(it) },
                 onOpenAddPlanet = { viewModel.openAddPlanetPicker() },
                 onDismissAddPlanet = { viewModel.dismissAddPlanetPicker() },
                 onAddPlanet = { preset, size, moons, rings, mag ->
