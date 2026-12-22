@@ -97,16 +97,45 @@ object SimEngine {
         val atmAtten = 1.0 - (SimConstants.clampf(planet.atmosphere, 0.0, 2.0) / 4.2)
         planet.radiation = SimConstants.clampf(baseRad * shieldAtten * atmAtten.coerceAtLeast(0.25), 0.0, 100.0)
 
-        // Física real y degradación ambiental desafiante:
-        // - Sin magnetosfera sólida o dinamo, el viento solar erosiona lentamente la atmósfera
+        // Aplicamos instalaciones climáticas graduales (reemplazan botones instantáneos)
+        val heatLv = planet.facilities["fac_heating"] ?: 0
+        val coolLv = planet.facilities["fac_cooling"] ?: 0
+        val pressLv = planet.facilities["fac_pressurizer"] ?: 0
+        val sinkLv = planet.facilities["fac_carbon_sink"] ?: 0
+        val waterLv = planet.facilities["fac_water_seeder"] ?: 0
+        val o2Lv = planet.facilities["fac_o2_generator"] ?: 0
+        val magLv = planet.facilities["fac_magneto_coil"] ?: 0
+
+        val facTempShift = (heatLv * 4.5 - coolLv * 4.5 + pressLv * 1.1) * dt
+        val facAtmShift = (pressLv * 0.06 - sinkLv * 0.05) * dt
+        val facWaterShift = (waterLv * 2.6) * dt
+        val facO2Shift = (o2Lv * 0.95) * dt
+        val facMagShift = (magLv * 2.4) * dt
+
+        val prevAtm = planet.atmosphere
+        val prevWater = planet.waterResources
+        val prevO2 = planet.oxygenPct
+        val prevAvgT = planet.avgTemp
+
+        // Sin magnetosfera sólida o dinamo, el viento solar erosiona lentamente la atmósfera
         val hasDynamo = planet.unlockedTechs.contains("infra_magnetic_dynamo") ||
             planet.unlockedTechs.contains("tech_magneto_elevator")
-        if (!hasDynamo && planet.magneticField < 48.0 && planet.atmosphere > 0.14) {
-            val erosion = if (sizePreset == PlanetSizePreset.SMALL || planet.magneticField < 30.0) 0.018 else 0.011
-            planet.atmosphere = SimConstants.clampf(planet.atmosphere - erosion * dt, 0.10, 2.8)
+        val atmErosion = if (!hasDynamo && planet.magneticField < 48.0 && planet.atmosphere > 0.12) {
+            if (sizePreset == PlanetSizePreset.SMALL || planet.magneticField < 30.0) 0.016 else 0.009
+        } else 0.0
+        planet.atmosphere = SimConstants.clampf(planet.atmosphere + facAtmShift - atmErosion * dt, 0.05, 2.8)
+        planet.magneticField = SimConstants.clampf(planet.magneticField + facMagShift, 0.0, 100.0)
+        planet.oxygenPct = SimConstants.clampf(planet.oxygenPct + facO2Shift, 0.0, 42.0)
+        if (sinkLv > 0) {
+            planet.pollution = SimConstants.clampf(planet.pollution - sinkLv * 1.8 * dt, 0.0, 100.0)
         }
-        // - Sin lunas: leve oscilación axial; múltiples lunas: calor de marea leve
-        val axialWobble = if (planet.moonCount == 0 && !planet.isMoon) sin(epochHint * 0.28) * 4.5 else 0.0
+        // Sutil efecto invernadero gradual de instalaciones de calor/presión
+        if (facTempShift != 0.0) {
+            planet.greenhouse = SimConstants.clampf(planet.greenhouse + facTempShift * 0.012, 0.05, 4.5)
+        }
+
+        // Sin lunas: leve oscilación axial; múltiples lunas: calor de marea leve
+        val axialWobble = if (planet.moonCount == 0 && !planet.isMoon) sin(epochHint * 0.28) * 4.0 else 0.0
         val tidalHeat = if (planet.moonCount >= 2) (planet.moonCount - 1) * 2.2 else 0.0
         val ringShadeAlbedo = if (planet.hasRings) 0.045 else 0.0
         val hasThermalShield = planet.unlockedTechs.contains("infra_bioclimate") ||
@@ -122,13 +151,13 @@ object SimEngine {
             val radRaw = C_RAD * max(cell.insolation, 0.0).pow(0.25)
             val radTerm = if (radRaw.isFinite()) radRaw else 0.0
             val tempGeo = SimConstants.clampf(SimConstants.safeDouble(cell.tempGeo, 0.0), SimConstants.TEMP_MIN, SimConstants.TEMP_MAX)
-            var tempEqRaw = tempGeo + tidalHeat + axialWobble + radTerm + C_GHG * ghg * atmFactor
+            var tempEqRaw = tempGeo + tidalHeat + axialWobble + radTerm + C_GHG * ghg * atmFactor + facTempShift * 1.15
             if (planet.unlockedTechs.contains("tech_orbital_mirrors")) {
                 tempEqRaw += (288.0 - tempEqRaw) * 0.28
             } else if (planet.unlockedTechs.contains("infra_bioclimate")) {
                 tempEqRaw += (288.0 - tempEqRaw) * 0.14
             } else if (planet.civRank >= 1 && !hasThermalShield) {
-                tempEqRaw += sin(epochHint * 0.19) * 2.8
+                tempEqRaw += sin(epochHint * 0.19) * 2.5
             }
             val tempEq = SimConstants.clampf(
                 if (tempEqRaw.isFinite()) tempEqRaw else tempGeo,
@@ -151,16 +180,20 @@ object SimEngine {
 
         val avgT = planet.avgTemp
         val hasOceanCycle = planet.unlockedTechs.contains("infra_ocean_cycle")
-        if (avgT > 365.0) {
-            val loss = if (hasOceanCycle) 0.65 else 1.25
-            planet.waterResources = SimConstants.clampf(planet.waterResources - loss * dt, 0.0, 100.0)
-        } else if (avgT > 322.0) {
-            val loss = if (hasOceanCycle) 0.18 else 0.42
-            planet.waterResources = SimConstants.clampf(planet.waterResources - loss * dt, 0.0, 100.0)
-        } else if (planet.atmosphere >= 0.7 && avgT in 260.0..320.0 && (planet.tectonics > 40.0 || hasOceanCycle)) {
-            val gain = if (hasOceanCycle) 0.35 else 0.20
-            planet.waterResources = SimConstants.clampf(planet.waterResources + gain * dt, 0.0, 100.0)
+        val waterNaturalShift = when {
+            avgT > 365.0 -> -(if (hasOceanCycle) 0.65 else 1.25) * dt
+            avgT > 322.0 -> -(if (hasOceanCycle) 0.18 else 0.42) * dt
+            planet.atmosphere >= 0.7 && avgT in 260.0..320.0 && (planet.tectonics > 40.0 || hasOceanCycle) ->
+                (if (hasOceanCycle) 0.35 else 0.20) * dt
+            else -> 0.0
         }
+        planet.waterResources = SimConstants.clampf(planet.waterResources + waterNaturalShift + facWaterShift, 0.0, 100.0)
+
+        val safeDt = max(dt, 0.01)
+        planet.tempDriftPerEra = (planet.avgTemp - prevAvgT) / safeDt
+        planet.atmDriftPerEra = (planet.atmosphere - prevAtm) / safeDt
+        planet.waterDriftPerEra = (planet.waterResources - prevWater) / safeDt
+        planet.o2DriftPerEra = (planet.oxygenPct - prevO2) / safeDt
 
         if (planet.craters.isNotEmpty()) {
             val updated = planet.craters.map { it.copy(age = it.age + 1) }
@@ -711,18 +744,23 @@ object SimEngine {
                 eventPair = "Era $epoch: Regresión en ${planet.name} (${stageLabel(prevRank)} → Fauna) por $cause" to true
             }
 
-            // === DISPARO DE DILEMAS INTERACTIVOS SIN REPETICIÓN ===
-            if (planet.pendingDilemmaId == null && planet.civRank >= 1) {
-                planet.dilemmaCooldown = (planet.dilemmaCooldown - 1).coerceAtLeast(0)
-                val crisisHit = (planet.pollution >= 62.0 && planet.civRank >= 8 && !planet.seenDilemmaIds.contains("pollution_emergency")) ||
-                    (planet.societyUnity <= 36.0 && planet.civRank >= 7 && !planet.seenDilemmaIds.contains("unity_revolt"))
-                if (planet.dilemmaCooldown == 0 || crisisHit) {
-                    val chosen = SimDilemmas.pickContextualDilemma(star, planet)
-                    if (chosen != null) {
-                        planet.pendingDilemmaId = chosen.id
-                        planet.dilemmaCooldown = 18
+            // === DISPARO DE DILEMAS INTERACTIVOS ESTRICTAMENTE SOLO PARA PLANETAS DEL JUGADOR ===
+            if (planet.isPlayerControlled) {
+                if (planet.pendingDilemmaId == null && planet.civRank >= 1) {
+                    planet.dilemmaCooldown = (planet.dilemmaCooldown - 1).coerceAtLeast(0)
+                    val crisisHit = (planet.pollution >= 62.0 && planet.civRank >= 8 && !planet.seenDilemmaIds.contains("pollution_emergency")) ||
+                        (planet.societyUnity <= 36.0 && planet.civRank >= 7 && !planet.seenDilemmaIds.contains("unity_revolt"))
+                    if (planet.dilemmaCooldown == 0 || crisisHit) {
+                        val chosen = SimDilemmas.pickContextualDilemma(star, planet)
+                        if (chosen != null) {
+                            planet.pendingDilemmaId = chosen.id
+                            planet.dilemmaCooldown = 18
+                        }
                     }
                 }
+            } else {
+                // Los planetas controlados por la IA jamás presentan dilemas al jugador
+                planet.pendingDilemmaId = null
             }
         }
 
@@ -872,7 +910,7 @@ object SimEngine {
             0 -> {
                 val ready = isHabitablyPrepared(star, planet)
                 planet.currentGoalTitle = "Rumbo a $nextName"
-                planet.currentGoalHint = if (ready) "Entorno apto: avanza en 3x–5x o inicia «Chispa Prebiótica»"
+                planet.currentGoalHint = if (ready) "Entorno apto: avanza en 1x–3x o inicia «Chispa Prebiótica»"
                 else "Ajusta Agua (≥14%), Atmósfera (≥0.2) y T° (${planet.avgTempC.toInt()}°C)"
             }
             else -> {
@@ -1702,7 +1740,7 @@ object SimEngine {
         )
         planet.stability = SimConstants.clampf(planet.stability + 5.0, 0.0, 100.0)
         planet.floraLevel = SimConstants.clampf(planet.floraLevel + 6.0, 0.0, 100.0)
-        val msg = "Era ${state.epoch}: Nuevo nicho «$spName» (+25% producción exponencial)"
+        val msg = "Era ${state.epoch}: Nuevo nicho «$spName» (+22% tasa biológica)"
         appendPlanetEvent(planet, msg)
         appendGlobalEvent(state, msg)
         state.stars.firstOrNull()?.let { updateArchetypeAndCivilization(state, it, planet, logEvents = false) }
@@ -1970,26 +2008,49 @@ object SimEngine {
         return scar
     }
 
-    fun calibrateThermalBalance(state: WorldState, planet: PlanetData): String {
-        val diff = (288.0 - planet.avgTemp).coerceIn(-12.0, 12.0)
-        val ghgTarget = if (planet.avgTemp < 282.0) 0.16 else -0.14
-        planet.greenhouse = SimConstants.clampf(planet.greenhouse + ghgTarget, 0.10, 4.5)
-        planet.cells.forEach { c ->
-            c.temp = SimConstants.clampf(c.temp + diff, SimConstants.TEMP_MIN, SimConstants.TEMP_MAX)
+    fun adjustFacilityLevel(
+        state: WorldState,
+        planet: PlanetData,
+        facilityId: String,
+        delta: Int
+    ): Pair<Boolean, String> {
+        val def = SimFacilities.getById(facilityId) ?: return false to "Instalación desconocida"
+        if (planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id) return false to "No disponible en Gigante Gaseoso"
+        val cur = planet.facilities[facilityId] ?: 0
+        val next = (cur + delta).coerceIn(0, def.maxLevel)
+        if (next == cur) {
+            return false to if (delta > 0) "${def.name} ya está al nivel máximo" else "${def.name} ya está apagado"
         }
-        planet.stability = SimConstants.clampf(planet.stability + 4.0, 0.0, 100.0)
-        val msg = "Era ${state.epoch}: Equilibrio termal en ${planet.name} (${planet.avgTempC.toInt()}°C)"
+        if (delta > 0) {
+            val bioCost = def.biomassCostForLevel(next)
+            val culCost = def.cultureCostForLevel(next)
+            val availCulture = maxOf(planet.culture, planet.sciencePoints)
+            if (planet.biomass + 0.001 < bioCost) {
+                return false to "Necesitas ${SimFormat.compact(bioCost)} Biomasa"
+            }
+            if (culCost > 0 && availCulture + 0.001 < culCost) {
+                return false to "Necesitas ${SimFormat.compact(culCost)} Cultura"
+            }
+            planet.biomass = (planet.biomass - bioCost).coerceAtLeast(0.0)
+            if (culCost > 0) {
+                val rem = (availCulture - culCost).coerceAtLeast(0.0)
+                planet.culture = rem
+                planet.sciencePoints = rem
+            }
+        }
+        if (next == 0) planet.facilities.remove(facilityId) else planet.facilities[facilityId] = next
+        val actionWord = if (delta > 0) "Nivel $next" else "Reducido a Nv.$next"
+        val msg = "Era ${state.epoch}: ${def.name} ($actionWord) — ${def.rateSummary}"
         appendPlanetEvent(planet, msg)
-        appendGlobalEvent(state, msg)
         state.stars.firstOrNull()?.let { updateArchetypeAndCivilization(state, it, planet, logEvents = false) }
-        return msg
+        return true to msg
     }
 
     fun magneticCorePulse(state: WorldState, planet: PlanetData): String {
-        planet.magneticField = SimConstants.clampf(planet.magneticField + 14.0, 0.0, 100.0)
-        planet.radiation = SimConstants.clampf(planet.radiation * 0.84, 0.0, 100.0)
-        planet.stability = SimConstants.clampf(planet.stability + 5.0, 0.0, 100.0)
-        val msg = "Era ${state.epoch}: Escudo magnético reforzado en ${planet.name} (${planet.magneticField.toInt()}%)"
+        planet.magneticField = SimConstants.clampf(planet.magneticField + 8.0, 0.0, 100.0)
+        planet.radiation = SimConstants.clampf(planet.radiation * 0.90, 0.0, 100.0)
+        planet.stability = SimConstants.clampf(planet.stability + 3.0, 0.0, 100.0)
+        val msg = "Era ${state.epoch}: Inducción de núcleo en ${planet.name} (${planet.magneticField.toInt()}%)"
         appendPlanetEvent(planet, msg)
         appendGlobalEvent(state, msg)
         state.stars.firstOrNull()?.let { updateArchetypeAndCivilization(state, it, planet, logEvents = false) }

@@ -3,8 +3,8 @@ package com.example.ui
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.core.AudioEnvironment
 import com.example.core.CodexMilestone
+import com.example.core.DilemmaResolution
 import com.example.core.ExoplanetPreset
 import com.example.core.LifeBranch
 import com.example.core.MagneticPreset
@@ -16,6 +16,7 @@ import com.example.core.SimCivilization
 import com.example.core.SimDilemma
 import com.example.core.SimDilemmas
 import com.example.core.SimEngine
+import com.example.core.SimFacilities
 import com.example.core.SimLifeBranches
 import com.example.core.SimTechTree
 import com.example.core.SimTestRunner
@@ -42,15 +43,18 @@ import java.util.Locale
 
 enum class AppTab {
     SANDBOX,
+    BIO_TREE,
+    CIV_TREE,
+    CIV_HUB,
     TELEMETRY
 }
 
 enum class SimSpeed(val label: String, val multiplier: Float, val intervalMs: Long) {
     PAUSE("II", 0f, 0L),
+    HALF_X("0.5x", 0.5f, 2400L),
     ONE_X("1x", 1f, 1450L),
     TWO_X("2x", 2f, 820L),
-    THREE_X("3x", 3f, 440L),
-    FIVE_X("5x", 5f, 240L)
+    THREE_X("3x", 3f, 440L)
 }
 
 enum class ViewMode(val label: String) {
@@ -59,10 +63,10 @@ enum class ViewMode(val label: String) {
 }
 
 enum class InspectorTab(val label: String) {
-    CLIMATE("Acciones"),
+    CLIMATE("Instalaciones"),
     EVOLUTION("Evolución"),
-    CIVILIZATION("Civilización"),
-    WORLD("Mundo")
+    CIVILIZATION("Imperio"),
+    WORLD("Expediente")
 }
 
 data class ZeroEpochUiState(
@@ -71,32 +75,47 @@ data class ZeroEpochUiState(
     val genesisStar: StarPreset = StarPreset.YELLOW,
     val genesisPlanet: ExoplanetPreset = ExoplanetPreset.ROCKY,
     val genesisDistanceAu: Double = ExoplanetPreset.ROCKY.defaultDistanceAu,
-    val genesisAsMoon: Boolean = false,
     val genesisSize: PlanetSizePreset = PlanetSizePreset.MEDIUM,
-    val genesisMoons: Int = ExoplanetPreset.ROCKY.moonCount,
-    val genesisHasRings: Boolean = ExoplanetPreset.ROCKY.hasRings,
-    val genesisMagnetic: MagneticPreset = MagneticPreset.MODERATE,
     val genesisNeighbors: Int = 2,
     val currentTab: AppTab = AppTab.SANDBOX,
     val viewMode: ViewMode = ViewMode.PLANET,
-    val planetZoom: Float = 1.04f,
+    val planetZoom: Float = 1.02f,
     val inspectorTab: InspectorTab = InspectorTab.CLIMATE,
     val isInspectorCollapsed: Boolean = false,
-    val world: WorldState = SimEngine.createGenesisWorld(StarPreset.YELLOW, ExoplanetPreset.ROCKY, 1.0, false),
+    val showSummarySheet: Boolean = false,
+    val world: WorldState = SimEngine.createGenesisWorld(
+        starPreset = StarPreset.YELLOW,
+        firstPlanetPreset = ExoplanetPreset.ROCKY,
+        distanceAu = 1.0,
+        asMoon = false,
+        moonCount = 0,
+        hasRings = false,
+        magneticPreset = MagneticPreset.WEAK
+    ),
     val selectedBodyId: String = "planet_1",
     val simSpeed: SimSpeed = SimSpeed.PAUSE,
     val audioEnabled: Boolean = true,
     val weather: WeatherState = WeatherState.from(
         StarData(),
-        SimEngine.createGenesisWorld(StarPreset.YELLOW, ExoplanetPreset.ROCKY, 1.0, false).planets.first()
+        SimEngine.createGenesisWorld(
+            starPreset = StarPreset.YELLOW,
+            firstPlanetPreset = ExoplanetPreset.ROCKY,
+            distanceAu = 1.0,
+            asMoon = false,
+            moonCount = 0,
+            hasRings = false,
+            magneticPreset = MagneticPreset.WEAK
+        ).planets.first()
     ),
     val telemetry: List<TelemetrySample> = emptyList(),
     val codex: List<CodexMilestone> = emptyList(),
     val activeDilemma: SimDilemma? = null,
+    val pendingResolution: DilemmaResolution? = null,
     val showLifeBranchPicker: Boolean = false,
     val availableBranches: List<LifeBranch> = emptyList(),
     val showAddPlanetPicker: Boolean = false,
     val showIntroTutorial: Boolean = false,
+    val tutorialStep: Int = 0,
     val tutorialShownOnce: Boolean = false,
     val showInterstellarDialog: Boolean = false,
     val eventBanner: String? = null,
@@ -116,6 +135,9 @@ data class ZeroEpochUiState(
         get() = if (isStarSelected) world.planets.firstOrNull()
         else world.planets.firstOrNull { it.id == selectedBodyId } ?: world.planets.firstOrNull()
 
+    val playerHomePlanet: PlanetData?
+        get() = world.planets.firstOrNull { it.isPlayerControlled } ?: world.planets.firstOrNull()
+
     val canColonizePlanets: Boolean
         get() = SimEngine.canColonizePlanets(world)
 
@@ -125,10 +147,17 @@ data class ZeroEpochUiState(
 
 class ZeroEpochViewModel : ViewModel() {
 
-    private val initialWorld = SimEngine.createGenesisWorld(StarPreset.YELLOW, ExoplanetPreset.ROCKY, 1.0, false)
+    private val initialWorld = SimEngine.createGenesisWorld(
+        starPreset = StarPreset.YELLOW,
+        firstPlanetPreset = ExoplanetPreset.ROCKY,
+        distanceAu = 1.0,
+        asMoon = false,
+        moonCount = 0,
+        hasRings = false,
+        magneticPreset = MagneticPreset.WEAK
+    )
     private val initialStar = initialWorld.stars.firstOrNull() ?: StarData()
     private val initialPlanet = initialWorld.planets.firstOrNull() ?: PlanetData()
-    private val audioEngine = PlanetAudioEngine()
 
     private val _uiState = MutableStateFlow(
         ZeroEpochUiState(
@@ -154,41 +183,53 @@ class ZeroEpochViewModel : ViewModel() {
 
     init {
         syncAudioEnvironment(initialStar, initialPlanet, _uiState.value.weather)
-        audioEngine.start()
+        PlanetAudioEngine.start()
     }
 
     // --- Audio y ciclo de vida ---
 
     fun toggleAudio() {
         val next = !_uiState.value.audioEnabled
-        audioEngine.setEnabled(next)
-        _uiState.update { it.copy(audioEnabled = next) }
+        PlanetAudioEngine.setMuted(!next)
+        _uiState.update { it.copy(audioEnabled = next, revision = it.revision + 1) }
         if (next) {
-            audioEngine.playSfx(PlanetSfx.CHOICE)
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
         }
     }
 
     fun setAppPaused(paused: Boolean) {
-        audioEngine.setPaused(paused)
+        if (paused) {
+            PlanetAudioEngine.stop()
+        } else {
+            PlanetAudioEngine.start()
+            val st = _uiState.value
+            val star = st.world.stars.firstOrNull() ?: StarData()
+            val planet = st.selectedPlanet ?: st.world.planets.firstOrNull() ?: PlanetData()
+            syncAudioEnvironment(star, planet, st.weather)
+        }
     }
 
     private fun syncAudioEnvironment(
         star: StarData,
         planet: PlanetData,
         weather: WeatherState,
-        simPaused: Boolean = _uiState.value.simSpeed == SimSpeed.PAUSE
+        speed: SimSpeed = _uiState.value.simSpeed
     ) {
-        audioEngine.updateEnvironment(
-            AudioEnvironment(
+        val speedInt = when (speed) {
+            SimSpeed.PAUSE -> 1
+            SimSpeed.HALF_X, SimSpeed.ONE_X -> 1
+            SimSpeed.TWO_X -> 2
+            SimSpeed.THREE_X -> 3
+        }
+        PlanetAudioEngine.updateAmbient(
+            PlanetAudioEngine.AmbientState(
+                exoplanetType = planet.exoplanetType,
                 starType = star.starType,
-                planetType = planet.exoplanetType,
-                starLum = star.lum.toFloat(),
-                windSpeed = weather.windSpeed,
-                stormIntensity = weather.stormIntensity,
-                lavaPulse = weather.lavaPulse,
-                smogDensity = weather.smogDensity,
                 civRank = planet.civRank,
-                simPaused = simPaused
+                stability = planet.stability,
+                pollution = planet.pollution,
+                speedMultiplier = speedInt,
+                simPaused = speed == SimSpeed.PAUSE
             )
         )
     }
@@ -196,53 +237,79 @@ class ZeroEpochViewModel : ViewModel() {
     private fun refreshWeather(
         world: WorldState,
         planet: PlanetData,
-        simPaused: Boolean = _uiState.value.simSpeed == SimSpeed.PAUSE
+        speed: SimSpeed = _uiState.value.simSpeed
     ): WeatherState {
         val star = world.stars.firstOrNull() ?: StarData()
         val w = WeatherState.from(star, planet)
-        syncAudioEnvironment(star, planet, w, simPaused)
+        syncAudioEnvironment(star, planet, w, speed)
         return w
     }
 
-    // --- Flujo de Génesis (Estrella fija -> Primer Mundo -> Era 0) ---
+    /**
+     * Garantiza que cualquier acción sobre el planeta o civilización recalcule el estado visual,
+     * el códice y el clima y siempre incremente `revision` para reactividad inmediata en UI.
+     */
+    private inline fun mutateWorldAndSync(
+        planet: PlanetData,
+        vfx: PlanetVfxType = PlanetVfxType.NONE,
+        recalcCiv: Boolean = true,
+        crossinline block: (WorldState, PlanetData) -> Unit
+    ) {
+        val world = _uiState.value.world
+        block(world, planet)
+        if (recalcCiv) {
+            val star = world.stars.firstOrNull()
+            if (star != null) {
+                SimEngine.updateArchetypeAndCivilization(world, star, planet, logEvents = false)
+            }
+        }
+        val weather = refreshWeather(world, planet)
+        val codex = SimEngine.evaluateCodex(world)
+        _uiState.update { current ->
+            current.copy(
+                weather = weather,
+                codex = codex,
+                vfxType = if (vfx != PlanetVfxType.NONE) vfx else current.vfxType,
+                vfxTick = if (vfx != PlanetVfxType.NONE) current.vfxTick + 1 else current.vfxTick,
+                revision = current.revision + 1
+            )
+        }
+    }
+
+    // --- Flujo de Génesis (Estrella fija -> Primer Mundo desolado -> Era 0) ---
 
     fun openGenesis() {
         simLoopJob?.cancel()
-        audioEngine.playSfx(PlanetSfx.CHOICE)
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
         _uiState.update {
             it.copy(
                 showGenesis = true,
                 genesisStep = 1,
                 simSpeed = SimSpeed.PAUSE,
-                activeDilemma = null
+                activeDilemma = null,
+                pendingResolution = null,
+                showSummarySheet = false,
+                revision = it.revision + 1
             )
         }
     }
 
     fun selectGenesisStar(preset: StarPreset) {
-        audioEngine.playSfx(PlanetSfx.CHOICE)
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
         _uiState.update { it.copy(genesisStar = preset) }
     }
 
     fun goToGenesisStep(step: Int) {
-        audioEngine.playSfx(PlanetSfx.CHOICE)
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
         _uiState.update { it.copy(genesisStep = step.coerceIn(1, 2)) }
     }
 
     fun selectGenesisPlanet(preset: ExoplanetPreset) {
-        audioEngine.playSfx(PlanetSfx.CHOICE)
-        val defaultMag = when (preset) {
-            ExoplanetPreset.GAS_GIANT, ExoplanetPreset.SUPER_EARTH -> MagneticPreset.STRONG
-            ExoplanetPreset.ARID, ExoplanetPreset.ICE -> MagneticPreset.WEAK
-            else -> MagneticPreset.MODERATE
-        }
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
         _uiState.update {
             it.copy(
                 genesisPlanet = preset,
-                genesisDistanceAu = preset.defaultDistanceAu,
-                genesisMoons = if (it.genesisAsMoon) 0 else preset.moonCount,
-                genesisHasRings = preset.hasRings,
-                genesisMagnetic = defaultMag
+                genesisDistanceAu = preset.defaultDistanceAu
             )
         }
     }
@@ -251,38 +318,13 @@ class ZeroEpochViewModel : ViewModel() {
         _uiState.update { it.copy(genesisDistanceAu = au.coerceIn(0.25, 3.0)) }
     }
 
-    fun setGenesisAsMoon(asMoon: Boolean) {
-        audioEngine.playSfx(PlanetSfx.CHOICE)
-        _uiState.update {
-            it.copy(
-                genesisAsMoon = asMoon,
-                genesisMoons = if (asMoon) 0 else it.genesisMoons
-            )
-        }
-    }
-
     fun setGenesisSize(size: PlanetSizePreset) {
-        audioEngine.playSfx(PlanetSfx.CHOICE)
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
         _uiState.update { it.copy(genesisSize = size) }
     }
 
-    fun setGenesisMoons(count: Int) {
-        audioEngine.playSfx(PlanetSfx.CHOICE)
-        _uiState.update { it.copy(genesisMoons = if (it.genesisAsMoon) 0 else count.coerceIn(0, 4)) }
-    }
-
-    fun setGenesisHasRings(hasRings: Boolean) {
-        audioEngine.playSfx(PlanetSfx.CHOICE)
-        _uiState.update { it.copy(genesisHasRings = hasRings) }
-    }
-
-    fun setGenesisMagnetic(magnetic: MagneticPreset) {
-        audioEngine.playSfx(PlanetSfx.CHOICE)
-        _uiState.update { it.copy(genesisMagnetic = magnetic) }
-    }
-
     fun setGenesisNeighbors(count: Int) {
-        audioEngine.playSfx(PlanetSfx.CHOICE)
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
         _uiState.update { it.copy(genesisNeighbors = count.coerceIn(1, 5)) }
     }
 
@@ -292,32 +334,35 @@ class ZeroEpochViewModel : ViewModel() {
             starPreset = st.genesisStar,
             firstPlanetPreset = st.genesisPlanet,
             distanceAu = st.genesisDistanceAu,
-            asMoon = st.genesisAsMoon,
+            asMoon = false,
             sizePreset = st.genesisSize,
-            moonCount = if (st.genesisAsMoon) 0 else st.genesisMoons,
-            hasRings = st.genesisHasRings,
-            magneticPreset = st.genesisMagnetic,
+            moonCount = 0,
+            hasRings = false,
+            magneticPreset = MagneticPreset.WEAK,
             neighborCount = st.genesisNeighbors
         )
-        val firstPlanet = world.planets.firstOrNull() ?: PlanetData()
+        val firstPlanet = world.planets.firstOrNull { it.isPlayerControlled } ?: world.planets.firstOrNull() ?: PlanetData()
         val codex = SimEngine.evaluateCodex(world)
-        val weather = refreshWeather(world, firstPlanet, simPaused = true)
+        val weather = refreshWeather(world, firstPlanet, speed = SimSpeed.PAUSE)
 
         _uiState.update { current ->
             current.copy(
                 showGenesis = false,
                 showIntroTutorial = !current.tutorialShownOnce,
+                tutorialStep = 0,
                 tutorialShownOnce = true,
                 showInterstellarDialog = false,
+                showSummarySheet = false,
                 currentTab = AppTab.SANDBOX,
                 viewMode = ViewMode.PLANET,
-                planetZoom = 1.04f,
+                planetZoom = 1.02f,
                 inspectorTab = InspectorTab.CLIMATE,
                 isInspectorCollapsed = false,
                 world = world,
                 selectedBodyId = firstPlanet.id,
                 simSpeed = SimSpeed.PAUSE,
                 activeDilemma = null,
+                pendingResolution = null,
                 weather = weather,
                 telemetry = listOf(SimTestRunner.captureSample(world, firstPlanet.id)),
                 codex = codex,
@@ -325,69 +370,108 @@ class ZeroEpochViewModel : ViewModel() {
             )
         }
         simLoopJob?.cancel()
-        audioEngine.playSfx(PlanetSfx.STAGE_UP)
+        PlanetAudioEngine.playSfx(PlanetSfx.STAGE_UP)
         showEventBanner("Era 0 · ${st.genesisPlanet.label} listo bajo ${st.genesisStar.label}")
     }
 
+    // --- Tutorial paso a paso (Asesor de Misión) ---
+
     fun openTutorial() {
-        audioEngine.playSfx(PlanetSfx.CHOICE)
-        _uiState.update { it.copy(showIntroTutorial = true) }
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
+        _uiState.update { it.copy(showIntroTutorial = true, tutorialStep = 0) }
+    }
+
+    fun setTutorialStep(step: Int) {
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
+        _uiState.update { it.copy(tutorialStep = step.coerceIn(0, 3)) }
+    }
+
+    fun nextTutorialStep() {
+        val cur = _uiState.value.tutorialStep
+        if (cur >= 3) {
+            dismissTutorial()
+        } else {
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
+            _uiState.update { it.copy(tutorialStep = cur + 1) }
+        }
     }
 
     fun dismissTutorial() {
-        audioEngine.playSfx(PlanetSfx.CHOICE)
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
         _uiState.update { it.copy(showIntroTutorial = false, tutorialShownOnce = true) }
     }
 
-    // --- Navegación, zoom y vista ---
+    // --- Navegación, resumen vital, zoom y vista ---
 
     fun selectTab(tab: AppTab) {
-        _uiState.update { state -> state.copy(currentTab = tab) }
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
+        _uiState.update { state -> state.copy(currentTab = tab, revision = state.revision + 1) }
+    }
+
+    fun toggleSummarySheet() {
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
+        _uiState.update { it.copy(showSummarySheet = !it.showSummarySheet) }
+    }
+
+    fun dismissSummarySheet() {
+        _uiState.update { it.copy(showSummarySheet = false) }
     }
 
     fun setViewMode(mode: ViewMode) {
-        _uiState.update { it.copy(viewMode = mode) }
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
+        _uiState.update { it.copy(viewMode = mode, revision = it.revision + 1) }
     }
 
     fun setPlanetZoom(zoom: Float) {
-        _uiState.update { it.copy(planetZoom = zoom.coerceIn(0.75f, 2.55f)) }
+        _uiState.update { it.copy(planetZoom = zoom.coerceIn(0.75f, 2.35f)) }
     }
 
-    fun zoomIn() = setPlanetZoom(_uiState.value.planetZoom + 0.22f)
-    fun zoomOut() = setPlanetZoom(_uiState.value.planetZoom - 0.22f)
+    fun zoomIn() = setPlanetZoom(_uiState.value.planetZoom + 0.20f)
+    fun zoomOut() = setPlanetZoom(_uiState.value.planetZoom - 0.20f)
 
     fun selectInspectorTab(tab: InspectorTab) {
-        _uiState.update { it.copy(inspectorTab = tab, isInspectorCollapsed = false) }
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
+        _uiState.update { it.copy(inspectorTab = tab, isInspectorCollapsed = false, revision = it.revision + 1) }
     }
 
     fun toggleInspectorCollapsed() {
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
         _uiState.update { it.copy(isInspectorCollapsed = !it.isInspectorCollapsed) }
     }
 
     fun selectBody(bodyId: String) {
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
         _uiState.update { state ->
             val validId = if (bodyId == "star" || state.world.planets.any { it.id == bodyId }) {
                 bodyId
             } else {
-                state.world.planets.firstOrNull()?.id ?: "planet_1"
+                state.world.planets.firstOrNull { it.isPlayerControlled }?.id
+                    ?: state.world.planets.firstOrNull()?.id ?: "planet_1"
             }
             val planet = state.world.planets.firstOrNull { it.id == validId } ?: state.world.planets.firstOrNull()
             val w = if (planet != null) refreshWeather(state.world, planet) else state.weather
             state.copy(
                 selectedBodyId = validId,
                 weather = w,
-                viewMode = if (validId == "star") ViewMode.SYSTEM else ViewMode.PLANET
+                viewMode = if (validId == "star") ViewMode.SYSTEM else ViewMode.PLANET,
+                revision = state.revision + 1
             )
         }
     }
 
+    fun returnToHomePlanet() {
+        val homeId = _uiState.value.playerHomePlanet?.id ?: return
+        selectBody(homeId)
+    }
+
     fun setSimSpeed(speed: SimSpeed) {
-        if (_uiState.value.activeDilemma != null && speed != SimSpeed.PAUSE) return
-        _uiState.update { it.copy(simSpeed = speed) }
+        val stNow = _uiState.value
+        if ((stNow.activeDilemma != null || stNow.pendingResolution != null) && speed != SimSpeed.PAUSE) return
+        _uiState.update { it.copy(simSpeed = speed, revision = it.revision + 1) }
         val st = _uiState.value
         val star = st.world.stars.firstOrNull() ?: StarData()
         val planet = st.selectedPlanet ?: st.world.planets.firstOrNull() ?: PlanetData()
-        syncAudioEnvironment(star, planet, st.weather, simPaused = speed == SimSpeed.PAUSE)
+        syncAudioEnvironment(star, planet, st.weather, speed)
         startSimLoop(speed)
     }
 
@@ -398,7 +482,11 @@ class ZeroEpochViewModel : ViewModel() {
             while (true) {
                 delay(speed.intervalMs)
                 val st = _uiState.value
-                if (!st.showGenesis && st.currentTab == AppTab.SANDBOX && st.activeDilemma == null) {
+                if (!st.showGenesis &&
+                    st.currentTab == AppTab.SANDBOX &&
+                    st.activeDilemma == null &&
+                    st.pendingResolution == null
+                ) {
                     advanceEpoch(1)
                 }
             }
@@ -406,10 +494,12 @@ class ZeroEpochViewModel : ViewModel() {
     }
 
     fun advanceEpoch(count: Int = 1) {
-        if (_uiState.value.activeDilemma != null) return
+        val cur = _uiState.value
+        if (cur.activeDilemma != null || cur.pendingResolution != null) return
         var latestBanner: String? = null
         var triggeredDilemma: SimDilemma? = null
-        val prevRank = _uiState.value.selectedPlanet?.civRank ?: 0
+        var dilemmaTargetPlanetId: String? = null
+        val prevRank = cur.playerHomePlanet?.civRank ?: 0
         var newRank = prevRank
 
         _uiState.update { current ->
@@ -417,24 +507,34 @@ class ZeroEpochViewModel : ViewModel() {
             val samples = current.telemetry.toMutableList()
             val focusPlanet = current.selectedPlanet
             val focusId = focusPlanet?.id
+            val playerHome = current.playerHomePlanet
 
             for (step in 0 until count.coerceIn(1, 20)) {
                 val (_, banner) = SimEngine.advanceEpoch(world, 1.0)
                 if (banner != null) latestBanner = banner
                 samples.add(SimTestRunner.captureSample(world, focusId))
 
-                val pending = focusPlanet?.pendingDilemmaId
-                if (pending != null) {
-                    triggeredDilemma = SimDilemmas.getById(pending)
-                    break // Pausar inmediatamente ante un evento de decisión
+                // AISLAMIENTO ESTRICTO IA: jamás leer ni disparar decisiones de planetas controlados por la IA
+                val playerWithPending = world.planets.firstOrNull {
+                    it.isPlayerControlled && it.pendingDilemmaId != null
+                }
+                if (playerWithPending != null) {
+                    triggeredDilemma = SimDilemmas.getById(playerWithPending.pendingDilemmaId)
+                    if (triggeredDilemma != null) {
+                        dilemmaTargetPlanetId = playerWithPending.id
+                        break
+                    } else {
+                        playerWithPending.pendingDilemmaId = null
+                    }
                 }
             }
 
-            if (focusPlanet != null) {
-                newRank = focusPlanet.civRank
+            if (playerHome != null) {
+                newRank = playerHome.civRank
             }
-            val nextPaused = triggeredDilemma != null || current.simSpeed == SimSpeed.PAUSE
-            val weather = if (focusPlanet != null) refreshWeather(world, focusPlanet, simPaused = nextPaused) else current.weather
+            val nextSpeed = if (triggeredDilemma != null) SimSpeed.PAUSE else current.simSpeed
+            val activeFocus = dilemmaTargetPlanetId?.let { id -> world.planets.firstOrNull { it.id == id } } ?: focusPlanet
+            val weather = if (activeFocus != null) refreshWeather(world, activeFocus, speed = nextSpeed) else current.weather
             val trimmed = if (samples.size > 80) samples.takeLast(80) else samples
             val codex = SimEngine.evaluateCodex(world)
             val bannerText = latestBanner
@@ -449,11 +549,13 @@ class ZeroEpochViewModel : ViewModel() {
                 else -> PlanetVfxType.NONE
             }
             current.copy(
+                selectedBodyId = dilemmaTargetPlanetId ?: current.selectedBodyId,
+                viewMode = if (dilemmaTargetPlanetId != null) ViewMode.PLANET else current.viewMode,
                 telemetry = trimmed,
                 codex = codex,
                 weather = weather,
                 activeDilemma = triggeredDilemma ?: current.activeDilemma,
-                simSpeed = if (triggeredDilemma != null) SimSpeed.PAUSE else current.simSpeed,
+                simSpeed = nextSpeed,
                 meteorPlanetId = if (incidentVfx == PlanetVfxType.METEOR) focusId else current.meteorPlanetId,
                 meteorTick = if (incidentVfx == PlanetVfxType.METEOR) current.meteorTick + 1 else current.meteorTick,
                 vfxType = if (incidentVfx != PlanetVfxType.NONE) incidentVfx else current.vfxType,
@@ -463,14 +565,14 @@ class ZeroEpochViewModel : ViewModel() {
         }
 
         if (triggeredDilemma != null) {
-            speedBeforeDilemma = _uiState.value.simSpeed
+            speedBeforeDilemma = cur.simSpeed
             simLoopJob?.cancel()
-            audioEngine.playSfx(PlanetSfx.DILEMMA)
-            showEventBanner("Evento de decisión: ${triggeredDilemma?.title}")
+            PlanetAudioEngine.playSfx(PlanetSfx.DILEMMA)
+            showEventBanner("Transmisión crítica: ${triggeredDilemma?.title}")
         } else {
             when {
-                newRank > prevRank -> audioEngine.playSfx(PlanetSfx.STAGE_UP)
-                newRank < prevRank -> audioEngine.playSfx(PlanetSfx.COLLAPSE)
+                newRank > prevRank -> PlanetAudioEngine.playSfx(PlanetSfx.STAGE_UP)
+                newRank < prevRank -> PlanetAudioEngine.playSfx(PlanetSfx.COLLAPSE)
             }
             latestBanner?.let { showEventBanner(it) }
         }
@@ -479,33 +581,45 @@ class ZeroEpochViewModel : ViewModel() {
     fun resolveDilemmaChoice(choiceId: String) {
         val state = _uiState.value
         val dilemma = state.activeDilemma ?: return
-        val planet = state.selectedPlanet ?: return
+        val planet = state.world.planets.firstOrNull {
+            it.isPlayerControlled && it.id == state.selectedBodyId
+        } ?: state.playerHomePlanet ?: return
+        if (!planet.isPlayerControlled) return
 
-        val (msg, vfx) = SimDilemmas.applyChoice(state.world, planet, dilemma.id, choiceId)
+        val resolution = SimDilemmas.resolveChoiceProbabilistic(state.world, planet, dilemma.id, choiceId)
         val star = state.world.stars.firstOrNull()
         if (star != null) {
             SimEngine.updateArchetypeAndCivilization(state.world, star, planet, logEvents = false)
         }
-        val weather = refreshWeather(state.world, planet)
+        val weather = refreshWeather(state.world, planet, speed = SimSpeed.PAUSE)
+        val vfx = runCatching { PlanetVfxType.valueOf(resolution.vfxTypeName) }.getOrDefault(PlanetVfxType.NONE)
 
-        val sfx = when (vfx) {
+        val outcomeSfx = when (resolution.outcomeTier) {
+            "HAZARD" -> PlanetSfx.OUTCOME_BAD
+            "SUCCESS" -> PlanetSfx.OUTCOME_GOOD
+            else -> PlanetSfx.DILEMMA
+        }
+        PlanetAudioEngine.playSfx(outcomeSfx)
+        val effectSfx = when (vfx) {
             PlanetVfxType.METEOR, PlanetVfxType.WAR_STRIKE -> PlanetSfx.METEOR
-            PlanetVfxType.TECTONIC_RIFT, PlanetVfxType.VOLCANIC_PLUME -> PlanetSfx.TECTONIC_RIFT
-            PlanetVfxType.SOLAR_FLARE -> PlanetSfx.SOLAR_FLARE
+            PlanetVfxType.TECTONIC_RIFT, PlanetVfxType.VOLCANIC_PLUME -> PlanetSfx.TECTONIC
             PlanetVfxType.WATER -> PlanetSfx.WATER
-            PlanetVfxType.BIO_BLOOM -> PlanetSfx.SEED_LIFE
-            PlanetVfxType.ATMOSPHERE_WAVE, PlanetVfxType.SHIELD -> PlanetSfx.STABILIZE
+            PlanetVfxType.BIO_BLOOM -> PlanetSfx.SEED
+            PlanetVfxType.ATMOSPHERE_WAVE, PlanetVfxType.SHIELD -> PlanetSfx.ATMOS
             PlanetVfxType.WARM -> PlanetSfx.WARM
             PlanetVfxType.COOL -> PlanetSfx.COOL
-            PlanetVfxType.MYSTERY_BEAM -> PlanetSfx.TECH_UNLOCK
-            PlanetVfxType.DYSON_SURGE -> PlanetSfx.STAGE_UP
-            PlanetVfxType.NONE -> PlanetSfx.CHOICE
+            PlanetVfxType.MYSTERY_BEAM -> PlanetSfx.EVOLVE
+            PlanetVfxType.DYSON_SURGE -> PlanetSfx.DYSON
+            else -> null
         }
-        audioEngine.playSfx(sfx)
+        if (effectSfx != null) {
+            PlanetAudioEngine.playSfx(effectSfx)
+        }
 
         _uiState.update { current ->
             current.copy(
                 activeDilemma = null,
+                pendingResolution = resolution,
                 weather = weather,
                 codex = SimEngine.evaluateCodex(current.world),
                 meteorPlanetId = if (vfx == PlanetVfxType.METEOR) planet.id else current.meteorPlanetId,
@@ -515,132 +629,104 @@ class ZeroEpochViewModel : ViewModel() {
                 revision = current.revision + 1
             )
         }
-        showEventBanner(msg)
+        showEventBanner(resolution.headline)
+    }
+
+    fun dismissOutcomeResolution() {
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
+        _uiState.update { it.copy(pendingResolution = null, revision = it.revision + 1) }
         if (speedBeforeDilemma != SimSpeed.PAUSE) {
-            setSimSpeed(speedBeforeDilemma)
+            val resumeSpeed = speedBeforeDilemma
+            speedBeforeDilemma = SimSpeed.PAUSE
+            setSimSpeed(resumeSpeed)
         }
     }
 
-    // --- Acciones directas sobre el planeta ---
+    // --- Instalaciones climáticas graduales (sin atajos instantáneos) ---
 
-    private fun triggerVfx(type: PlanetVfxType, planet: PlanetData) {
-        val weather = refreshWeather(_uiState.value.world, planet)
-        _uiState.update {
-            it.copy(
-                weather = weather,
-                vfxType = type,
-                vfxTick = it.vfxTick + 1,
-                revision = it.revision + 1
-            )
+    fun adjustFacility(facilityId: String, delta: Int) {
+        val target = _uiState.value.selectedPlanet ?: return
+        if (!target.isPlayerControlled) {
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner("Solo lectura: no puedes alterar instalaciones de un mundo controlado por la IA")
+            return
         }
-    }
-
-    fun warmSelectedPlanet() {
-        val target = _uiState.value.selectedPlanet ?: return
-        SimEngine.warmPlanet(_uiState.value.world, target)
-        audioEngine.playSfx(PlanetSfx.WARM)
-        triggerVfx(PlanetVfxType.WARM, target)
-        showEventBanner("+14°C en ${target.name} (ahora ${target.avgTempC.toInt()}°C)")
-    }
-
-    fun coolSelectedPlanet() {
-        val target = _uiState.value.selectedPlanet ?: return
-        SimEngine.coolPlanet(_uiState.value.world, target)
-        audioEngine.playSfx(PlanetSfx.COOL)
-        triggerVfx(PlanetVfxType.COOL, target)
-        showEventBanner("-14°C en ${target.name} (ahora ${target.avgTempC.toInt()}°C)")
-    }
-
-    fun addWaterSelectedPlanet() {
-        val target = _uiState.value.selectedPlanet ?: return
-        SimEngine.addWaterToPlanet(_uiState.value.world, target)
-        audioEngine.playSfx(PlanetSfx.WATER)
-        triggerVfx(PlanetVfxType.WATER, target)
-        showEventBanner("Océanos crecen en ${target.name} (${target.waterResources.toInt()}%)")
-    }
-
-    fun enrichAtmosphereSelectedPlanet() {
-        val target = _uiState.value.selectedPlanet ?: return
-        SimEngine.enrichAtmosphere(_uiState.value.world, target)
-        audioEngine.playSfx(PlanetSfx.STABILIZE)
-        triggerVfx(PlanetVfxType.ATMOSPHERE_WAVE, target)
-        showEventBanner("Atmósfera reforzada en ${target.name} (${String.format(Locale.US, "%.2f", target.atmosphere)} bar)")
-    }
-
-    fun calibrateThermalSelectedPlanet() {
-        val target = _uiState.value.selectedPlanet ?: return
-        val wasCold = target.avgTemp < 288.0
-        val msg = SimEngine.calibrateThermalBalance(_uiState.value.world, target)
-        audioEngine.playSfx(if (wasCold) PlanetSfx.WARM else PlanetSfx.COOL)
-        triggerVfx(if (wasCold) PlanetVfxType.WARM else PlanetVfxType.COOL, target)
+        val (ok, msg) = SimEngine.adjustFacilityLevel(_uiState.value.world, target, facilityId, delta)
+        if (!ok) {
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner(msg)
+            return
+        }
+        val vfx = when (facilityId) {
+            "fac_heating" -> PlanetVfxType.WARM
+            "fac_cooling" -> PlanetVfxType.COOL
+            "fac_water_seeder" -> PlanetVfxType.WATER
+            "fac_pressurizer", "fac_carbon_sink", "fac_o2_generator" -> PlanetVfxType.ATMOSPHERE_WAVE
+            "fac_magneto_coil" -> PlanetVfxType.SHIELD
+            else -> PlanetVfxType.NONE
+        }
+        PlanetAudioEngine.playSfx(if (delta > 0) PlanetSfx.FACILITY_BUILD else PlanetSfx.UI_CLICK)
+        mutateWorldAndSync(target, vfx = vfx) { _, _ -> }
         showEventBanner(msg)
     }
 
-    fun triggerTectonicOutgassingSelectedPlanet() {
-        val target = _uiState.value.selectedPlanet ?: return
-        val scar = SimEngine.triggerTectonicFault(_uiState.value.world, target)
-        audioEngine.playSfx(PlanetSfx.TECTONIC_RIFT)
-        triggerVfx(if (scar.isVolcanic) PlanetVfxType.VOLCANIC_PLUME else PlanetVfxType.TECTONIC_RIFT, target)
-        showEventBanner("Falla tectónica activa en ${target.name} (+Atmósfera, grieta superficial)")
-    }
+    // --- Acciones directas y evolutivas sobre el planeta del jugador ---
 
-    fun magneticPulseSelectedPlanet() {
-        val target = _uiState.value.selectedPlanet ?: return
-        val msg = SimEngine.magneticCorePulse(_uiState.value.world, target)
-        audioEngine.playSfx(PlanetSfx.SOLAR_FLARE)
-        triggerVfx(PlanetVfxType.SOLAR_FLARE, target)
-        showEventBanner(msg)
-    }
-
-    fun stabilizeSelectedPlanet() {
-        val target = _uiState.value.selectedPlanet ?: return
-        SimEngine.stabilizeEcosystem(_uiState.value.world, target)
-        audioEngine.playSfx(PlanetSfx.STABILIZE)
-        triggerVfx(PlanetVfxType.SHIELD, target)
-        showEventBanner("Estabilidad ${target.stability.toInt()}% · Polución ${target.pollution.toInt()}%")
+    private fun requirePlayerTarget(): PlanetData? {
+        val target = _uiState.value.selectedPlanet ?: return null
+        if (!target.isPlayerControlled) {
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner("Planeta IA en modo observación. Vuelve a tu planeta para actuar.")
+            return null
+        }
+        return target
     }
 
     fun seedLifeSelectedPlanet() {
         val st = _uiState.value
-        val target = st.selectedPlanet ?: return
+        val target = requirePlayerTarget() ?: return
         val star = st.world.stars.firstOrNull() ?: StarData()
         if (target.exoplanetType == ExoplanetPreset.GAS_GIANT.id) {
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
             showEventBanner("Un gigante gaseoso no puede albergar biosfera superficial")
             return
         }
         if (target.civRank == 0 && target.lifeBranchId.isEmpty()) {
             val branches = SimLifeBranches.branchesFor(star, target)
             if (branches.isNotEmpty()) {
-                audioEngine.playSfx(PlanetSfx.CHOICE)
+                PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
                 _uiState.update {
                     it.copy(
                         showLifeBranchPicker = true,
-                        availableBranches = branches
+                        availableBranches = branches,
+                        revision = it.revision + 1
                     )
                 }
                 return
             }
         }
-        val msg = SimEngine.seedLifeOnPlanet(st.world, target, target.lifeBranchId.ifEmpty { null })
-        audioEngine.playSfx(PlanetSfx.SEED_LIFE)
-        _uiState.update { it.copy(codex = SimEngine.evaluateCodex(it.world), viewMode = ViewMode.PLANET) }
-        triggerVfx(PlanetVfxType.BIO_BLOOM, target)
+        var msg = ""
+        mutateWorldAndSync(target, vfx = PlanetVfxType.BIO_BLOOM) { world, p ->
+            msg = SimEngine.seedLifeOnPlanet(world, p, p.lifeBranchId.ifEmpty { null })
+        }
+        PlanetAudioEngine.playSfx(PlanetSfx.SEED)
+        _uiState.update { it.copy(viewMode = ViewMode.PLANET) }
         showEventBanner(msg)
     }
 
     fun confirmSeedLife(branchId: String) {
-        val st = _uiState.value
-        val target = st.selectedPlanet ?: return
-        val msg = SimEngine.seedLifeOnPlanet(st.world, target, branchId)
-        audioEngine.playSfx(PlanetSfx.BRANCH_CHOSEN)
+        val target = requirePlayerTarget() ?: return
+        var msg = ""
+        mutateWorldAndSync(target, vfx = PlanetVfxType.BIO_BLOOM) { world, p ->
+            msg = SimEngine.seedLifeOnPlanet(world, p, branchId)
+        }
+        PlanetAudioEngine.playSfx(PlanetSfx.STAGE_UP)
         _uiState.update {
             it.copy(
                 showLifeBranchPicker = false,
-                codex = SimEngine.evaluateCodex(it.world),
                 viewMode = ViewMode.PLANET
             )
         }
-        triggerVfx(PlanetVfxType.BIO_BLOOM, target)
         showEventBanner(msg)
     }
 
@@ -649,140 +735,83 @@ class ZeroEpochViewModel : ViewModel() {
     }
 
     fun diversifyNicheSelectedPlanet() {
-        val st = _uiState.value
-        val target = st.selectedPlanet ?: return
-        val (ok, msg) = SimEngine.diversifySpeciesNiche(st.world, target)
-        audioEngine.playSfx(if (ok) PlanetSfx.SEED_LIFE else PlanetSfx.CHOICE)
-        if (ok) {
-            _uiState.update { it.copy(codex = SimEngine.evaluateCodex(it.world)) }
-            triggerVfx(PlanetVfxType.BIO_BLOOM, target)
-        }
+        val target = requirePlayerTarget() ?: return
+        val (ok, msg) = SimEngine.diversifySpeciesNiche(_uiState.value.world, target)
+        PlanetAudioEngine.playSfx(if (ok) PlanetSfx.SEED else PlanetSfx.UI_LOCKED)
+        if (ok) mutateWorldAndSync(target, vfx = PlanetVfxType.BIO_BLOOM) { _, _ -> }
         showEventBanner(msg)
     }
 
     fun reinforceGenomesSelectedPlanet() {
-        val st = _uiState.value
-        val target = st.selectedPlanet ?: return
-        val (ok, msg) = SimEngine.reinforceGenomes(st.world, target)
-        audioEngine.playSfx(if (ok) PlanetSfx.STABILIZE else PlanetSfx.CHOICE)
-        if (ok) triggerVfx(PlanetVfxType.SHIELD, target)
-        showEventBanner(msg)
-    }
-
-    fun boostMutationSelectedPlanet() {
-        val st = _uiState.value
-        val target = st.selectedPlanet ?: return
-        val (ok, msg) = SimEngine.boostMutation(st.world, target)
-        audioEngine.playSfx(if (ok) PlanetSfx.BRANCH_CHOSEN else PlanetSfx.CHOICE)
-        if (ok) triggerVfx(PlanetVfxType.BIO_BLOOM, target)
-        showEventBanner(msg)
-    }
-
-    fun bioBalanceSelectedPlanet() {
-        val st = _uiState.value
-        val target = st.selectedPlanet ?: return
-        val (ok, msg) = SimEngine.bioClimaticBalance(st.world, target)
-        audioEngine.playSfx(if (ok) PlanetSfx.STABILIZE else PlanetSfx.CHOICE)
-        if (ok) triggerVfx(PlanetVfxType.WATER, target)
-        showEventBanner(msg)
-    }
-
-    fun fertilizeSelectedPlanet() {
-        val st = _uiState.value
-        val target = st.selectedPlanet ?: return
-        val (ok, msg) = SimEngine.fertilizeBiosphere(st.world, target)
-        audioEngine.playSfx(if (ok) PlanetSfx.SEED_LIFE else PlanetSfx.CHOICE)
-        if (ok) triggerVfx(PlanetVfxType.BIO_BLOOM, target)
+        val target = requirePlayerTarget() ?: return
+        val (ok, msg) = SimEngine.reinforceGenomes(_uiState.value.world, target)
+        PlanetAudioEngine.playSfx(if (ok) PlanetSfx.EVOLVE else PlanetSfx.UI_LOCKED)
+        if (ok) mutateWorldAndSync(target, vfx = PlanetVfxType.SHIELD) { _, _ -> }
         showEventBanner(msg)
     }
 
     fun civicAccordSelectedPlanet() {
-        val st = _uiState.value
-        val target = st.selectedPlanet ?: return
-        val (ok, msg) = SimEngine.civicAccord(st.world, target)
-        audioEngine.playSfx(if (ok) PlanetSfx.CHOICE else PlanetSfx.STABILIZE)
-        if (ok) triggerVfx(PlanetVfxType.SHIELD, target)
+        val target = requirePlayerTarget() ?: return
+        val (ok, msg) = SimEngine.civicAccord(_uiState.value.world, target)
+        PlanetAudioEngine.playSfx(if (ok) PlanetSfx.UI_CLICK else PlanetSfx.UI_LOCKED)
+        if (ok) mutateWorldAndSync(target, vfx = PlanetVfxType.SHIELD) { _, _ -> }
         showEventBanner(msg)
     }
 
     fun ecoTransitionSelectedPlanet() {
-        val st = _uiState.value
-        val target = st.selectedPlanet ?: return
-        val (ok, msg) = SimEngine.ecologicalTransition(st.world, target)
-        audioEngine.playSfx(if (ok) PlanetSfx.TECH_UNLOCK else PlanetSfx.CHOICE)
-        if (ok) triggerVfx(PlanetVfxType.BIO_BLOOM, target)
-        showEventBanner(msg)
-    }
-
-    fun symposiumSelectedPlanet() {
-        val st = _uiState.value
-        val target = st.selectedPlanet ?: return
-        val (ok, msg) = SimEngine.scientificSymposium(st.world, target)
-        audioEngine.playSfx(if (ok) PlanetSfx.TECH_UNLOCK else PlanetSfx.CHOICE)
-        if (ok) triggerVfx(PlanetVfxType.SHIELD, target)
-        showEventBanner(msg)
-    }
-
-    fun orbitalClimateSelectedPlanet() {
-        val st = _uiState.value
-        val target = st.selectedPlanet ?: return
-        val (ok, msg) = SimEngine.orbitalClimateCorrection(st.world, target)
-        audioEngine.playSfx(if (ok) PlanetSfx.STABILIZE else PlanetSfx.CHOICE)
-        if (ok) triggerVfx(PlanetVfxType.WATER, target)
+        val target = requirePlayerTarget() ?: return
+        val (ok, msg) = SimEngine.ecologicalTransition(_uiState.value.world, target)
+        PlanetAudioEngine.playSfx(if (ok) PlanetSfx.EVOLVE else PlanetSfx.UI_LOCKED)
+        if (ok) mutateWorldAndSync(target, vfx = PlanetVfxType.BIO_BLOOM) { _, _ -> }
         showEventBanner(msg)
     }
 
     fun purchaseTech(techId: String) {
         val st = _uiState.value
-        val target = st.selectedPlanet ?: return
+        val target = requirePlayerTarget() ?: return
         val (ok, msg) = SimTechTree.purchase(st.world, target, techId)
         if (ok) {
-            val star = st.world.stars.firstOrNull()
-            if (star != null) {
-                SimEngine.updateArchetypeAndCivilization(st.world, star, target, logEvents = false)
+            val node = SimTechTree.getById(techId)
+            val vfx = node?.vfx ?: PlanetVfxType.SHIELD
+            val sfx = when (vfx) {
+                PlanetVfxType.WATER -> PlanetSfx.WATER
+                PlanetVfxType.VOLCANIC_PLUME, PlanetVfxType.TECTONIC_RIFT -> PlanetSfx.TECTONIC
+                PlanetVfxType.METEOR -> PlanetSfx.METEOR
+                PlanetVfxType.DYSON_SURGE -> PlanetSfx.DYSON
+                PlanetVfxType.ATMOSPHERE_WAVE -> PlanetSfx.ATMOS
+                else -> PlanetSfx.EVOLVE
             }
-            audioEngine.playSfx(PlanetSfx.TECH_UNLOCK)
-            triggerVfx(PlanetVfxType.SHIELD, target)
-            _uiState.update { it.copy(codex = SimEngine.evaluateCodex(it.world)) }
+            PlanetAudioEngine.playSfx(sfx)
+            mutateWorldAndSync(target, vfx = vfx) { _, _ -> }
         } else {
-            audioEngine.playSfx(PlanetSfx.CHOICE)
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
         }
         showEventBanner(msg)
     }
 
     fun ascendStageSelectedPlanet() {
         val st = _uiState.value
-        val target = st.selectedPlanet ?: return
+        val target = requirePlayerTarget() ?: return
         val (ok, msg) = SimEngine.ascendStageByMilestone(st.world, target)
         if (ok) {
-            audioEngine.playSfx(PlanetSfx.STAGE_UP)
+            PlanetAudioEngine.playSfx(PlanetSfx.STAGE_UP)
             val vfx = if (target.civRank >= 10) PlanetVfxType.ATMOSPHERE_WAVE else PlanetVfxType.BIO_BLOOM
-            val weather = refreshWeather(st.world, target)
-            _uiState.update { current ->
-                current.copy(
-                    weather = weather,
-                    codex = SimEngine.evaluateCodex(current.world),
-                    vfxType = vfx,
-                    vfxTick = current.vfxTick + 1,
-                    revision = current.revision + 1
-                )
-            }
+            mutateWorldAndSync(target, vfx = vfx) { _, _ -> }
         } else {
-            audioEngine.playSfx(PlanetSfx.CHOICE)
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
         }
         showEventBanner(msg)
     }
 
     fun evolveSpeciesSelectedPlanet(speciesId: String) {
         val st = _uiState.value
-        val target = st.selectedPlanet ?: return
+        val target = requirePlayerTarget() ?: return
         val (ok, msg) = SimEngine.evolveSpeciesTier(st.world, target, speciesId)
         if (ok) {
-            audioEngine.playSfx(PlanetSfx.BRANCH_CHOSEN)
-            triggerVfx(PlanetVfxType.BIO_BLOOM, target)
-            _uiState.update { it.copy(codex = SimEngine.evaluateCodex(it.world)) }
+            PlanetAudioEngine.playSfx(PlanetSfx.EVOLVE)
+            mutateWorldAndSync(target, vfx = PlanetVfxType.BIO_BLOOM) { _, _ -> }
         } else {
-            audioEngine.playSfx(PlanetSfx.CHOICE)
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
         }
         showEventBanner(msg)
     }
@@ -791,102 +820,116 @@ class ZeroEpochViewModel : ViewModel() {
 
     fun adoptDoctrine(doctrineId: String) {
         val st = _uiState.value
-        val target = st.selectedPlanet ?: return
+        val target = requirePlayerTarget() ?: return
         val (ok, msg) = SimCivilization.adoptDoctrine(st.world, target, doctrineId)
-        audioEngine.playSfx(if (ok) PlanetSfx.TECH_UNLOCK else PlanetSfx.CHOICE)
-        if (ok) triggerVfx(PlanetVfxType.SHIELD, target)
+        PlanetAudioEngine.playSfx(if (ok) PlanetSfx.EVOLVE else PlanetSfx.UI_LOCKED)
+        if (ok) mutateWorldAndSync(target, vfx = PlanetVfxType.SHIELD) { _, _ -> }
         showEventBanner(msg)
     }
 
     fun foundCity() {
         val st = _uiState.value
-        val target = st.selectedPlanet ?: return
+        val target = requirePlayerTarget() ?: return
         val (ok, msg) = SimCivilization.foundCity(st.world, target)
-        audioEngine.playSfx(if (ok) PlanetSfx.STAGE_UP else PlanetSfx.CHOICE)
-        if (ok) triggerVfx(PlanetVfxType.BIO_BLOOM, target)
+        PlanetAudioEngine.playSfx(if (ok) PlanetSfx.CITY_FOUND else PlanetSfx.UI_LOCKED)
+        if (ok) mutateWorldAndSync(target, vfx = PlanetVfxType.BIO_BLOOM) { _, _ -> }
         showEventBanner(msg)
     }
 
     fun constructBuilding(buildingId: String) {
         val st = _uiState.value
-        val target = st.selectedPlanet ?: return
+        val target = requirePlayerTarget() ?: return
         val (ok, msg) = SimCivilization.constructBuilding(st.world, target, buildingId)
-        audioEngine.playSfx(if (ok) PlanetSfx.TECH_UNLOCK else PlanetSfx.CHOICE)
         if (ok) {
+            val sfx = if (buildingId == "orb_dyson") PlanetSfx.DYSON else PlanetSfx.FACILITY_BUILD
+            PlanetAudioEngine.playSfx(sfx)
             val vfx = when (buildingId) {
                 "orb_dyson" -> PlanetVfxType.DYSON_SURGE
                 "orb_station", "orb_defense", "orb_shipyard" -> PlanetVfxType.SHIELD
                 else -> PlanetVfxType.ATMOSPHERE_WAVE
             }
-            triggerVfx(vfx, target)
+            mutateWorldAndSync(target, vfx = vfx) { _, _ -> }
+        } else {
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
         }
         showEventBanner(msg)
     }
 
     fun contactNeighbor(targetId: String) {
         val st = _uiState.value
-        val player = st.selectedPlanet ?: return
+        val player = st.playerHomePlanet ?: return
         val neighbor = st.world.planets.firstOrNull { it.id == targetId } ?: return
         val (ok, msg) = SimCivilization.contactNeighbor(st.world, player, neighbor)
-        audioEngine.playSfx(if (ok) PlanetSfx.DILEMMA else PlanetSfx.CHOICE)
-        if (ok) triggerVfx(PlanetVfxType.MYSTERY_BEAM, player)
+        PlanetAudioEngine.playSfx(if (ok) PlanetSfx.DIPLO_CONTACT else PlanetSfx.UI_LOCKED)
+        if (ok) mutateWorldAndSync(player, vfx = PlanetVfxType.MYSTERY_BEAM) { _, _ -> }
         showEventBanner(msg)
     }
 
     fun tradeNeighbor(targetId: String) {
         val st = _uiState.value
-        val player = st.selectedPlanet ?: return
+        val player = st.playerHomePlanet ?: return
         val neighbor = st.world.planets.firstOrNull { it.id == targetId } ?: return
         val (ok, msg) = SimCivilization.tradeWithNeighbor(st.world, player, neighbor)
-        audioEngine.playSfx(if (ok) PlanetSfx.CHOICE else PlanetSfx.STABILIZE)
-        if (ok) triggerVfx(PlanetVfxType.ATMOSPHERE_WAVE, player)
+        PlanetAudioEngine.playSfx(if (ok) PlanetSfx.DIPLO_TRADE else PlanetSfx.UI_LOCKED)
+        if (ok) mutateWorldAndSync(player, vfx = PlanetVfxType.ATMOSPHERE_WAVE) { _, _ -> }
         showEventBanner(msg)
     }
 
     fun exchangeTechNeighbor(targetId: String) {
         val st = _uiState.value
-        val player = st.selectedPlanet ?: return
+        val player = st.playerHomePlanet ?: return
         val neighbor = st.world.planets.firstOrNull { it.id == targetId } ?: return
         val (ok, msg) = SimCivilization.exchangeTechWithNeighbor(st.world, player, neighbor)
-        audioEngine.playSfx(if (ok) PlanetSfx.TECH_UNLOCK else PlanetSfx.CHOICE)
-        if (ok) triggerVfx(PlanetVfxType.MYSTERY_BEAM, player)
+        PlanetAudioEngine.playSfx(if (ok) PlanetSfx.EVOLVE else PlanetSfx.UI_LOCKED)
+        if (ok) mutateWorldAndSync(player, vfx = PlanetVfxType.MYSTERY_BEAM) { _, _ -> }
         showEventBanner(msg)
     }
 
     fun allianceNeighbor(targetId: String) {
         val st = _uiState.value
-        val player = st.selectedPlanet ?: return
+        val player = st.playerHomePlanet ?: return
         val neighbor = st.world.planets.firstOrNull { it.id == targetId } ?: return
         val (ok, msg) = SimCivilization.formAlliance(st.world, player, neighbor)
-        audioEngine.playSfx(if (ok) PlanetSfx.STAGE_UP else PlanetSfx.CHOICE)
-        if (ok) triggerVfx(PlanetVfxType.SHIELD, player)
+        PlanetAudioEngine.playSfx(if (ok) PlanetSfx.DIPLO_ALLIANCE else PlanetSfx.UI_LOCKED)
+        if (ok) mutateWorldAndSync(player, vfx = PlanetVfxType.SHIELD) { _, _ -> }
         showEventBanner(msg)
     }
 
     fun declareWarNeighbor(targetId: String) {
         val st = _uiState.value
-        val player = st.selectedPlanet ?: return
+        val player = st.playerHomePlanet ?: return
         val neighbor = st.world.planets.firstOrNull { it.id == targetId } ?: return
         val (ok, msg) = SimCivilization.declareWar(st.world, neighbor)
-        audioEngine.playSfx(if (ok) PlanetSfx.SOLAR_FLARE else PlanetSfx.CHOICE)
-        if (ok) triggerVfx(PlanetVfxType.WAR_STRIKE, player)
+        PlanetAudioEngine.playSfx(if (ok) PlanetSfx.WAR_SIREN else PlanetSfx.UI_LOCKED)
+        if (ok) mutateWorldAndSync(player, vfx = PlanetVfxType.WAR_STRIKE) { _, _ -> }
         showEventBanner(msg)
     }
 
     fun launchWeaponOnNeighbor(targetId: String, weapon: WeaponType) {
         val st = _uiState.value
-        val player = st.selectedPlanet ?: return
+        val player = st.playerHomePlanet ?: return
         val neighbor = st.world.planets.firstOrNull { it.id == targetId } ?: return
         val (ok, msg) = SimCivilization.launchWeapon(st.world, player, neighbor, weapon)
-        audioEngine.playSfx(if (ok) PlanetSfx.METEOR else PlanetSfx.CHOICE)
+        PlanetAudioEngine.playSfx(
+            when {
+                !ok -> PlanetSfx.UI_LOCKED
+                weapon == WeaponType.KINETIC_METEOR -> PlanetSfx.METEOR
+                else -> PlanetSfx.MISSILE_LAUNCH
+            }
+        )
         if (ok) {
-            triggerVfx(if (weapon == WeaponType.KINETIC_METEOR) PlanetVfxType.METEOR else PlanetVfxType.WAR_STRIKE, player)
+            mutateWorldAndSync(
+                player,
+                vfx = if (weapon == WeaponType.KINETIC_METEOR) PlanetVfxType.METEOR else PlanetVfxType.WAR_STRIKE
+            ) { _, _ -> }
         }
         showEventBanner(msg)
     }
 
+    // --- Colonización e Interstellar ---
+
     fun openAddPlanetPicker() {
-        audioEngine.playSfx(PlanetSfx.CHOICE)
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
         _uiState.update { it.copy(showAddPlanetPicker = true) }
     }
 
@@ -897,9 +940,9 @@ class ZeroEpochViewModel : ViewModel() {
     fun addPlanet(
         preset: ExoplanetPreset,
         sizePreset: PlanetSizePreset = PlanetSizePreset.MEDIUM,
-        moonCount: Int = preset.moonCount,
-        hasRings: Boolean = preset.hasRings,
-        magneticPreset: MagneticPreset = MagneticPreset.MODERATE
+        moonCount: Int = 0,
+        hasRings: Boolean = false,
+        magneticPreset: MagneticPreset = MagneticPreset.WEAK
     ) {
         val st = _uiState.value
         val added = SimEngine.addExoplanet(
@@ -911,12 +954,13 @@ class ZeroEpochViewModel : ViewModel() {
             magneticPreset = magneticPreset
         )
         if (added == null) {
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
             showEventBanner("El sistema alcanzó el máximo de 8 cuerpos")
             _uiState.update { it.copy(showAddPlanetPicker = false) }
             return
         }
         val weather = refreshWeather(st.world, added)
-        audioEngine.playSfx(PlanetSfx.PLANET_ADDED)
+        PlanetAudioEngine.playSfx(PlanetSfx.STAGE_UP)
         _uiState.update {
             it.copy(
                 showAddPlanetPicker = false,
@@ -926,11 +970,11 @@ class ZeroEpochViewModel : ViewModel() {
                 revision = it.revision + 1
             )
         }
-        showEventBanner("Añadido ${added.name} (${preset.label} · ${sizePreset.label})")
+        showEventBanner("Colonizado ${added.name} (${preset.label} · ${sizePreset.label})")
     }
 
     fun openInterstellarDialog() {
-        audioEngine.playSfx(PlanetSfx.CHOICE)
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
         _uiState.update { it.copy(showInterstellarDialog = true) }
     }
 
@@ -942,9 +986,9 @@ class ZeroEpochViewModel : ViewModel() {
         starPreset: StarPreset,
         planetPreset: ExoplanetPreset,
         sizePreset: PlanetSizePreset = PlanetSizePreset.MEDIUM,
-        moonCount: Int = planetPreset.moonCount,
-        hasRings: Boolean = planetPreset.hasRings,
-        magneticPreset: MagneticPreset = MagneticPreset.MODERATE
+        moonCount: Int = 0,
+        hasRings: Boolean = false,
+        magneticPreset: MagneticPreset = MagneticPreset.WEAK
     ) {
         val st = _uiState.value
         val newWorld = SimEngine.launchInterstellarExpedition(
@@ -958,19 +1002,21 @@ class ZeroEpochViewModel : ViewModel() {
             magneticPreset = magneticPreset
         )
         val colony = newWorld.planets.firstOrNull() ?: PlanetData()
-        val weather = refreshWeather(newWorld, colony, simPaused = true)
+        val weather = refreshWeather(newWorld, colony, speed = SimSpeed.PAUSE)
         simLoopJob?.cancel()
-        audioEngine.playSfx(PlanetSfx.INTERSTELLAR)
+        PlanetAudioEngine.playSfx(PlanetSfx.STAGE_UP)
         _uiState.update { current ->
             current.copy(
                 showInterstellarDialog = false,
+                currentTab = AppTab.SANDBOX,
                 viewMode = ViewMode.PLANET,
-                planetZoom = 1.04f,
+                planetZoom = 1.02f,
                 inspectorTab = InspectorTab.CLIMATE,
                 world = newWorld,
                 selectedBodyId = colony.id,
                 simSpeed = SimSpeed.PAUSE,
                 activeDilemma = null,
+                pendingResolution = null,
                 weather = weather,
                 telemetry = listOf(SimTestRunner.captureSample(newWorld, colony.id)),
                 codex = SimEngine.evaluateCodex(newWorld),
@@ -980,30 +1026,11 @@ class ZeroEpochViewModel : ViewModel() {
         showEventBanner("¡Nueva estrella colonizada: Sistema ${newWorld.systemIndex} (${starPreset.label})!")
     }
 
-    fun strikeMeteorSelectedPlanet() {
-        val target = _uiState.value.selectedPlanet ?: return
-        val (msg, _) = SimEngine.strikeMeteor(_uiState.value.world, target)
-        val weather = refreshWeather(_uiState.value.world, target)
-        audioEngine.playSfx(PlanetSfx.METEOR)
-        _uiState.update { current ->
-            current.copy(
-                weather = weather,
-                meteorPlanetId = target.id,
-                meteorTick = current.meteorTick + 1,
-                vfxType = PlanetVfxType.METEOR,
-                vfxTick = current.vfxTick + 1,
-                codex = SimEngine.evaluateCodex(current.world),
-                revision = current.revision + 1
-            )
-        }
-        showEventBanner(msg)
-    }
-
     fun showEventBanner(text: String) {
         bannerJob?.cancel()
         _uiState.update { it.copy(eventBanner = text) }
         bannerJob = viewModelScope.launch {
-            delay(3000L)
+            delay(3200L)
             _uiState.update { it.copy(eventBanner = null) }
         }
     }
@@ -1016,7 +1043,7 @@ class ZeroEpochViewModel : ViewModel() {
         runCatching {
             val json = _uiState.value.world.toJson()
             saveFile(context).writeText(json, Charsets.UTF_8)
-            audioEngine.playSfx(PlanetSfx.CHOICE)
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
             _uiState.update { it.copy(hasSavedFile = true) }
             emitMessage("Partida guardada (${json.length} bytes)")
         }.onFailure { err ->
@@ -1036,17 +1063,20 @@ class ZeroEpochViewModel : ViewModel() {
             if (restored.stars.isEmpty() || restored.planets.isEmpty()) {
                 throw IllegalStateException("Guardado incompleto")
             }
-            val firstPlanet = restored.planets.first()
-            val weather = refreshWeather(restored, firstPlanet)
+            val firstPlanet = restored.planets.firstOrNull { it.isPlayerControlled } ?: restored.planets.first()
+            val weather = refreshWeather(restored, firstPlanet, speed = SimSpeed.PAUSE)
+            val safeDilemma = if (firstPlanet.isPlayerControlled) SimDilemmas.getById(firstPlanet.pendingDilemmaId) else null
             _uiState.update { current ->
                 current.copy(
                     showGenesis = false,
+                    currentTab = AppTab.SANDBOX,
                     viewMode = ViewMode.PLANET,
                     world = restored,
                     selectedBodyId = firstPlanet.id,
                     simSpeed = SimSpeed.PAUSE,
                     weather = weather,
-                    activeDilemma = SimDilemmas.getById(firstPlanet.pendingDilemmaId),
+                    activeDilemma = safeDilemma,
+                    pendingResolution = null,
                     telemetry = listOf(SimTestRunner.captureSample(restored, firstPlanet.id)),
                     codex = SimEngine.evaluateCodex(restored),
                     hasSavedFile = true,
@@ -1054,7 +1084,7 @@ class ZeroEpochViewModel : ViewModel() {
                 )
             }
             simLoopJob?.cancel()
-            audioEngine.playSfx(PlanetSfx.STAGE_UP)
+            PlanetAudioEngine.playSfx(PlanetSfx.STAGE_UP)
             showEventBanner(String.format(Locale.US, "Partida cargada · Era %d", restored.epoch))
         }.onFailure { err ->
             emitMessage("Error al cargar: ${err.message ?: "JSON inválido"}")
@@ -1070,7 +1100,7 @@ class ZeroEpochViewModel : ViewModel() {
     override fun onCleared() {
         simLoopJob?.cancel()
         bannerJob?.cancel()
-        audioEngine.release()
+        PlanetAudioEngine.stop()
         super.onCleared()
     }
 }

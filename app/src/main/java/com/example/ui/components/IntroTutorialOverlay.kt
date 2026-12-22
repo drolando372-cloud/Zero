@@ -9,21 +9,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountTree
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.RocketLaunch
+import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -33,10 +35,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,69 +53,82 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
-private data class TutorialPage(
-    val stepTitle: String,
-    val headline: String,
+private data class MissionAdvisorStep(
+    val badge: String,
+    val title: String,
     val body: String,
-    val tip: String,
+    val actionHint: String,
     val icon: ImageVector,
     val accent: Color
 )
 
+/**
+ * Guía interactiva no intrusiva ("Asesor de Misión") en 4 pasos claros sobre el objetivo,
+ * instalaciones graduales, ritmo 0.5x–3x, árboles ramificados y vecinos IA.
+ */
 @Composable
 fun IntroTutorialOverlay(
+    stepIndex: Int,
+    onSelectStep: (Int) -> Unit,
+    onNext: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val pages = remember {
-        listOf(
-            TutorialPage(
-                stepTitle = "1/3 · Tiempo, Pausa y Globo 3D",
-                headline = "Controla el ritmo de las eras",
-                body = "El planeta inicia en Pausa para que observes sus datos. Pulsa 1x–5x abajo para avanzar en el tiempo, y arrastra el globo con el dedo para inspeccionarlo en 3D incluso en pausa.",
-                tip = "El reloj superior muestra el Eón geológico o año de tu civilización.",
-                icon = Icons.Filled.PlayArrow,
-                accent = SolarAmber
-            ),
-            TutorialPage(
-                stepTitle = "2/3 · Proyectos y Decisiones",
-                headline = "Moldea el mundo y decide su rumbo",
-                body = "Usa los proyectos de «Acciones» según la etapa actual: al principio equilibras clima, fallas tectónicas, agua, atmósfera y escudo magnético; luego inicias «Chispa Prebiótica» y guías dilemas clave.",
-                tip = "Cada falla tectónica, impacto o mejora deja marcas visibles sobre el planeta.",
-                icon = Icons.Filled.Public,
-                accent = OrbitalCyan
-            ),
-            TutorialPage(
-                stepTitle = "3/3 · Árbol Evolutivo y Colonias",
-                headline = "Expande vida, ciencia y nuevos soles",
-                body = "En «Evolución» verás el árbol conectado: la Biomasa impulsa nichos y biología (Etapas 1–5) y la Ciencia despierta en la Etapa 6. Al llegar a la Era Espacial colonizas otros planetas y sistemas estelares.",
-                tip = "Puedes reabrir esta guía cuando quieras desde el botón «?» arriba.",
-                icon = Icons.Filled.AccountTree,
-                accent = BioEmerald
-            )
+    val steps = listOf(
+        MissionAdvisorStep(
+            badge = "PASO 1/4 · OBJETIVO Y DIAGNÓSTICO",
+            title = "Haz habitable tu mundo desde cero",
+            body = "Tu planeta empieza desolado. Arriba verás su estado vital y prioridad actual, y con el botón «Resumen» abres las barras Rojo → Verde → Rojo (Temperatura, Presión, Agua y Oxígeno) para ver hacia dónde evoluciona cada era.",
+            actionHint = "Meta inicial: lleva Temp., Presión y Agua hacia la zona verde.",
+            icon = Icons.Filled.TrackChanges,
+            accent = OrbitalCyan
+        ),
+        MissionAdvisorStep(
+            badge = "PASO 2/4 · INSTALACIONES GRADUALES",
+            title = "Terraforma con infraestructura real",
+            body = "Ya no hay botones mágicos instantáneos. En la pestaña «Instalaciones» del panel izquierdo enciendes o reduces instalaciones graduales (Calefactor, Radiadores, Presurizador, Condensador Hídrico, etc.) que transforman el planeta era tras era.",
+            actionHint = "El Nivel 1 de cada instalación no cuesta Biomasa: úsalo en Era 0.",
+            icon = Icons.Filled.Build,
+            accent = SolarAmber
+        ),
+        MissionAdvisorStep(
+            badge = "PASO 3/4 · RITMO Y ÁRBOL DE 67 NODOS",
+            title = "Avanza eras y abre los árboles completos",
+            body = "Abajo controlas la velocidad (Pausa II, 0.5x, 1x, 2x o 3x) mientras el globo rota al ritmo de las eras. Desde «Árbol Bio» y «Árbol Civ.» accedes a los mapas ramificados completos con lunas, anillos, biología, ciencia espacial y el Anillo de Dyson.",
+            actionHint = "Cuando las condiciones sean estables, pulsa «Chispa Prebiótica».",
+            icon = Icons.Filled.AccountTree,
+            accent = BioEmerald
+        ),
+        MissionAdvisorStep(
+            badge = "PASO 4/4 · CIVILIZACIÓN Y VECINOS IA",
+            title = "Funda ciudades y relaciona tu imperio",
+            body = "Al llegar a la Etapa 6 despertarás Cultura, doctrinas y ciudades vivas visibles sobre la superficie del globo. También puedes inspeccionar los planetas IA vecinos en modo lectura o negociar con ellos en «Imperio».",
+            actionHint = "Reabre este asesor en cualquier momento con el botón «?» arriba.",
+            icon = Icons.Filled.Public,
+            accent = OrbitalCyan
         )
-    }
+    )
 
-    var pageIndex by remember { mutableIntStateOf(0) }
-    val page = pages[pageIndex]
+    val safeIdx = stepIndex.coerceIn(0, steps.lastIndex)
+    val step = steps[safeIdx]
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF03060E).copy(alpha = 0.68f))
-            .clickable(enabled = false) { }
-            .padding(18.dp),
-        contentAlignment = Alignment.Center
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(14.dp),
+        contentAlignment = Alignment.BottomStart
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 520.dp)
+                .widthIn(max = 470.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xEC101B32), Color(0xE208101E))))
-                .border(1.2.dp, page.accent.copy(alpha = 0.72f), RoundedCornerShape(22.dp))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xF50E1B33), Color(0xEE070E1C))))
+                .border(1.3.dp, step.accent.copy(alpha = 0.80f), RoundedCornerShape(20.dp))
+                .clickable(enabled = true) {}
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -128,8 +139,8 @@ fun IntroTutorialOverlay(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(page.icon, contentDescription = null, tint = page.accent, modifier = Modifier.size(20.dp))
-                    StatusPill(text = page.stepTitle, accent = page.accent)
+                    Icon(step.icon, contentDescription = null, tint = step.accent, modifier = Modifier.size(18.dp))
+                    StatusPill(text = step.badge, accent = step.accent)
                 }
                 IconButton(
                     onClick = onDismiss,
@@ -140,36 +151,31 @@ fun IntroTutorialOverlay(
             }
 
             Text(
-                text = page.headline,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                text = step.title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = TextPrimary
             )
 
             Text(
-                text = page.body,
-                style = MaterialTheme.typography.bodyMedium,
+                text = step.body,
+                style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary
             )
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(CosmicGlass)
-                    .border(1.dp, CosmicGlassHairline, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .border(1.dp, CosmicGlassHairline, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = if (pageIndex == 2) Icons.Filled.RocketLaunch else Icons.Filled.AutoAwesome,
-                    contentDescription = null,
-                    tint = page.accent,
-                    modifier = Modifier.size(16.dp)
-                )
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = step.accent, modifier = Modifier.size(15.dp))
                 Text(
-                    text = page.tip,
-                    style = MaterialTheme.typography.labelSmall,
+                    text = step.actionHint,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = TextPrimary
                 )
             }
@@ -189,47 +195,41 @@ fun IntroTutorialOverlay(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (i in pages.indices) {
+                    for (i in steps.indices) {
                         Box(
                             modifier = Modifier
-                                .size(width = if (i == pageIndex) 18.dp else 7.dp, height = 7.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(if (i == pageIndex) page.accent else TextMuted.copy(alpha = 0.4f))
-                        )
+                                .minimumInteractiveComponentSize()
+                                .clickable { onSelectStep(i) }
+                                .padding(horizontal = 2.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = if (i == safeIdx) 20.dp else 8.dp, height = 7.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(if (i == safeIdx) step.accent else TextMuted.copy(alpha = 0.4f))
+                            )
+                        }
                     }
                 }
 
-                if (pageIndex < pages.lastIndex) {
-                    Button(
-                        onClick = { pageIndex += 1 },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .height(40.dp)
-                            .testTag("tutorial_next"),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = page.accent,
-                            contentColor = Color(0xFF06101D)
-                        ),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp)
-                    ) {
-                        Text("Siguiente", fontWeight = FontWeight.Bold)
-                    }
-                } else {
-                    Button(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .height(40.dp)
-                            .testTag("tutorial_done"),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = BioEmerald,
-                            contentColor = Color(0xFF06101D)
-                        ),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp)
-                    ) {
-                        Spacer(Modifier.width(2.dp))
-                        Text("¡Entendido!", fontWeight = FontWeight.Bold)
-                    }
+                Button(
+                    onClick = onNext,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(40.dp)
+                        .testTag(if (safeIdx < steps.lastIndex) "tutorial_next" else "tutorial_done"),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (safeIdx < steps.lastIndex) step.accent else BioEmerald,
+                        contentColor = Color(0xFF06101D)
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
+                ) {
+                    Spacer(Modifier.height(1.dp))
+                    Text(
+                        text = if (safeIdx < steps.lastIndex) "Siguiente" else "Comenzar",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

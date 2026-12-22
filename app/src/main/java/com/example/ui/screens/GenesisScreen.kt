@@ -32,10 +32,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -49,8 +47,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -65,7 +61,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -74,7 +69,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -125,11 +119,7 @@ fun GenesisScreen(
     onBackToStar: () -> Unit,
     onSelectPlanet: (ExoplanetPreset) -> Unit,
     onDistanceChange: (Double) -> Unit,
-    onToggleAsMoon: (Boolean) -> Unit,
     onSelectSize: (PlanetSizePreset) -> Unit,
-    onSelectMoons: (Int) -> Unit,
-    onToggleRings: (Boolean) -> Unit,
-    onSelectMagnetic: (MagneticPreset) -> Unit,
     onSelectNeighbors: (Int) -> Unit,
     onStartEraZero: () -> Unit,
     onLoadSaved: () -> Unit,
@@ -140,7 +130,6 @@ fun GenesisScreen(
             .fillMaxSize()
             .background(CosmicVoid)
     ) {
-        // Fondo espacial cinematográfico a pantalla completa
         Image(
             painter = painterResource(id = R.drawable.img_deep_space_bg_1797892877979),
             contentDescription = null,
@@ -164,7 +153,6 @@ fun GenesisScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = 18.dp, vertical = 12.dp)
         ) {
-            // Cabecera flotante translúcida
             GlassPanel(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -183,12 +171,12 @@ fun GenesisScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         StatusPill(
-                            text = if (uiState.genesisStep == 1) "GÉNESIS 1/2 · ESTRELLA" else "GÉNESIS 2/2 · MUNDO",
+                            text = if (uiState.genesisStep == 1) "GÉNESIS 1/2 · ESTRELLA" else "GÉNESIS 2/2 · NÚCLEO DESOLADO",
                             accent = if (uiState.genesisStep == 1) SolarAmber else OrbitalCyan
                         )
                         Column {
                             Text(
-                                text = if (uiState.genesisStep == 1) "Forja la Estrella del Sistema" else "Diseña el Primer Planeta",
+                                text = if (uiState.genesisStep == 1) "Forja la Estrella del Sistema" else "Elige tu Mundo Inicial Estéril",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = TextPrimary,
                                 maxLines = 1,
@@ -198,7 +186,7 @@ fun GenesisScreen(
                                 text = if (uiState.genesisStep == 1)
                                     "Define la luz, radiación y ritmo evolutivo de toda la partida"
                                 else
-                                    "Bajo ${uiState.genesisStar.label} · Inicia estéril en Era 0",
+                                    "Bajo ${uiState.genesisStar.label} · Lunas, anillos y océanos se forjan luego en el árbol",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondary,
                                 maxLines = 1,
@@ -224,7 +212,6 @@ fun GenesisScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            // Contenido cinematográfico de 2 columnas
             AnimatedContent(
                 targetState = uiState.genesisStep,
                 label = "genesis_step",
@@ -240,19 +227,11 @@ fun GenesisScreen(
                         star = uiState.genesisStar,
                         selected = uiState.genesisPlanet,
                         distanceAu = uiState.genesisDistanceAu,
-                        asMoon = uiState.genesisAsMoon,
                         sizePreset = uiState.genesisSize,
-                        moons = uiState.genesisMoons,
-                        hasRings = uiState.genesisHasRings,
-                        magnetic = uiState.genesisMagnetic,
                         neighbors = uiState.genesisNeighbors,
                         onSelect = onSelectPlanet,
                         onDistanceChange = onDistanceChange,
-                        onToggleAsMoon = onToggleAsMoon,
                         onSelectSize = onSelectSize,
-                        onSelectMoons = onSelectMoons,
-                        onToggleRings = onToggleRings,
-                        onSelectMagnetic = onSelectMagnetic,
                         onSelectNeighbors = onSelectNeighbors
                     )
                 }
@@ -260,7 +239,6 @@ fun GenesisScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            // Barra inferior flotante
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -287,7 +265,7 @@ fun GenesisScreen(
                             .height(48.dp)
                             .testTag("genesis_next_button"),
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = SolarAmber, contentColor = MaterialTheme.colorScheme.onPrimary)
+                        colors = ButtonDefaults.buttonColors(containerColor = SolarAmber, contentColor = Color(0xFF06101D))
                     ) {
                         Text("Elegir primer planeta", style = MaterialTheme.typography.labelLarge)
                         Spacer(Modifier.width(6.dp))
@@ -312,7 +290,7 @@ fun GenesisScreen(
                             .height(48.dp)
                             .testTag("genesis_start_button"),
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = BioEmerald, contentColor = MaterialTheme.colorScheme.onPrimary)
+                        colors = ButtonDefaults.buttonColors(containerColor = BioEmerald, contentColor = Color(0xFF06101D))
                     ) {
                         Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(6.dp))
@@ -333,7 +311,6 @@ private fun StarSelectionStep(
         modifier = Modifier.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Izquierda: Vista previa estelar animada
         GlassPanel(
             modifier = Modifier
                 .weight(0.88f)
@@ -375,7 +352,6 @@ private fun StarSelectionStep(
             }
         }
 
-        // Derecha: Catálogo translúcido de estrellas
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 215.dp),
             contentPadding = PaddingValues(vertical = 2.dp),
@@ -450,7 +426,6 @@ private fun LiveStarPreviewCanvas(
         val baseR = min(size.width, size.height) * 0.17f
         val lumNorm = ((preset.targetLum - 0.02) / 1.85).toFloat().coerceIn(0.05f, 1.1f)
 
-        // Órbita representativa de Zona Habitable
         if (preset != StarPreset.OFF) {
             val hzR = baseR * (2.0f + lumNorm * 0.65f)
             drawCircle(
@@ -467,7 +442,6 @@ private fun LiveStarPreviewCanvas(
             )
         }
 
-        // Corona
         val haloR = baseR * (2.6f + lumNorm * 0.8f) * pulse
         drawCircle(
             brush = Brush.radialGradient(
@@ -479,7 +453,6 @@ private fun LiveStarPreviewCanvas(
             center = Offset(cx, cy)
         )
 
-        // Rayos estelares rotatorios
         if (preset != StarPreset.OFF) {
             for (i in 0 until 12) {
                 val a = rot + i * (PI / 6.0).toFloat()
@@ -498,7 +471,6 @@ private fun LiveStarPreviewCanvas(
             }
         }
 
-        // Núcleo estelar
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
@@ -520,26 +492,18 @@ private fun FirstWorldStep(
     star: StarPreset,
     selected: ExoplanetPreset,
     distanceAu: Double,
-    asMoon: Boolean,
     sizePreset: PlanetSizePreset,
-    moons: Int,
-    hasRings: Boolean,
-    magnetic: MagneticPreset,
     neighbors: Int,
     onSelect: (ExoplanetPreset) -> Unit,
     onDistanceChange: (Double) -> Unit,
-    onToggleAsMoon: (Boolean) -> Unit,
     onSelectSize: (PlanetSizePreset) -> Unit,
-    onSelectMoons: (Int) -> Unit,
-    onToggleRings: (Boolean) -> Unit,
-    onSelectMagnetic: (MagneticPreset) -> Unit,
     onSelectNeighbors: (Int) -> Unit
 ) {
     val (hzIn, hzOut) = SimEngine.habitableZoneAu(star.targetLum)
     val inHz = hzOut > 0.0 && distanceAu in hzIn..hzOut
     val accent = exoplanetAccent(selected)
 
-    // Previsualización procedural en vivo del mundo elegido con su física personalizada
+    // Previsualización desolada fiel al inicio real (0 lunas, sin anillos, escudo débil)
     val previewStar = remember(star) {
         StarData(
             id = "preview_star",
@@ -551,18 +515,18 @@ private fun FirstWorldStep(
             mass = star.mass
         )
     }
-    val previewPlanet = remember(star, selected, distanceAu, asMoon, sizePreset, moons, hasRings, magnetic) {
+    val previewPlanet = remember(star, selected, distanceAu, sizePreset) {
         SimEngine.buildPlanetFromPreset(
             star = previewStar,
             preset = selected,
             idx = 1,
             customDistance = distanceAu,
-            isMoon = asMoon,
+            isMoon = false,
             startSterile = true,
             sizePreset = sizePreset,
-            customMoons = if (asMoon) 0 else moons,
-            customRings = hasRings,
-            magneticPreset = magnetic
+            customMoons = 0,
+            customRings = false,
+            magneticPreset = MagneticPreset.WEAK
         )
     }
     val previewWeather = remember(previewStar, previewPlanet) { WeatherState.from(previewStar, previewPlanet) }
@@ -583,8 +547,8 @@ private fun FirstWorldStep(
         }
     }
 
-    val bucket = (spinSec * 20f).toInt()
-    LaunchedEffect(bucket, selected, distanceAu, star, asMoon, sizePreset, moons, hasRings, magnetic) {
+    val bucket = (spinSec * 16f).toInt()
+    LaunchedEffect(bucket, selected, distanceAu, star, sizePreset) {
         val img = withContext(Dispatchers.Default) {
             ProceduralGlobeRenderer.renderInto(
                 bitmap = previewBitmap,
@@ -592,8 +556,8 @@ private fun FirstWorldStep(
                 star = previewStar,
                 planet = previewPlanet,
                 weather = previewWeather,
-                spinRad = spinSec * 0.42f,
-                cloudSpinRad = spinSec * 0.56f,
+                spinRad = spinSec * 0.24f,
+                cloudSpinRad = spinSec * 0.32f,
                 pulsePhase = spinSec
             )
             previewBitmap.asImageBitmap()
@@ -602,7 +566,7 @@ private fun FirstWorldStep(
     }
 
     Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Izquierda: Globo vivo con anillos, 0–4 lunas, tamaño y magnetosfera
+        // Izquierda: Globo desolado de alta resolución
         GlassPanel(
             modifier = Modifier
                 .weight(0.92f)
@@ -614,7 +578,7 @@ private fun FirstWorldStep(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -632,7 +596,6 @@ private fun FirstWorldStep(
                     )
                 }
 
-                // Esfera viva en tiempo real + anillos + 0–4 lunas + escudo magnético
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -643,93 +606,32 @@ private fun FirstWorldStep(
                         val cx = size.width * 0.5f
                         val cy = size.height * 0.5f
                         val scaleBySize = when (sizePreset) {
-                            PlanetSizePreset.SMALL -> 0.80f
-                            PlanetSizePreset.MEDIUM -> 0.96f
+                            PlanetSizePreset.SMALL -> 0.84f
+                            PlanetSizePreset.MEDIUM -> 0.98f
                             PlanetSizePreset.LARGE -> 1.12f
                         }
-                        val r = min(size.width, size.height) * 0.35f * scaleBySize
-                        val ringCol = if (selected == ExoplanetPreset.ICE) PolarIce else Color(0xFFD9A66C)
-
-                        // Lunas atrás y anillo trasero
-                        val mTotal = if (asMoon) 0 else moons.coerceIn(0, 4)
-                        if (hasRings) {
-                            rotate(-15f, Offset(cx, cy)) {
-                                drawArc(
-                                    color = ringCol.copy(alpha = 0.42f),
-                                    startAngle = 180f,
-                                    sweepAngle = 180f,
-                                    useCenter = false,
-                                    topLeft = Offset(cx - r * 1.72f, cy - r * 0.36f),
-                                    size = Size(r * 3.44f, r * 0.72f),
-                                    style = Stroke(width = r * 0.14f)
-                                )
-                            }
-                        }
-                        for (m in 0 until mTotal) {
-                            val ang = spinSec * (0.45f + m * 0.12f) + m * 1.65f
-                            if (sin(ang) < 0f) {
-                                val ox = r * (1.35f + m * 0.18f)
-                                val oy = r * (0.30f + m * 0.06f)
-                                drawCircle(Color(0xFF94A3B8), radius = 4.2f, center = Offset(cx + cos(ang) * ox, cy + sin(ang) * oy))
-                            }
-                        }
-
-                        // Resplandor atmosférico + campo magnético
+                        val r = min(size.width, size.height) * 0.40f * scaleBySize
                         drawCircle(
                             brush = Brush.radialGradient(
-                                listOf(accent.copy(alpha = 0.25f), Color.Transparent),
+                                listOf(accent.copy(alpha = 0.16f), Color.Transparent),
                                 center = Offset(cx, cy),
-                                radius = r * 1.45f
+                                radius = r * 1.28f
                             ),
-                            radius = r * 1.45f,
+                            radius = r * 1.28f,
                             center = Offset(cx, cy)
                         )
-                        if (magnetic != MagneticPreset.WEAK) {
-                            val magAlpha = if (magnetic == MagneticPreset.STRONG) 0.42f else 0.18f
-                            drawCircle(
-                                color = HydroTeal.copy(alpha = magAlpha),
-                                radius = r * 1.15f,
-                                center = Offset(cx, cy),
-                                style = Stroke(width = if (magnetic == MagneticPreset.STRONG) 2.2f else 1.2f)
-                            )
-                        }
-
                         renderedGlobe?.let { bmp ->
-                            val d = (r * 2f).toInt().coerceAtLeast(1)
+                            val d = (r * 2.06f).toInt().coerceAtLeast(1)
                             drawImage(
                                 image = bmp,
-                                dstOffset = IntOffset((cx - r).toInt(), (cy - r).toInt()),
+                                dstOffset = IntOffset((cx - d * 0.5f).toInt(), (cy - d * 0.5f).toInt()),
                                 dstSize = IntSize(d, d),
                                 filterQuality = FilterQuality.High
                             )
                         }
-
-                        // Anillo delantero y lunas delanteras
-                        if (hasRings) {
-                            rotate(-15f, Offset(cx, cy)) {
-                                drawArc(
-                                    color = ringCol.copy(alpha = 0.50f),
-                                    startAngle = 0f,
-                                    sweepAngle = 180f,
-                                    useCenter = false,
-                                    topLeft = Offset(cx - r * 1.72f, cy - r * 0.36f),
-                                    size = Size(r * 3.44f, r * 0.72f),
-                                    style = Stroke(width = r * 0.14f)
-                                )
-                            }
-                        }
-                        for (m in 0 until mTotal) {
-                            val ang = spinSec * (0.45f + m * 0.12f) + m * 1.65f
-                            if (sin(ang) >= 0f) {
-                                val ox = r * (1.35f + m * 0.18f)
-                                val oy = r * (0.30f + m * 0.06f)
-                                drawCircle(Color(0xFFE2E8F0), radius = 4.6f, center = Offset(cx + cos(ang) * ox, cy + sin(ang) * oy))
-                            }
-                        }
                     }
                 }
 
-                // Slider de órbita compacto
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Órbita", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                     Slider(
@@ -746,7 +648,7 @@ private fun FirstWorldStep(
                 }
 
                 Text(
-                    text = "${sizePreset.label} · ${if (asMoon) "Luna orbital" else "$moons lunas"} · ${if (hasRings) "Con anillos" else "Sin anillos"} · Mag. ${magnetic.label}",
+                    text = "${sizePreset.label} · Atm. ${String.format(Locale.US, "%.2f", previewPlanet.atmosphere)} bar · Agua ${previewPlanet.waterResources.toInt()}% · Sin lunas aún",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary,
                     maxLines = 1,
@@ -755,7 +657,7 @@ private fun FirstWorldStep(
             }
         }
 
-        // Derecha: Catálogo de exoplanetas + Panel compacto de personalización física
+        // Derecha: Catálogo limpio de núcleos planetarios + Tamaño y Vecinos IA
         Column(
             modifier = Modifier
                 .weight(1.36f)
@@ -763,7 +665,7 @@ private fun FirstWorldStep(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 170.dp),
+                columns = GridCells.Adaptive(minSize = 175.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
@@ -790,15 +692,14 @@ private fun FirstWorldStep(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             Box(
                                 modifier = Modifier
-                                    .size(18.dp)
+                                    .size(16.dp)
                                     .clip(CircleShape)
                                     .background(cardAccent)
-                                    .border(if (preset.hasRings) 2.dp else 0.dp, Color.White.copy(alpha = 0.65f), CircleShape)
                             )
                             Text(preset.label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = TextPrimary, maxLines = 1)
                         }
                         Text(
-                            text = String.format(Locale.US, "%.1fg · Agua %.0f%% · Atm %.1f", preset.gravity, preset.waterResources, preset.atmosphere),
+                            text = String.format(Locale.US, "%.1fg · Agua %.0f%% · Atm %.2f", preset.gravity, preset.waterResources, preset.atmosphere),
                             style = MaterialTheme.typography.labelSmall,
                             color = cardAccent
                         )
@@ -807,7 +708,7 @@ private fun FirstWorldStep(
                 }
             }
 
-            // Personalización física del planeta
+            // Configuración limpia: Tamaño del mundo + Planetas vecinos IA
             GlassPanel(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -816,100 +717,32 @@ private fun FirstWorldStep(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 9.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Tamaño y Campo Magnético
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("Tamaño", style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                PlanetSizePreset.entries.forEach { sz ->
-                                    GenesisOptionChip(
-                                        label = sz.label,
-                                        selected = sizePreset == sz,
-                                        accent = OrbitalCyan,
-                                        onClick = { onSelectSize(sz) },
-                                        testTag = "genesis_size_${sz.id.lowercase()}",
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("Campo Magnético", style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                MagneticPreset.entries.forEach { mag ->
-                                    GenesisOptionChip(
-                                        label = mag.label,
-                                        selected = magnetic == mag,
-                                        accent = HydroTeal,
-                                        onClick = { onSelectMagnetic(mag) },
-                                        testTag = "genesis_mag_${mag.id.lowercase()}",
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Tamaño del núcleo planetario", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PlanetSizePreset.entries.forEach { sz ->
+                                GenesisOptionChip(
+                                    label = sz.label,
+                                    selected = sizePreset == sz,
+                                    accent = OrbitalCyan,
+                                    onClick = { onSelectSize(sz) },
+                                    testTag = "genesis_size_${sz.id.lowercase()}",
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                         }
                     }
 
-                    // Lunas (0..4) + Anillos + Luna orbital
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                text = if (asMoon) "Lunas (desactivado en modo luna)" else "Lunas ($moons)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextMuted
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                for (m in 0..4) {
-                                    GenesisOptionChip(
-                                        label = "$m",
-                                        selected = !asMoon && moons == m,
-                                        accent = SolarAmber,
-                                        enabled = !asMoon,
-                                        onClick = { onSelectMoons(m) },
-                                        testTag = "genesis_moons_$m",
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Anillos", style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                            Switch(
-                                checked = hasRings,
-                                onCheckedChange = onToggleRings,
-                                modifier = Modifier.testTag("genesis_rings_switch"),
-                                colors = SwitchDefaults.colors(checkedThumbColor = SolarAmber, checkedTrackColor = SolarAmber.copy(alpha = 0.35f))
-                            )
-                        }
-
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Es Luna", style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                            Switch(
-                                checked = asMoon,
-                                onCheckedChange = onToggleAsMoon,
-                                modifier = Modifier.testTag("genesis_as_moon_switch"),
-                                colors = SwitchDefaults.colors(checkedThumbColor = OrbitalCyan, checkedTrackColor = OrbitalCyan.copy(alpha = 0.35f))
-                            )
-                        }
-                    }
-
-                    // Planetas vecinos controlados por IA (1..5)
-                    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "Planetas vecinos IA en el sistema ($neighbors)",
+                            text = "Planetas vecinos con civilizaciones IA ($neighbors)",
                             style = MaterialTheme.typography.labelSmall,
                             color = BioEmerald
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (n in 1..5) {
                                 GenesisOptionChip(
                                     label = "$n",
@@ -935,27 +768,20 @@ private fun GenesisOptionChip(
     accent: Color,
     onClick: () -> Unit,
     testTag: String,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .height(34.dp)
+            .height(36.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(
-                when {
-                    !enabled -> CosmicGlass.copy(alpha = 0.3f)
-                    selected -> accent.copy(alpha = 0.22f)
-                    else -> CosmicGlass
-                }
-            )
+            .background(if (selected) accent.copy(alpha = 0.22f) else CosmicGlass)
             .border(
-                width = if (selected && enabled) 1.3.dp else 1.dp,
-                color = if (selected && enabled) accent else CosmicGlassHairline,
+                width = if (selected) 1.4.dp else 1.dp,
+                color = if (selected) accent else CosmicGlassHairline,
                 shape = RoundedCornerShape(10.dp)
             )
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(onClick = onClick)
             .padding(horizontal = 4.dp)
             .testTag(testTag),
         contentAlignment = Alignment.Center
@@ -963,11 +789,7 @@ private fun GenesisOptionChip(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium),
-            color = when {
-                !enabled -> TextMuted
-                selected -> accent
-                else -> TextSecondary
-            },
+            color = if (selected) accent else TextSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

@@ -1,801 +1,1477 @@
 package com.example.core
 
+import com.example.ui.components.PlanetVfxType
+
 enum class ProgressionPhase(val label: String, val subtitle: String) {
-    INFRASTRUCTURE("Infraestructura", "Terraformación y defensas · Etapas 0–5"),
-    BIOLOGY("Evolución Biológica", "Biomasa y Genoma · Etapas 1–5"),
-    TECHNOLOGY("Civilización y Cosmos", "Cultura y Energía Estelar · Etapas 6–12")
+    PLANETARY_FORCES("Fuerzas Planetarias", "Moldeado orbital, geología y atmósfera"),
+    BIOLOGY("Rama Biológica", "Evolución celular, flora, fauna y cognición · Etapas 1–5"),
+    SOCIETY("Civilización y Cosmos", "De tribus paleolíticas al Anillo Dyson · Etapas 6–12")
 }
 
-enum class TechCategory(val label: String) {
-    CLIMATE("Clima"),
-    BIOSPHERE("Biosfera"),
-    SCIENCE("Ciencia")
-}
+data class TechRequirementCheck(
+    val label: String,
+    val met: Boolean
+)
 
-data class PlanetaryTech(
+data class TechNode(
     val id: String,
-    val name: String,
     val phase: ProgressionPhase,
-    val category: TechCategory,
-    val tier: Int,
+    val name: String,
+    val shortDesc: String,
+    val effectText: String,
+    val eraLabel: String,
     val minCivRank: Int,
-    val biomassCost: Double,
-    val genomeCost: Double,
-    val cultureCost: Double,
-    val energyCost: Double,
-    val effectSummary: String,
-    val visualImpact: String,
-    val requiresId: String? = null
-) {
-    val scienceCost: Int get() = cultureCost.toInt()
-}
+    val biomassCost: Double = 0.0,
+    val genomeCost: Double = 0.0,
+    val cultureCost: Double = 0.0,
+    val energyCost: Double = 0.0,
+    val prereqIds: List<String> = emptyList(),
+    val isMilestone: Boolean = false,
+    val branchCol: Int = 0, // 0, 1, 2 para organizar ramas paralelas tipo HOI4
+    val gridRow: Int = 0,
+    val vfx: PlanetVfxType = PlanetVfxType.BIO_BLOOM,
+    val traitReward: String? = null
+)
 
 /**
- * Árbol evolutivo y tecnológico exponencial de 26 nodos:
- * Cadena de recursos: Biomasa -> Genoma -> Cultura -> Energía Estelar.
+ * Árbol evolutivo profundo de 67 nodos interconectados:
+ * - Fuerzas Planetarias (12 nodos): cometas, desgasificación, dínamo, captura lunar, anillos, ozono, escudo solar.
+ * - Rama Biológica (20 nodos, Etapas 1–5): membranas, ARN, fotosíntesis, estromatolitos, mitocondria,
+ *   pluricelular, caparazones, flora vascular, pulmones, bosques, micelio, megafauna, vuelo, encefalización.
+ * - Civilización y Cosmos (35 nodos, Etapas 6–12): Paleolítico, Neolítico, Bronce/Hierro, Clásica, Medieval,
+ *   Renacimiento/Imprenta, Industrial, Eléctrica/Atómica, Digital/Biotec, Espacial, Dyson e Interestelar.
  */
 object SimTechTree {
-    val all: List<PlanetaryTech> = listOf(
-        // === FASE 0: INFRAESTRUCTURA PLANETARIA (Reemplaza botones repetibles, 7 nodos únicos) ===
-        PlanetaryTech(
-            id = "infra_water_comets",
-            name = "Captura Cometaria de Agua",
-            phase = ProgressionPhase.INFRASTRUCTURE,
-            category = TechCategory.CLIMATE,
-            tier = 0,
-            minCivRank = 0,
-            biomassCost = 0.0,
-            genomeCost = 0.0,
-            cultureCost = 0.0,
-            energyCost = 0.0,
-            effectSummary = "Proyecto geológico único: +16% Agua líquida, +0.06 bar Atmósfera.",
-            visualImpact = "Impactos hídricos y nuevos mares"
-        ),
-        PlanetaryTech(
-            id = "infra_tectonic_outgas",
-            name = "Desgasificación del Manto",
-            phase = ProgressionPhase.INFRASTRUCTURE,
-            category = TechCategory.CLIMATE,
-            tier = 0,
-            minCivRank = 0,
-            biomassCost = 0.0,
-            genomeCost = 0.0,
-            cultureCost = 0.0,
-            energyCost = 0.0,
-            effectSummary = "Proyecto geológico único: +0.24 bar Atmósfera y +12% Tectónica.",
-            visualImpact = "Grieta tectónica y velo atmosférico"
-        ),
-        PlanetaryTech(
-            id = "infra_magnetic_dynamo",
-            name = "Dínamo Magnetosférica",
-            phase = ProgressionPhase.INFRASTRUCTURE,
-            category = TechCategory.CLIMATE,
-            tier = 0,
-            minCivRank = 0,
-            biomassCost = 0.0,
-            genomeCost = 0.0,
-            cultureCost = 0.0,
-            energyCost = 0.0,
-            effectSummary = "Proyecto geológico único: +20% Escudo Magnético y frena erosión solar.",
-            visualImpact = "Auroras polares y escudo azul"
-        ),
-        PlanetaryTech(
-            id = "infra_ocean_cycle",
-            name = "Ciclo Hidrológico Estable",
-            phase = ProgressionPhase.INFRASTRUCTURE,
-            category = TechCategory.CLIMATE,
-            tier = 2,
-            minCivRank = 2,
-            biomassCost = 420.0,
-            genomeCost = 0.0,
-            cultureCost = 0.0,
-            energyCost = 0.0,
-            effectSummary = "+12% Agua retenida y reduce 50% la evaporación por calor.",
-            visualImpact = "Nubes estables y lluvias constantes",
-            requiresId = "infra_water_comets"
-        ),
-        PlanetaryTech(
-            id = "infra_bioclimate",
-            name = "Termorregulación Orgánica",
-            phase = ProgressionPhase.INFRASTRUCTURE,
-            category = TechCategory.BIOSPHERE,
-            tier = 3,
-            minCivRank = 3,
-            biomassCost = 1600.0,
-            genomeCost = 80.0,
-            cultureCost = 0.0,
-            energyCost = 0.0,
-            effectSummary = "Templa el clima (-/+10°C hacia 15°C) y frena la deriva térmica.",
-            visualImpact = "Equilibrio térmico biosférico",
-            requiresId = "infra_tectonic_outgas"
-        ),
-        PlanetaryTech(
-            id = "infra_fertilize",
-            name = "Ciclo Mineral de Nutrientes",
-            phase = ProgressionPhase.INFRASTRUCTURE,
-            category = TechCategory.BIOSPHERE,
-            tier = 4,
-            minCivRank = 4,
-            biomassCost = 6800.0,
-            genomeCost = 320.0,
-            cultureCost = 0.0,
-            energyCost = 0.0,
-            effectSummary = "+14% Flora, +3.5% O₂ y +40% Biomasa/era permanente.",
-            visualImpact = "Suelos fértiles y costas verdes",
-            requiresId = "infra_ocean_cycle"
-        ),
-        PlanetaryTech(
-            id = "infra_genome_vault",
-            name = "Reservas Genéticas Profundas",
-            phase = ProgressionPhase.INFRASTRUCTURE,
-            category = TechCategory.BIOSPHERE,
-            tier = 5,
-            minCivRank = 5,
-            biomassCost = 28000.0,
-            genomeCost = 1500.0,
-            cultureCost = 0.0,
-            energyCost = 0.0,
-            effectSummary = "+12% Estabilidad y +120 refugio a todas las especies frente a desastres.",
-            visualImpact = "Santuarios subterráneos de vida",
-            requiresId = "infra_bioclimate"
-        ),
 
-        // === FASE 1: EVOLUCIÓN BIOLÓGICA (Biomasa + Genoma, Etapas 1–5, 12 nodos) ===
-        PlanetaryTech(
-            id = "bio_membranes",
-            name = "Membranas Extremófilas",
-            phase = ProgressionPhase.BIOLOGY,
-            category = TechCategory.BIOSPHERE,
-            tier = 1,
+    val all: List<TechNode> = listOf(
+        // ==================== 1. FUERZAS PLANETARIAS (12 nodos) ====================
+        TechNode(
+            id = "infra_water_comets",
+            phase = ProgressionPhase.PLANETARY_FORCES,
+            name = "Captura de Cometas",
+            shortDesc = "Redirige cometas helados del cinturón exterior para hidratar la corteza.",
+            effectText = "+18% Agua · +0.10 bar Atmósfera",
+            eraLabel = "Era 0 · Geología",
+            minCivRank = 0,
+            biomassCost = 0.0,
+            prereqIds = emptyList(),
+            branchCol = 0,
+            gridRow = 0,
+            vfx = PlanetVfxType.WATER
+        ),
+        TechNode(
+            id = "infra_volcanic_outgas",
+            phase = ProgressionPhase.PLANETARY_FORCES,
+            name = "Desgasificación del Manto",
+            shortDesc = "Activa fisuras volcánicas para liberar nitrógeno, vapor y gases invernadero.",
+            effectText = "+0.28 bar Atm. · +10°C · +12% Tectónica",
+            eraLabel = "Era 0 · Geología",
+            minCivRank = 0,
+            biomassCost = 0.0,
+            prereqIds = emptyList(),
+            branchCol = 1,
+            gridRow = 0,
+            vfx = PlanetVfxType.VOLCANIC_PLUME
+        ),
+        TechNode(
+            id = "infra_magnetic_dynamo",
+            phase = ProgressionPhase.PLANETARY_FORCES,
+            name = "Dínamo del Núcleo",
+            shortDesc = "Acelera la convección férrea interna para frenar la erosión solar.",
+            effectText = "+24% Escudo Magnético · -18% Radiación",
+            eraLabel = "Era 0 · Núcleo",
+            minCivRank = 0,
+            biomassCost = 0.0,
+            prereqIds = emptyList(),
+            branchCol = 2,
+            gridRow = 0,
+            vfx = PlanetVfxType.SHIELD
+        ),
+        TechNode(
+            id = "infra_ocean_cycle",
+            phase = ProgressionPhase.PLANETARY_FORCES,
+            name = "Ciclo Hidrológico",
+            shortDesc = "Estabiliza evaporación, nubes y lluvias continentales continuas.",
+            effectText = "+14% Agua · +10% Estabilidad · Lluvias perpetuas",
+            eraLabel = "Etapa 1 · Hidrosfera",
+            minCivRank = 1,
+            biomassCost = 45.0,
+            prereqIds = listOf("infra_water_comets"),
+            branchCol = 0,
+            gridRow = 1,
+            vfx = PlanetVfxType.WATER
+        ),
+        TechNode(
+            id = "infra_tectonic_vents",
+            phase = ProgressionPhase.PLANETARY_FORCES,
+            name = "Cordilleras y Fumarolas",
+            shortDesc = "Levanta placas continentales ricas en fósforo y chimeneas abisales.",
+            effectText = "+16% Tectónica · +8% Estab. · +0.12 bar",
+            eraLabel = "Etapa 1 · Litosfera",
             minCivRank = 1,
             biomassCost = 40.0,
-            genomeCost = 0.0,
-            cultureCost = 0.0,
-            energyCost = 0.0,
-            effectSummary = "+8% Estabilidad y resistencia celular inicial (Hito Etapa 1→2).",
-            visualImpact = "Resiliencia celular inicial"
+            prereqIds = listOf("infra_volcanic_outgas"),
+            branchCol = 1,
+            gridRow = 1,
+            vfx = PlanetVfxType.TECTONIC_RIFT
         ),
-        PlanetaryTech(
-            id = "bio_chemosynthesis",
-            name = "Metabolismo Mineral",
-            phase = ProgressionPhase.BIOLOGY,
-            category = TechCategory.CLIMATE,
-            tier = 1,
-            minCivRank = 1,
-            biomassCost = 85.0,
-            genomeCost = 0.0,
-            cultureCost = 0.0,
-            energyCost = 0.0,
-            effectSummary = "+45% Biomasa/era en fumarolas y sedimentos minerales.",
-            visualImpact = "Tapetes minerales abisales",
-            requiresId = "bio_membranes"
-        ),
-        PlanetaryTech(
-            id = "bio_photosynthesis",
-            name = "Fotosíntesis Basal",
-            phase = ProgressionPhase.BIOLOGY,
-            category = TechCategory.BIOSPHERE,
-            tier = 2,
+        TechNode(
+            id = "infra_ozone_veil",
+            phase = ProgressionPhase.PLANETARY_FORCES,
+            name = "Velo Estratosférico de Ozono",
+            shortDesc = "Forma una capa protectora de O₃ frente a llamaradas ultravioleta.",
+            effectText = "-22% Radiación · +4% O₂ · +10% Estab.",
+            eraLabel = "Etapa 2 · Estratosfera",
             minCivRank = 2,
-            biomassCost = 180.0,
-            genomeCost = 0.0,
-            cultureCost = 0.0,
-            energyCost = 0.0,
-            effectSummary = "+3.5% O₂, floraciones de algas y +65% Biomasa/era (Hito Etapa 2→3).",
-            visualImpact = "Mares costeros vivos según linaje",
-            requiresId = "bio_membranes"
+            biomassCost = 140.0,
+            prereqIds = listOf("infra_magnetic_dynamo"),
+            branchCol = 2,
+            gridRow = 1,
+            vfx = PlanetVfxType.ATMOSPHERE_WAVE
         ),
-        PlanetaryTech(
-            id = "bio_stromatolites",
-            name = "Arrecifes Estromatolitos",
-            phase = ProgressionPhase.BIOLOGY,
-            category = TechCategory.BIOSPHERE,
-            tier = 2,
+        TechNode(
+            id = "infra_moon_capture",
+            phase = ProgressionPhase.PLANETARY_FORCES,
+            name = "Captura de Luna Estabilizadora",
+            shortDesc = "Alinea un planetoide en órbita para moderar el eje y generar mareas vivas.",
+            effectText = "+1 Luna orbital · +14% Estabilidad · Mareas nutrientes",
+            eraLabel = "Etapa 2 · Mecánica Orbital",
             minCivRank = 2,
-            biomassCost = 320.0,
-            genomeCost = 0.0,
-            cultureCost = 0.0,
-            energyCost = 0.0,
-            effectSummary = "+8% Agua retenida, +8% Estabilidad y oxigenación gradual.",
-            visualImpact = "Arrecifes calcáreos en costas",
-            requiresId = "bio_photosynthesis"
+            biomassCost = 220.0,
+            prereqIds = listOf("infra_ocean_cycle", "infra_magnetic_dynamo"),
+            branchCol = 0,
+            gridRow = 2,
+            vfx = PlanetVfxType.SHIELD,
+            traitReward = "Mareas Armónicas"
         ),
-        PlanetaryTech(
-            id = "bio_multicellular",
-            name = "Tejidos Pluricelulares",
-            phase = ProgressionPhase.BIOLOGY,
-            category = TechCategory.BIOSPHERE,
-            tier = 3,
+        TechNode(
+            id = "infra_fertilize",
+            phase = ProgressionPhase.PLANETARY_FORCES,
+            name = "Suelos Orgánicos Profundos",
+            shortDesc = "Integra nitratos, arcillas y humus sobre continentes recién emergidos.",
+            effectText = "+40% Biomasa/era · +16% Flora",
+            eraLabel = "Etapa 3 · Edafología",
             minCivRank = 3,
-            biomassCost = 650.0,
+            biomassCost = 620.0,
             genomeCost = 35.0,
-            cultureCost = 0.0,
-            energyCost = 0.0,
-            effectSummary = "+12% Flora, +0.10 bar Atmósfera y salto de Genoma (Hito Etapa 3→4).",
-            visualImpact = "Colonización de litorales",
-            requiresId = "bio_photosynthesis"
+            prereqIds = listOf("infra_tectonic_vents"),
+            branchCol = 1,
+            gridRow = 2,
+            vfx = PlanetVfxType.BIO_BLOOM
         ),
-        PlanetaryTech(
-            id = "bio_exoskeleton",
-            name = "Caparazones y Biomineral",
-            phase = ProgressionPhase.BIOLOGY,
-            category = TechCategory.CLIMATE,
-            tier = 3,
-            minCivRank = 3,
-            biomassCost = 950.0,
-            genomeCost = 60.0,
-            cultureCost = 0.0,
-            energyCost = 0.0,
-            effectSummary = "+10% Estabilidad y refugio biológico ampliado ante UV y mareas.",
-            visualImpact = "Fauna acorazada marina",
-            requiresId = "bio_stromatolites"
-        ),
-        PlanetaryTech(
-            id = "bio_vascular_flora",
-            name = "Bosques Vasculares",
-            phase = ProgressionPhase.BIOLOGY,
-            category = TechCategory.BIOSPHERE,
-            tier = 4,
+        TechNode(
+            id = "infra_bioclimate",
+            phase = ProgressionPhase.PLANETARY_FORCES,
+            name = "Regulación Biogeoquímica",
+            shortDesc = "Estabiliza el clima planetario acoplando bosques, nubes y carbonatos.",
+            effectText = "+16% Estab. · Amortigua clima extremo",
+            eraLabel = "Etapa 4 · Clima Vivo",
             minCivRank = 4,
-            biomassCost = 2200.0,
+            biomassCost = 2600.0,
             genomeCost = 140.0,
-            cultureCost = 0.0,
-            energyCost = 0.0,
-            effectSummary = "+20% Flora, +110% Biomasa/era y absorción térmica (Hito Etapa 4→5).",
-            visualImpact = "Bosques densos en continentes",
-            requiresId = "bio_multicellular"
+            prereqIds = listOf("infra_fertilize", "infra_ozone_veil"),
+            branchCol = 2,
+            gridRow = 2,
+            vfx = PlanetVfxType.ATMOSPHERE_WAVE
         ),
-        PlanetaryTech(
-            id = "bio_lungs",
-            name = "Pulmones de Biosfera",
-            phase = ProgressionPhase.BIOLOGY,
-            category = TechCategory.CLIMATE,
-            tier = 4,
-            minCivRank = 4,
-            biomassCost = 4000.0,
-            genomeCost = 240.0,
-            cultureCost = 0.0,
-            energyCost = 0.0,
-            effectSummary = "+4.0% O₂, -12% Polución natural y respiración terrestre.",
-            visualImpact = "Cielos azulados oxigenados",
-            requiresId = "bio_vascular_flora"
+        TechNode(
+            id = "infra_ring_forge",
+            phase = ProgressionPhase.PLANETARY_FORCES,
+            name = "Forja de Anillos Planetarios",
+            shortDesc = "Fragmenta cuerpos menores en el límite de Roche para esculpir anillos cristalinos.",
+            effectText = "Añade Anillos Orbitales · Albedo templado · +12% Ciencia",
+            eraLabel = "Etapa 6+ · Mega-Órbita",
+            minCivRank = 6,
+            biomassCost = 18000.0,
+            cultureCost = 85.0,
+            prereqIds = listOf("infra_moon_capture"),
+            branchCol = 0,
+            gridRow = 3,
+            vfx = PlanetVfxType.DYSON_SURGE,
+            traitReward = "Anillos Esculpidos"
         ),
-        PlanetaryTech(
-            id = "bio_symbiosis",
-            name = "Redes Miceliales Simbióticas",
-            phase = ProgressionPhase.BIOLOGY,
-            category = TechCategory.BIOSPHERE,
-            tier = 4,
-            minCivRank = 4,
-            biomassCost = 6500.0,
-            genomeCost = 380.0,
-            cultureCost = 0.0,
-            energyCost = 0.0,
-            effectSummary = "+12% Estabilidad global, +80% Biomasa y bioluminiscencia nocturna.",
-            visualImpact = "Suelos fértiles bioluminiscentes",
-            requiresId = "bio_exoskeleton"
+        TechNode(
+            id = "infra_ring_ice_harvest",
+            phase = ProgressionPhase.PLANETARY_FORCES,
+            name = "Cosecha Hídrica de Anillos",
+            shortDesc = "Canaliza lloviznas controladas de hielo orbital hacia cuencas áridas.",
+            effectText = "+20% Agua · -14% Polución",
+            eraLabel = "Etapa 8+ · Hidrología",
+            minCivRank = 8,
+            cultureCost = 850.0,
+            prereqIds = listOf("infra_ring_forge"),
+            branchCol = 0,
+            gridRow = 4,
+            vfx = PlanetVfxType.WATER
         ),
-        PlanetaryTech(
-            id = "bio_predation",
-            name = "Megafauna y Sentidos",
-            phase = ProgressionPhase.BIOLOGY,
-            category = TechCategory.BIOSPHERE,
-            tier = 5,
-            minCivRank = 5,
-            biomassCost = 14000.0,
-            genomeCost = 850.0,
-            cultureCost = 0.0,
-            energyCost = 0.0,
-            effectSummary = "+18% Fauna, despierta Dinosaurios/Megafauna y multiplica Genoma.",
-            visualImpact = "Ecosistemas dinámicos globales",
-            requiresId = "bio_lungs"
-        ),
-        PlanetaryTech(
-            id = "bio_social_herds",
-            name = "Manadas Cooperativas",
-            phase = ProgressionPhase.BIOLOGY,
-            category = TechCategory.BIOSPHERE,
-            tier = 5,
-            minCivRank = 5,
-            biomassCost = 24000.0,
-            genomeCost = 1400.0,
-            cultureCost = 0.0,
-            energyCost = 0.0,
-            effectSummary = "+14% Fauna, +12% Unidad Social base y protección grupal.",
-            visualImpact = "Migraciones continentales",
-            requiresId = "bio_symbiosis"
-        ),
-        PlanetaryTech(
-            id = "bio_nervous",
-            name = "Encefalización y Red Nerviosa",
-            phase = ProgressionPhase.BIOLOGY,
-            category = TechCategory.SCIENCE,
-            tier = 5,
-            minCivRank = 5,
-            biomassCost = 42000.0,
-            genomeCost = 2600.0,
-            cultureCost = 0.0,
-            energyCost = 0.0,
-            effectSummary = "+18% Fauna y madurez cognitiva para el Despertar (Hito Etapa 5→6).",
-            visualImpact = "Salto cognitivo de especie",
-            requiresId = "bio_predation"
+        TechNode(
+            id = "infra_solar_shade",
+            phase = ProgressionPhase.PLANETARY_FORCES,
+            name = "Parasol Orbital de Lagrange",
+            shortDesc = "Despliega láminas reflectantes ligeras en L1 para modular la insolación.",
+            effectText = "-12°C · -25% Radiación · +14% Estab.",
+            eraLabel = "Etapa 9+ · Geoingeniería",
+            minCivRank = 9,
+            cultureCost = 3200.0,
+            prereqIds = listOf("infra_bioclimate"),
+            branchCol = 2,
+            gridRow = 3,
+            vfx = PlanetVfxType.COOL
         ),
 
-        // === FASE 2: CIVILIZACIÓN Y COSMOS (Cultura + Energía Estelar, Etapas 6–12, 14 nodos) ===
-        PlanetaryTech(
+        // ==================== 2. RAMA BIOLÓGICA PROFUNDA (20 nodos · Etapas 1–5) ====================
+        TechNode(
+            id = "bio_lipids",
+            phase = ProgressionPhase.BIOLOGY,
+            name = "Vesículas de Lípidos",
+            shortDesc = "Gotas anfipáticas protegen ácidos nucleicos en charcas minerales.",
+            effectText = "+10% Estabilidad · +25 Biomasa",
+            eraLabel = "Etapa 1 · Prebiótica",
+            minCivRank = 1,
+            biomassCost = 18.0,
+            prereqIds = emptyList(),
+            branchCol = 0,
+            gridRow = 0,
+            vfx = PlanetVfxType.BIO_BLOOM
+        ),
+        TechNode(
+            id = "bio_rna_world",
+            phase = ProgressionPhase.BIOLOGY,
+            name = "Catálisis del Mundo ARN",
+            shortDesc = "Moléculas autorreplicantes comienzan la selección química.",
+            effectText = "+18% Madurez · +30 Biomasa",
+            eraLabel = "Etapa 1 · Prebiótica",
+            minCivRank = 1,
+            biomassCost = 24.0,
+            prereqIds = listOf("bio_lipids"),
+            branchCol = 0,
+            gridRow = 1,
+            vfx = PlanetVfxType.BIO_BLOOM
+        ),
+        TechNode(
+            id = "bio_chemosynthesis",
+            phase = ProgressionPhase.BIOLOGY,
+            name = "Quimiosíntesis Mineral",
+            shortDesc = "Extrae energía del azufre e hidrógeno en fosas oscuras y subsuelos.",
+            effectText = "+45% Biomasa/era · Resiste frío extremo",
+            eraLabel = "Etapa 1 · Prebiótica",
+            minCivRank = 1,
+            biomassCost = 30.0,
+            prereqIds = listOf("bio_lipids"),
+            branchCol = 1,
+            gridRow = 1,
+            vfx = PlanetVfxType.VOLCANIC_PLUME
+        ),
+        TechNode(
+            id = "bio_dna_repair",
+            phase = ProgressionPhase.BIOLOGY,
+            name = "Reparación Doble Hélice",
+            shortDesc = "Enzimas corrigen daños por radiación ultravioleta y cósmica.",
+            effectText = "+14% Estab. · +12 Tolerancia térmica",
+            eraLabel = "Etapa 1 · Prebiótica",
+            minCivRank = 1,
+            biomassCost = 36.0,
+            prereqIds = listOf("bio_rna_world"),
+            branchCol = 2,
+            gridRow = 1,
+            vfx = PlanetVfxType.SHIELD
+        ),
+        TechNode(
+            id = "bio_membranes",
+            phase = ProgressionPhase.BIOLOGY,
+            name = "Membranas Celulares ★",
+            shortDesc = "Hito E1→E2: Sella el metabolismo interno y da origen a la célula viva.",
+            effectText = "Requisito E2 · +22% ritmo evolutivo · +10% Estab.",
+            eraLabel = "Etapa 1 · HITO E2",
+            minCivRank = 1,
+            biomassCost = 42.0,
+            prereqIds = listOf("bio_rna_world", "bio_dna_repair"),
+            isMilestone = true,
+            branchCol = 0,
+            gridRow = 2,
+            vfx = PlanetVfxType.BIO_BLOOM,
+            traitReward = "Pared Celular Firme"
+        ),
+        TechNode(
+            id = "bio_fermentation",
+            phase = ProgressionPhase.BIOLOGY,
+            name = "Fermentación Anaeróbica",
+            shortDesc = "Recicla azúcares primitivos en mares pobres en oxígeno.",
+            effectText = "+35% Biomasa/era · +6% Estab.",
+            eraLabel = "Etapa 2 · Microbiana",
+            minCivRank = 2,
+            biomassCost = 110.0,
+            prereqIds = listOf("bio_membranes", "bio_chemosynthesis"),
+            branchCol = 1,
+            gridRow = 2,
+            vfx = PlanetVfxType.BIO_BLOOM
+        ),
+        TechNode(
+            id = "bio_photosynthesis",
+            phase = ProgressionPhase.BIOLOGY,
+            name = "Fotosíntesis Oxigénica ★",
+            shortDesc = "Hito E2→E3: Cosecha fotones solares y libera oxígeno al planeta.",
+            effectText = "Requisito E3 · +6% O₂ · +65% Biomasa/era",
+            eraLabel = "Etapa 2 · HITO E3",
+            minCivRank = 2,
+            biomassCost = 175.0,
+            prereqIds = listOf("bio_membranes"),
+            isMilestone = true,
+            branchCol = 0,
+            gridRow = 3,
+            vfx = PlanetVfxType.BIO_BLOOM,
+            traitReward = "Clorofila Solar"
+        ),
+        TechNode(
+            id = "bio_stromatolites",
+            phase = ProgressionPhase.BIOLOGY,
+            name = "Arrecifes Estromatolitos",
+            shortDesc = "Tapetes calcáreos oxigenan océanos enteros y estabilizan costas.",
+            effectText = "+8% O₂ · +10% Estabilidad · +25% Flora",
+            eraLabel = "Etapa 2 · Microbiana",
+            minCivRank = 2,
+            biomassCost = 220.0,
+            prereqIds = listOf("bio_photosynthesis"),
+            branchCol = 1,
+            gridRow = 3,
+            vfx = PlanetVfxType.WATER
+        ),
+        TechNode(
+            id = "bio_mitochondria",
+            phase = ProgressionPhase.BIOLOGY,
+            name = "Simbiosis Mitocondrial",
+            shortDesc = "Fusión eucariota multiplica la energía disponible por célula.",
+            effectText = "+18% Madurez · +40 Genoma",
+            eraLabel = "Etapa 2 · Eucariota",
+            minCivRank = 2,
+            biomassCost = 280.0,
+            prereqIds = listOf("bio_fermentation", "bio_photosynthesis"),
+            branchCol = 2,
+            gridRow = 3,
+            vfx = PlanetVfxType.BIO_BLOOM
+        ),
+        TechNode(
+            id = "bio_multicellular",
+            phase = ProgressionPhase.BIOLOGY,
+            name = "Tejidos Pluricelulares ★",
+            shortDesc = "Hito E3→E4: Diferenciación celular en órganos, tallos y láminas.",
+            effectText = "Requisito E4 · +16% Flora · Nicho de Algas",
+            eraLabel = "Etapa 3 · HITO E4",
+            minCivRank = 3,
+            biomassCost = 720.0,
+            genomeCost = 38.0,
+            prereqIds = listOf("bio_photosynthesis", "bio_mitochondria"),
+            isMilestone = true,
+            branchCol = 0,
+            gridRow = 4,
+            vfx = PlanetVfxType.BIO_BLOOM
+        ),
+        TechNode(
+            id = "bio_shells",
+            phase = ProgressionPhase.BIOLOGY,
+            name = "Exoesqueletos Calcáreos",
+            shortDesc = "Conchas y caparazones protegen la explosión cámbrica marina.",
+            effectText = "+12% Estab. · +80 Genoma",
+            eraLabel = "Etapa 3 · Cámbrico",
+            minCivRank = 3,
+            biomassCost = 920.0,
+            genomeCost = 52.0,
+            prereqIds = listOf("bio_multicellular", "bio_stromatolites"),
+            branchCol = 1,
+            gridRow = 4,
+            vfx = PlanetVfxType.WATER
+        ),
+        TechNode(
+            id = "bio_sensory_eyes",
+            phase = ProgressionPhase.BIOLOGY,
+            name = "Fotorreceptores y Ojos",
+            shortDesc = "La visión y la quimiorrecepción disparan la radiación animal.",
+            effectText = "+15% Madurez · +95 Genoma",
+            eraLabel = "Etapa 3 · Cámbrico",
+            minCivRank = 3,
+            biomassCost = 1050.0,
+            genomeCost = 64.0,
+            prereqIds = listOf("bio_multicellular"),
+            branchCol = 2,
+            gridRow = 4,
+            vfx = PlanetVfxType.MYSTERY_BEAM
+        ),
+        TechNode(
+            id = "bio_vascular_flora",
+            phase = ProgressionPhase.BIOLOGY,
+            name = "Flora Vascular Terrestre ★",
+            shortDesc = "Hito E4→E5: Raíces profundas y leño colonizan todos los continentes.",
+            effectText = "Requisito E5 · +26% Flora · +110% Biomasa/era",
+            eraLabel = "Etapa 4 · HITO E5",
+            minCivRank = 4,
+            biomassCost = 3400.0,
+            genomeCost = 160.0,
+            prereqIds = listOf("bio_multicellular"),
+            isMilestone = true,
+            branchCol = 0,
+            gridRow = 5,
+            vfx = PlanetVfxType.BIO_BLOOM,
+            traitReward = "Continentes Verdes"
+        ),
+        TechNode(
+            id = "bio_lungs",
+            phase = ProgressionPhase.BIOLOGY,
+            name = "Branquias a Pulmones",
+            shortDesc = "Vertebrados anfibios conquistan las riberas oxigenadas.",
+            effectText = "+18% Fauna · +10% Estab.",
+            eraLabel = "Etapa 4 · Devónico",
+            minCivRank = 4,
+            biomassCost = 4200.0,
+            genomeCost = 210.0,
+            prereqIds = listOf("bio_shells", "bio_vascular_flora"),
+            branchCol = 1,
+            gridRow = 5,
+            vfx = PlanetVfxType.ATMOSPHERE_WAVE
+        ),
+        TechNode(
+            id = "bio_symbiosis",
+            phase = ProgressionPhase.BIOLOGY,
+            name = "Red Micelial Simbiótica",
+            shortDesc = "Hongos subterráneos conectan bosques enteros intercambiando nutrientes.",
+            effectText = "+80% Biomasa/era · +12% Estab.",
+            eraLabel = "Etapa 4 · Ecosistema",
+            minCivRank = 4,
+            biomassCost = 4800.0,
+            genomeCost = 240.0,
+            prereqIds = listOf("bio_vascular_flora"),
+            branchCol = 2,
+            gridRow = 5,
+            vfx = PlanetVfxType.BIO_BLOOM,
+            traitReward = "Simbiosis Global"
+        ),
+        TechNode(
+            id = "bio_seeds_forest",
+            phase = ProgressionPhase.BIOLOGY,
+            name = "Bosques de Semilla y Flor",
+            shortDesc = "Selvas densas cubren cordilleras y enriquecen las nubes de lluvia.",
+            effectText = "+22% Flora · +5% O₂ · +6% Agua",
+            eraLabel = "Etapa 4 · Carbonífero",
+            minCivRank = 4,
+            biomassCost = 5800.0,
+            genomeCost = 290.0,
+            prereqIds = listOf("bio_symbiosis"),
+            branchCol = 2,
+            gridRow = 6,
+            vfx = PlanetVfxType.BIO_BLOOM
+        ),
+        TechNode(
+            id = "bio_predation",
+            phase = ProgressionPhase.BIOLOGY,
+            name = "Dinosaurios y Megafauna",
+            shortDesc = "Colosos acorazados y depredadores ágiles moldean la cadena trófica.",
+            effectText = "+26% Fauna · +55% Genoma/era",
+            eraLabel = "Etapa 5 · Mesozoico",
+            minCivRank = 5,
+            biomassCost = 16500.0,
+            genomeCost = 820.0,
+            prereqIds = listOf("bio_lungs"),
+            branchCol = 1,
+            gridRow = 6,
+            vfx = PlanetVfxType.BIO_BLOOM
+        ),
+        TechNode(
+            id = "bio_endothermy",
+            phase = ProgressionPhase.BIOLOGY,
+            name = "Sangre Caliente y Plumas",
+            shortDesc = "Termorregulación interna permite colonizar polos y noches glaciales.",
+            effectText = "+18 Tolerancia térmica · +14% Estab.",
+            eraLabel = "Etapa 5 · Cenozoico",
+            minCivRank = 5,
+            biomassCost = 21000.0,
+            genomeCost = 1050.0,
+            prereqIds = listOf("bio_predation"),
+            branchCol = 0,
+            gridRow = 6,
+            vfx = PlanetVfxType.WARM
+        ),
+        TechNode(
+            id = "bio_social_herds",
+            phase = ProgressionPhase.BIOLOGY,
+            name = "Manadas Cooperativas",
+            shortDesc = "Caza coordinada, crianza prolongada y comunicación vocal.",
+            effectText = "+14% Unidad futura · +15% Madurez",
+            eraLabel = "Etapa 5 · Etología",
+            minCivRank = 5,
+            biomassCost = 24000.0,
+            genomeCost = 1280.0,
+            prereqIds = listOf("bio_endothermy", "bio_sensory_eyes"),
+            branchCol = 1,
+            gridRow = 7,
+            vfx = PlanetVfxType.BIO_BLOOM
+        ),
+        TechNode(
+            id = "bio_nervous",
+            phase = ProgressionPhase.BIOLOGY,
+            name = "Encefalización y Conciencia ★",
+            shortDesc = "Hito E5→E6: Corteza cerebral compleja, memoria simbólica y manos hábiles.",
+            effectText = "Desbloquea Paleolítico (E6) y Civilización",
+            eraLabel = "Etapa 5 · HITO E6",
+            minCivRank = 5,
+            biomassCost = 29000.0,
+            genomeCost = 1550.0,
+            prereqIds = listOf("bio_social_herds"),
+            isMilestone = true,
+            branchCol = 1,
+            gridRow = 8,
+            vfx = PlanetVfxType.MYSTERY_BEAM,
+            traitReward = "Mente Simbólica"
+        ),
+
+        // ==================== 3. CIVILIZACIÓN Y COSMOS (35 nodos · Etapas 6–12) ====================
+        // --- Etapa 6: Paleolítico ---
+        TechNode(
             id = "tech_hearth",
-            name = "Fuego y Refugios",
-            phase = ProgressionPhase.TECHNOLOGY,
-            category = TechCategory.CLIMATE,
-            tier = 6,
+            phase = ProgressionPhase.SOCIETY,
+            name = "Dominio del Fuego ★",
+            shortDesc = "Hito E6→E7: Cocción, defensa nocturna y calor en latitudes frías.",
+            effectText = "Requisito E7 · +14% Unidad · +16°C refugio",
+            eraLabel = "Etapa 6 · Paleolítico",
             minCivRank = 6,
-            biomassCost = 55000.0,
-            genomeCost = 0.0,
-            cultureCost = 40.0,
-            energyCost = 0.0,
-            effectSummary = "+10% Estabilidad, +12% Unidad y fogatas nocturnas (Hito Etapa 6→7).",
-            visualImpact = "Fogatas nocturnas en valles"
+            biomassCost = 42000.0,
+            cultureCost = 22.0,
+            prereqIds = emptyList(),
+            isMilestone = true,
+            branchCol = 0,
+            gridRow = 0,
+            vfx = PlanetVfxType.WARM
         ),
-        PlanetaryTech(
+        TechNode(
             id = "tech_lithic_tools",
-            name = "Herramientas y Lenguaje",
-            phase = ProgressionPhase.TECHNOLOGY,
-            category = TechCategory.SCIENCE,
-            tier = 6,
+            phase = ProgressionPhase.SOCIETY,
+            name = "Industria Lítica y Puntas",
+            shortDesc = "Pedernal tallado, arcos compuestos y vestimenta curtida.",
+            effectText = "+35% Cultura/era · +12% Madurez",
+            eraLabel = "Etapa 6 · Paleolítico",
             minCivRank = 6,
-            biomassCost = 75000.0,
-            genomeCost = 0.0,
-            cultureCost = 85.0,
-            energyCost = 0.0,
-            effectSummary = "+35% Cultura por era y consolidación de tribus.",
-            visualImpact = "Primeros campamentos estables",
-            requiresId = "tech_hearth"
+            cultureCost = 28.0,
+            prereqIds = listOf("tech_hearth"),
+            branchCol = 1,
+            gridRow = 0,
+            vfx = PlanetVfxType.TECTONIC_RIFT
         ),
-        PlanetaryTech(
+        TechNode(
+            id = "tech_oral_language",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Lenguaje Simbólico y Mito",
+            shortDesc = "Transmisión generacional de técnicas, mapas y parentesco.",
+            effectText = "+16% Unidad social · +15% Cultura/era",
+            eraLabel = "Etapa 6 · Paleolítico",
+            minCivRank = 6,
+            cultureCost = 34.0,
+            prereqIds = listOf("tech_hearth"),
+            branchCol = 2,
+            gridRow = 0,
+            vfx = PlanetVfxType.MYSTERY_BEAM
+        ),
+        TechNode(
+            id = "tech_cave_art",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Santuarios y Calendario Lunar",
+            shortDesc = "Pintura rupestre y ciclos estacionales grabados en hueso y piedra.",
+            effectText = "+10% Estab. · +14% Madurez",
+            eraLabel = "Etapa 6 · Paleolítico Tardío",
+            minCivRank = 6,
+            cultureCost = 42.0,
+            prereqIds = listOf("tech_oral_language"),
+            branchCol = 2,
+            gridRow = 1,
+            vfx = PlanetVfxType.MYSTERY_BEAM
+        ),
+
+        // --- Etapa 7: Neolítico y Agrícola ---
+        TechNode(
+            id = "tech_domestication",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Domesticación de Grano y Rebaño",
+            shortDesc = "Selección de cultivos fértiles y animales de carga permanentes.",
+            effectText = "+55% Biomasa/era · +12% Unidad",
+            eraLabel = "Etapa 7 · Neolítico",
+            minCivRank = 7,
+            biomassCost = 95000.0,
+            cultureCost = 95.0,
+            prereqIds = listOf("tech_lithic_tools"),
+            branchCol = 1,
+            gridRow = 1,
+            vfx = PlanetVfxType.BIO_BLOOM
+        ),
+        TechNode(
             id = "tech_irrigation",
-            name = "Irrigación y Cultivos",
-            phase = ProgressionPhase.TECHNOLOGY,
-            category = TechCategory.BIOSPHERE,
-            tier = 7,
+            phase = ProgressionPhase.SOCIETY,
+            name = "Irrigación Fluvial y Canales ★",
+            shortDesc = "Hito E7→E8: Represas y acequias sostienen excedentes urbanos.",
+            effectText = "Requisito E8 · +90% Biomasa/era · +10% Agua",
+            eraLabel = "Etapa 7 · HITO E8",
             minCivRank = 7,
             biomassCost = 140000.0,
-            genomeCost = 0.0,
-            cultureCost = 220.0,
-            energyCost = 0.0,
-            effectSummary = "+10% Agua, +12% Flora y +90% Biomasa/era (Hito Etapa 7→8).",
-            visualImpact = "Aldeas iluminadas junto a ríos",
-            requiresId = "tech_hearth"
+            cultureCost = 180.0,
+            prereqIds = listOf("tech_hearth", "tech_domestication"),
+            isMilestone = true,
+            branchCol = 0,
+            gridRow = 1,
+            vfx = PlanetVfxType.WATER
         ),
-        PlanetaryTech(
-            id = "tech_domestication",
-            name = "Domesticación y Graneros",
-            phase = ProgressionPhase.TECHNOLOGY,
-            category = TechCategory.BIOSPHERE,
-            tier = 7,
+        TechNode(
+            id = "tech_ceramics",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Alfarería, Hornos y Graneros",
+            shortDesc = "Conservación de grano y cocción en hornos de alta temperatura.",
+            effectText = "+12% Estabilidad · +14% Unidad",
+            eraLabel = "Etapa 7 · Neolítico",
             minCivRank = 7,
-            biomassCost = 210000.0,
-            genomeCost = 2400.0,
-            cultureCost = 420.0,
-            energyCost = 0.0,
-            effectSummary = "+12% Unidad Social y reservas ante inviernos y sequías.",
-            visualImpact = "Valles agrícolas extensos",
-            requiresId = "tech_irrigation"
+            cultureCost = 140.0,
+            prereqIds = listOf("tech_domestication"),
+            branchCol = 1,
+            gridRow = 2,
+            vfx = PlanetVfxType.SHIELD
         ),
-        PlanetaryTech(
+        TechNode(
+            id = "tech_villages",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Ciudades Amuralladas",
+            shortDesc = "Primeros centros urbanos permanentes con división del trabajo.",
+            effectText = "+1 Defensa Terrestre · +20% Cultura/era",
+            eraLabel = "Etapa 7 · Neolítico Tardío",
+            minCivRank = 7,
+            cultureCost = 210.0,
+            prereqIds = listOf("tech_ceramics", "tech_cave_art"),
+            branchCol = 2,
+            gridRow = 2,
+            vfx = PlanetVfxType.SHIELD
+        ),
+
+        // --- Etapa 8: Bronce/Hierro, Clásica, Medieval y Renacimiento ---
+        TechNode(
+            id = "tech_metallurgy",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Metalurgia de Bronce y Hierro",
+            shortDesc = "Aleaciones forjadas para arados profundos, barcos y guarniciones.",
+            effectText = "+1 Defensa Terrestre · +25% Producción",
+            eraLabel = "Etapa 8 · Bronce y Hierro",
+            minCivRank = 8,
+            cultureCost = 520.0,
+            prereqIds = listOf("tech_irrigation", "tech_ceramics"),
+            branchCol = 1,
+            gridRow = 3,
+            vfx = PlanetVfxType.WARM
+        ),
+        TechNode(
             id = "tech_writing",
-            name = "Escritura y Códigos Cívicos",
-            phase = ProgressionPhase.TECHNOLOGY,
-            category = TechCategory.SCIENCE,
-            tier = 8,
+            phase = ProgressionPhase.SOCIETY,
+            name = "Escritura, Leyes y Archivos",
+            shortDesc = "Códigos legales, censos imperiales y bibliotecas en pergamino.",
+            effectText = "+55% Cultura/era · +10% Unidad",
+            eraLabel = "Etapa 8 · Antigüedad",
             minCivRank = 8,
-            biomassCost = 0.0,
-            genomeCost = 5500.0,
-            cultureCost = 950.0,
-            energyCost = 0.0,
-            effectSummary = "+55% Cultura/era y +12% Unidad Social en imperios clásicos.",
-            visualImpact = "Calzadas y urbes clásicas",
-            requiresId = "tech_domestication"
+            cultureCost = 640.0,
+            prereqIds = listOf("tech_villages"),
+            branchCol = 2,
+            gridRow = 3,
+            vfx = PlanetVfxType.MYSTERY_BEAM,
+            traitReward = "Archivos Históricos"
         ),
-        PlanetaryTech(
+        TechNode(
+            id = "tech_navigation",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Rueda, Vela y Brújula",
+            shortDesc = "Carreteras empedradas y rutas oceánicas conectan hemisferios.",
+            effectText = "+30% Cultura/era · +12 Relación IA",
+            eraLabel = "Etapa 8 · Edad Clásica",
+            minCivRank = 8,
+            cultureCost = 760.0,
+            prereqIds = listOf("tech_metallurgy"),
+            branchCol = 0,
+            gridRow = 3,
+            vfx = PlanetVfxType.WATER
+        ),
+        TechNode(
+            id = "tech_aqueducts",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Acueductos e Ingeniería Civil",
+            shortDesc = "Obras públicas monumentales garantizan salubridad en metrópolis.",
+            effectText = "+12% Estabilidad · -8% Polución",
+            eraLabel = "Etapa 8 · Edad Clásica",
+            minCivRank = 8,
+            cultureCost = 880.0,
+            prereqIds = listOf("tech_navigation"),
+            branchCol = 0,
+            gridRow = 4,
+            vfx = PlanetVfxType.WATER
+        ),
+        TechNode(
+            id = "tech_guilds",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Gremios, Molinos y Universidades",
+            shortDesc = "Escuelas catedralicias, relojes mecánicos y talleres gremiales medievales.",
+            effectText = "+35% Cultura/era · +10% Unidad",
+            eraLabel = "Etapa 8 · Era Medieval",
+            minCivRank = 8,
+            cultureCost = 1050.0,
+            prereqIds = listOf("tech_writing", "tech_metallurgy"),
+            branchCol = 1,
+            gridRow = 4,
+            vfx = PlanetVfxType.SHIELD
+        ),
+        TechNode(
+            id = "tech_printing_press",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Imprenta de Tipos Móviles",
+            shortDesc = "Democratiza tratados matemáticos y enciende la revolución científica.",
+            effectText = "+45% Cultura/era · +18% Madurez",
+            eraLabel = "Etapa 8 · Renacimiento",
+            minCivRank = 8,
+            cultureCost = 1350.0,
+            prereqIds = listOf("tech_guilds"),
+            branchCol = 2,
+            gridRow = 4,
+            vfx = PlanetVfxType.MYSTERY_BEAM
+        ),
+        TechNode(
+            id = "tech_cartography",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Cartografía Global y Sextante",
+            shortDesc = "Mapea corrientes oceánicas y abre el comercio transcontinental.",
+            effectText = "+25% Cultura/era · +8% Estab.",
+            eraLabel = "Etapa 8 · Renacimiento",
+            minCivRank = 8,
+            cultureCost = 1480.0,
+            prereqIds = listOf("tech_aqueducts", "tech_guilds"),
+            branchCol = 0,
+            gridRow = 5,
+            vfx = PlanetVfxType.WATER
+        ),
+        TechNode(
             id = "tech_observatories",
-            name = "Metalurgia y Observatorios",
-            phase = ProgressionPhase.TECHNOLOGY,
-            category = TechCategory.SCIENCE,
-            tier = 8,
+            phase = ProgressionPhase.SOCIETY,
+            name = "Telescopios y Método Científico ★",
+            shortDesc = "Hito E8→E9: Óptica precisa y física newtoniana unifican el cosmos.",
+            effectText = "Requisito E9 · +65% Cultura/era",
+            eraLabel = "Etapa 8 · HITO E9",
             minCivRank = 8,
-            biomassCost = 0.0,
-            genomeCost = 8000.0,
-            cultureCost = 1800.0,
-            energyCost = 0.0,
-            effectSummary = "+65% Cultura/era (extra con anillos o lunas) (Hito Etapa 8→9).",
-            visualImpact = "Faros y observatorios nocturnos",
-            requiresId = "tech_writing"
+            cultureCost = 1850.0,
+            prereqIds = listOf("tech_printing_press", "tech_cartography"),
+            isMilestone = true,
+            branchCol = 1,
+            gridRow = 5,
+            vfx = PlanetVfxType.MYSTERY_BEAM
         ),
-        PlanetaryTech(
+
+        // --- Etapa 9: Industrial, Eléctrica y Atómica ---
+        TechNode(
             id = "tech_steam_engines",
-            name = "Maquinaria Térmica",
-            phase = ProgressionPhase.TECHNOLOGY,
-            category = TechCategory.SCIENCE,
-            tier = 9,
+            phase = ProgressionPhase.SOCIETY,
+            name = "Máquina de Vapor",
+            shortDesc = "Termodinámica aplicada mecaniza manufacturas y bombeo minero.",
+            effectText = "+60% Cultura/era · +16% Polución inicial",
+            eraLabel = "Etapa 9 · Industrial",
             minCivRank = 9,
-            biomassCost = 450000.0,
-            genomeCost = 0.0,
+            cultureCost = 3400.0,
+            prereqIds = listOf("tech_observatories"),
+            branchCol = 0,
+            gridRow = 6,
+            vfx = PlanetVfxType.WARM
+        ),
+        TechNode(
+            id = "tech_steel_rail",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Acero Bessemer y Ferrocarril",
+            shortDesc = "Redes férreas continentales transportan hierro, carbón y grano.",
+            effectText = "+45% Cultura/era · +10% Estab.",
+            eraLabel = "Etapa 9 · Industrial",
+            minCivRank = 9,
             cultureCost = 4200.0,
-            energyCost = 0.0,
-            effectSummary = "+60% Cultura y gran impulso industrial (+10% Polución inicial).",
-            visualImpact = "Redes urbanas industriales",
-            requiresId = "tech_observatories"
+            prereqIds = listOf("tech_steam_engines"),
+            branchCol = 1,
+            gridRow = 6,
+            vfx = PlanetVfxType.TECTONIC_RIFT
         ),
-        PlanetaryTech(
-            id = "tech_scrubbers",
-            name = "Filtros Atmosféricos",
-            phase = ProgressionPhase.TECHNOLOGY,
-            category = TechCategory.CLIMATE,
-            tier = 9,
+        TechNode(
+            id = "tech_vaccines",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Saneamiento y Vacunación",
+            shortDesc = "Microbiología clínica erradica pandemias urbanas y eleva la esperanza de vida.",
+            effectText = "+14% Unidad · +14% Estab. · +10% Flora",
+            eraLabel = "Etapa 9 · Medicina",
             minCivRank = 9,
-            biomassCost = 0.0,
-            genomeCost = 18000.0,
-            cultureCost = 7500.0,
-            energyCost = 0.0,
-            effectSummary = "-24% Polución inmediata y depuración de smog (Hito Etapa 9→10).",
-            visualImpact = "Despeja la bruma atmosférica",
-            requiresId = "tech_steam_engines"
+            cultureCost = 4800.0,
+            prereqIds = listOf("tech_observatories"),
+            branchCol = 2,
+            gridRow = 6,
+            vfx = PlanetVfxType.BIO_BLOOM
         ),
-        PlanetaryTech(
-            id = "tech_planetary_grid",
-            name = "Red Digital Planetaria",
-            phase = ProgressionPhase.TECHNOLOGY,
-            category = TechCategory.SCIENCE,
-            tier = 10,
-            minCivRank = 10,
-            biomassCost = 0.0,
-            genomeCost = 0.0,
-            cultureCost = 16000.0,
-            energyCost = 0.0,
-            effectSummary = "+80% Cultura/era y activa generación masiva de Energía Estelar.",
-            visualImpact = "Megalópolis digitales nocturnas",
-            requiresId = "tech_scrubbers"
+        TechNode(
+            id = "tech_electricity",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Red Eléctrica y Telégrafo",
+            shortDesc = "Generadores de corriente alterna iluminan metrópolis enteras de noche.",
+            effectText = "+50% Cultura/era · -8% Polución · Luces nocturnas",
+            eraLabel = "Etapa 9 · Era Eléctrica",
+            minCivRank = 9,
+            cultureCost = 6200.0,
+            prereqIds = listOf("tech_steel_rail", "tech_vaccines"),
+            branchCol = 1,
+            gridRow = 7,
+            vfx = PlanetVfxType.DYSON_SURGE
         ),
-        PlanetaryTech(
-            id = "tech_biotech_vaults",
-            name = "Bóvedas Genéticas Vivas",
-            phase = ProgressionPhase.TECHNOLOGY,
-            category = TechCategory.BIOSPHERE,
-            tier = 10,
+        TechNode(
+            id = "tech_scrubbers",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Filtros de Carbono Atmosférico ★",
+            shortDesc = "Hito E9→E10: Torres catalíticas limpian el hollín y frenan el efecto invernadero.",
+            effectText = "Requisito E10 · -22% Polución · +10% Estab.",
+            eraLabel = "Etapa 9 · HITO E10",
+            minCivRank = 9,
+            biomassCost = 400000.0,
+            cultureCost = 7800.0,
+            prereqIds = listOf("tech_electricity"),
+            isMilestone = true,
+            branchCol = 0,
+            gridRow = 7,
+            vfx = PlanetVfxType.ATMOSPHERE_WAVE,
+            traitReward = "Aire Filtrado"
+        ),
+
+        // --- Etapa 10: Atómica, Digital y Biotecnológica ---
+        TechNode(
+            id = "tech_fission_grid",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Fisión Civil y Superredes",
+            shortDesc = "Reactores limpios de alta densidad sustituyen combustibles fósiles.",
+            effectText = "+65% Energía Estelar · -14% Polución",
+            eraLabel = "Etapa 10 · Era Atómica",
             minCivRank = 10,
-            biomassCost = 0.0,
-            genomeCost = 48000.0,
-            cultureCost = 24000.0,
+            cultureCost = 14000.0,
             energyCost = 120.0,
-            effectSummary = "Refugia todas las especies vivas y amplía su tolerancia térmica.",
-            visualImpact = "Santuarios ecológicos brillantes",
-            requiresId = "tech_planetary_grid"
+            prereqIds = listOf("tech_scrubbers"),
+            branchCol = 0,
+            gridRow = 8,
+            vfx = PlanetVfxType.DYSON_SURGE
         ),
-        PlanetaryTech(
-            id = "tech_clean_geo",
-            name = "Geoingeniería y Bio-Cúpulas",
-            phase = ProgressionPhase.TECHNOLOGY,
-            category = TechCategory.BIOSPHERE,
-            tier = 10,
+        TechNode(
+            id = "tech_planetary_grid",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Red Global de Fibra y Satélites",
+            shortDesc = "Computación planetaria conecta universidades, radares y metrópolis.",
+            effectText = "+80% Cultura/era · +55% Energía · +2 Satélites",
+            eraLabel = "Etapa 10 · Era Digital",
             minCivRank = 10,
-            biomassCost = 0.0,
-            genomeCost = 0.0,
+            cultureCost = 18000.0,
+            energyCost = 180.0,
+            prereqIds = listOf("tech_scrubbers", "tech_electricity"),
+            branchCol = 1,
+            gridRow = 8,
+            vfx = PlanetVfxType.MYSTERY_BEAM
+        ),
+        TechNode(
+            id = "infra_genome_vault",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Bóvedas Genómicas Globales",
+            shortDesc = "Secuencia y preserva cada especie contra extinciones y radiación.",
+            effectText = "+18% Estabilidad · Protege todos los nichos",
+            eraLabel = "Etapa 10 · Biotecnología",
+            minCivRank = 10,
+            cultureCost = 21000.0,
+            energyCost = 210.0,
+            prereqIds = listOf("tech_vaccines", "tech_planetary_grid"),
+            branchCol = 2,
+            gridRow = 8,
+            vfx = PlanetVfxType.SHIELD
+        ),
+        TechNode(
+            id = "tech_cellular_medicine",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Medicina Genómica y Longevidad",
+            shortDesc = "Terapias celulares extienden el bienestar y consolidan la paz cívica.",
+            effectText = "+18% Unidad · +14% Estab. · +30% Cultura",
+            eraLabel = "Etapa 10 · Biotecnología",
+            minCivRank = 10,
+            cultureCost = 25000.0,
+            energyCost = 260.0,
+            prereqIds = listOf("infra_genome_vault"),
+            branchCol = 2,
+            gridRow = 9,
+            vfx = PlanetVfxType.BIO_BLOOM
+        ),
+        TechNode(
+            id = "tech_bio_domes",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Arcologías y Domos Ecológicos",
+            shortDesc = "Metrópolis autosuficientes reciclan agua al 99% e integran selvas.",
+            effectText = "-18% Polución · +14% Flora · +20% Biomasa",
+            eraLabel = "Etapa 10 · Eco-Ingeniería",
+            minCivRank = 10,
+            cultureCost = 28000.0,
+            energyCost = 310.0,
+            prereqIds = listOf("tech_planetary_grid", "tech_fission_grid"),
+            branchCol = 1,
+            gridRow = 9,
+            vfx = PlanetVfxType.BIO_BLOOM
+        ),
+        TechNode(
+            id = "tech_clean_geo",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Fusión Limpia y Geotermia ★",
+            shortDesc = "Hito E10→E11: Energía estelar en tierra abre la puerta a la órbita baja.",
+            effectText = "Requisito E11 · -25% Polución · +14% Estab.",
+            eraLabel = "Etapa 10 · HITO E11",
+            minCivRank = 10,
             cultureCost = 36000.0,
-            energyCost = 340.0,
-            effectSummary = "+18% Estabilidad, -22% Polución y cúpulas (Hito Etapa 10→11).",
-            visualImpact = "Bio-cúpulas turquesa en superficie",
-            requiresId = "tech_biotech_vaults"
+            energyCost = 420.0,
+            prereqIds = listOf("tech_fission_grid", "tech_bio_domes"),
+            isMilestone = true,
+            branchCol = 0,
+            gridRow = 9,
+            vfx = PlanetVfxType.ATMOSPHERE_WAVE,
+            traitReward = "Civilización Limpia"
         ),
-        PlanetaryTech(
+
+        // --- Etapa 11: Era Espacial y Orbital ---
+        TechNode(
+            id = "tech_orbital_rocketry",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Cohetería Reutilizable",
+            shortDesc = "Lanzadores pesados abaratan diez veces la carga hacia órbita baja.",
+            effectText = "+3 Satélites · +1 Estación Orbital",
+            eraLabel = "Etapa 11 · Espacial",
+            minCivRank = 11,
+            cultureCost = 58000.0,
+            energyCost = 850.0,
+            prereqIds = listOf("tech_clean_geo"),
+            branchCol = 0,
+            gridRow = 10,
+            vfx = PlanetVfxType.DYSON_SURGE
+        ),
+        TechNode(
             id = "tech_orbital_mirrors",
-            name = "Espejos Térmicos Orbitales",
-            phase = ProgressionPhase.TECHNOLOGY,
-            category = TechCategory.CLIMATE,
-            tier = 11,
+            phase = ProgressionPhase.SOCIETY,
+            name = "Espejos Solares Orbitales",
+            shortDesc = "Arrays orbitales corrigen el clima y duplican la cosecha energética.",
+            effectText = "+100% Energía/era · Clima autoregulado",
+            eraLabel = "Etapa 11 · Orbital",
             minCivRank = 11,
-            biomassCost = 0.0,
-            genomeCost = 0.0,
-            cultureCost = 65000.0,
-            energyCost = 950.0,
-            effectSummary = "+15% Estabilidad, atenúa extremos y duplica Energía Estelar/era.",
-            visualImpact = "Espejos dorados en órbita",
-            requiresId = "tech_clean_geo"
+            cultureCost = 76000.0,
+            energyCost = 1250.0,
+            prereqIds = listOf("tech_orbital_rocketry", "tech_planetary_grid"),
+            branchCol = 1,
+            gridRow = 10,
+            vfx = PlanetVfxType.DYSON_SURGE
         ),
-        PlanetaryTech(
+        TechNode(
+            id = "tech_asteroid_mining",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Minería de Asteroides y Luna",
+            shortDesc = "Saca la extracción pesada fuera de la biosfera hacia cinturones cercanos.",
+            effectText = "-22% Polución · +45% Cultura/era · +1 Nave",
+            eraLabel = "Etapa 11 · Espacial",
+            minCivRank = 11,
+            cultureCost = 92000.0,
+            energyCost = 1650.0,
+            prereqIds = listOf("tech_orbital_rocketry"),
+            branchCol = 2,
+            gridRow = 10,
+            vfx = PlanetVfxType.METEOR
+        ),
+        TechNode(
+            id = "tech_orbital_shield",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Escudo de Defensa Planetaria",
+            shortDesc = "Cañones de riel orbitales y láseres interceptan asteroides y flotas.",
+            effectText = "+2 Defensa Orbital · Intercepta meteoritos",
+            eraLabel = "Etapa 11 · Defensa",
+            minCivRank = 11,
+            cultureCost = 108000.0,
+            energyCost = 2100.0,
+            prereqIds = listOf("tech_asteroid_mining", "tech_orbital_mirrors"),
+            branchCol = 2,
+            gridRow = 11,
+            vfx = PlanetVfxType.SHIELD
+        ),
+        TechNode(
             id = "tech_magneto_elevator",
-            name = "Anillo Magnetosférico y Ascensor",
-            phase = ProgressionPhase.TECHNOLOGY,
-            category = TechCategory.SCIENCE,
-            tier = 11,
+            phase = ProgressionPhase.SOCIETY,
+            name = "Ascensor Espacial Planetario ★",
+            shortDesc = "Hito E11→E12: Cable orbital de nanotubos conquista cualquier gravedad.",
+            effectText = "Requisito E12 · +80% Cultura · Acceso Interplanetario",
+            eraLabel = "Etapa 11 · HITO E12",
             minCivRank = 11,
-            biomassCost = 0.0,
-            genomeCost = 0.0,
-            cultureCost = 110000.0,
-            energyCost = 2400.0,
-            effectSummary = "+30% Escudo Magnético, +3 Satélites y ascensor (Hito Etapa 11→12).",
-            visualImpact = "Anillo orbital y ascensor espacial",
-            requiresId = "tech_orbital_mirrors"
+            cultureCost = 132000.0,
+            energyCost = 2900.0,
+            prereqIds = listOf("tech_orbital_mirrors", "tech_asteroid_mining"),
+            isMilestone = true,
+            branchCol = 1,
+            gridRow = 11,
+            vfx = PlanetVfxType.MYSTERY_BEAM
         ),
-        PlanetaryTech(
-            id = "tech_fusion_ark",
-            name = "Propulsión de Fusión y Arcas",
-            phase = ProgressionPhase.TECHNOLOGY,
-            category = TechCategory.SCIENCE,
-            tier = 12,
+
+        // --- Etapa 12: Era Interplanetaria y Dyson ---
+        TechNode(
+            id = "tech_dyson_lattice",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Enjambre Colector de Dyson",
+            shortDesc = "Despliega el primer segmento orbital alrededor de la estrella anfitriona.",
+            effectText = "+1 Segmento Dyson · +2200 Energía Estelar",
+            eraLabel = "Etapa 12 · Megaestructura",
             minCivRank = 12,
-            biomassCost = 2500000.0,
-            genomeCost = 0.0,
-            cultureCost = 240000.0,
-            energyCost = 6800.0,
-            effectSummary = "+2 Naves interplanetarias y desbloquea viajes a nuevas estrellas.",
-            visualImpact = "Flota dorada de arcas estelares",
-            requiresId = "tech_magneto_elevator"
+            cultureCost = 220000.0,
+            energyCost = 6200.0,
+            prereqIds = listOf("tech_magneto_elevator"),
+            branchCol = 0,
+            gridRow = 12,
+            vfx = PlanetVfxType.DYSON_SURGE
+        ),
+        TechNode(
+            id = "tech_fusion_ark",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Arcas Estelares de Fusión ★",
+            shortDesc = "Naves generacionales capaces de cruzar el vacío y fundar nuevos sistemas.",
+            effectText = "+150% Energía/era · +4 Naves · Salto interestelar",
+            eraLabel = "Etapa 12 · Trascendencia",
+            minCivRank = 12,
+            cultureCost = 280000.0,
+            energyCost = 8800.0,
+            prereqIds = listOf("tech_magneto_elevator", "tech_orbital_shield"),
+            isMilestone = true,
+            branchCol = 1,
+            gridRow = 12,
+            vfx = PlanetVfxType.SOLAR_FLARE,
+            traitReward = "Pioneros Estelares"
+        ),
+        TechNode(
+            id = "tech_interstellar_beacon",
+            phase = ProgressionPhase.SOCIETY,
+            name = "Baliza Gravitacional Interestelar",
+            shortDesc = "Coordina flotas, comercio y terraformación entre múltiples soles.",
+            effectText = "+18% Unidad · +40% Energía Estelar · +2 Naves",
+            eraLabel = "Etapa 12 · K2",
+            minCivRank = 12,
+            cultureCost = 360000.0,
+            energyCost = 12000.0,
+            prereqIds = listOf("tech_dyson_lattice", "tech_fusion_ark"),
+            branchCol = 2,
+            gridRow = 12,
+            vfx = PlanetVfxType.MYSTERY_BEAM
         )
     )
 
-    val infrastructureNodes: List<PlanetaryTech>
-        get() = all.filter { it.phase == ProgressionPhase.INFRASTRUCTURE }
+    private val byId = all.associateBy { it.id }
 
-    val biologyNodes: List<PlanetaryTech>
+    fun getById(id: String): TechNode? = byId[id]
+
+    val planetaryNodes: List<TechNode>
+        get() = all.filter { it.phase == ProgressionPhase.PLANETARY_FORCES }
+
+    val biologyNodes: List<TechNode>
         get() = all.filter { it.phase == ProgressionPhase.BIOLOGY }
 
-    val techNodes: List<PlanetaryTech>
-        get() = all.filter { it.phase == ProgressionPhase.TECHNOLOGY }
+    val societyNodes: List<TechNode>
+        get() = all.filter { it.phase == ProgressionPhase.SOCIETY }
 
-    fun getById(id: String): PlanetaryTech? = all.firstOrNull { it.id == id }
+    fun availableForPlanet(planet: PlanetData, phase: ProgressionPhase): List<TechNode> =
+        all.filter { it.phase == phase }
 
-    fun lockReason(planet: PlanetData, tech: PlanetaryTech): String? {
-        if (planet.unlockedTechs.contains(tech.id)) return null
-        if (planet.civRank < tech.minCivRank) {
-            return "Requiere Etapa ${SimEngine.stageLabel(tech.minCivRank)}"
-        }
-        if (tech.requiresId != null && !planet.unlockedTechs.contains(tech.requiresId)) {
-            val reqName = getById(tech.requiresId)?.name ?: tech.requiresId
-            return "Requiere: $reqName"
-        }
-        if (planet.biomass + 0.001 < tech.biomassCost) {
-            return "Falta Biomasa (${SimFormat.compact(tech.biomassCost)})"
-        }
-        if (planet.genome + 0.001 < tech.genomeCost) {
-            return "Falta Genoma (${SimFormat.compact(tech.genomeCost)})"
-        }
+    fun canPurchase(planet: PlanetData, node: TechNode): Boolean {
+        if (planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id) return false
+        if (planet.unlockedTechs.contains(node.id)) return false
+        if (planet.civRank < node.minCivRank) return false
+        if (node.prereqIds.any { !planet.unlockedTechs.contains(it) }) return false
+        if (node.id == "infra_ring_forge" && planet.hasRings) return false
+        if (node.id == "infra_moon_capture" && (planet.isMoon || planet.moonCount >= 4)) return false
         val availCulture = maxOf(planet.culture, planet.sciencePoints)
-        if (availCulture + 0.001 < tech.cultureCost) {
-            return "Falta Cultura (${SimFormat.compact(tech.cultureCost)})"
-        }
-        if (planet.stellarEnergy + 0.001 < tech.energyCost) {
-            return "Falta Energía (${SimFormat.compact(tech.energyCost)})"
-        }
-        return null
+        return planet.biomass + 0.001 >= node.biomassCost &&
+            planet.genome + 0.001 >= node.genomeCost &&
+            availCulture + 0.001 >= node.cultureCost &&
+            planet.stellarEnergy + 0.001 >= node.energyCost
     }
 
-    fun canUnlock(planet: PlanetData, tech: PlanetaryTech): Boolean = lockReason(planet, tech) == null
-
-    fun purchase(state: WorldState, planet: PlanetData, techId: String): Pair<Boolean, String> {
-        val tech = getById(techId) ?: return false to "Nodo no encontrado"
-        if (planet.unlockedTechs.contains(techId)) return false to "Ya activa"
-        val reason = lockReason(planet, tech)
-        if (reason != null) return false to reason
-
-        planet.biomass = (planet.biomass - tech.biomassCost).coerceAtLeast(0.0)
-        planet.genome = (planet.genome - tech.genomeCost).coerceAtLeast(0.0)
+    fun requirementBreakdown(planet: PlanetData, node: TechNode): List<TechRequirementCheck> {
+        val checks = mutableListOf<TechRequirementCheck>()
+        val stageName = SimEngine.stageLabel(node.minCivRank)
+        checks += TechRequirementCheck(
+            label = "Etapa ≥ ${node.minCivRank} ($stageName)",
+            met = planet.civRank >= node.minCivRank
+        )
+        node.prereqIds.forEach { preId ->
+            val preName = getById(preId)?.name ?: preId
+            checks += TechRequirementCheck(
+                label = "Nodo previo: $preName",
+                met = planet.unlockedTechs.contains(preId)
+            )
+        }
+        if (node.id == "infra_ring_forge") {
+            checks += TechRequirementCheck("Planeta aún sin anillos", !planet.hasRings)
+        }
+        if (node.id == "infra_moon_capture") {
+            checks += TechRequirementCheck("Espacio orbital (< 4 lunas)", !planet.isMoon && planet.moonCount < 4)
+        }
+        if (node.biomassCost > 0) {
+            checks += TechRequirementCheck(
+                label = "Biomasa: ${SimFormat.compact(planet.biomass)} / ${SimFormat.compact(node.biomassCost)}",
+                met = planet.biomass + 0.001 >= node.biomassCost
+            )
+        }
+        if (node.genomeCost > 0) {
+            checks += TechRequirementCheck(
+                label = "Genoma: ${SimFormat.compact(planet.genome)} / ${SimFormat.compact(node.genomeCost)}",
+                met = planet.genome + 0.001 >= node.genomeCost
+            )
+        }
         val availCulture = maxOf(planet.culture, planet.sciencePoints)
-        val nextCulture = (availCulture - tech.cultureCost).coerceAtLeast(0.0)
+        if (node.cultureCost > 0) {
+            checks += TechRequirementCheck(
+                label = "Cultura: ${SimFormat.compact(availCulture)} / ${SimFormat.compact(node.cultureCost)}",
+                met = availCulture + 0.001 >= node.cultureCost
+            )
+        }
+        if (node.energyCost > 0) {
+            checks += TechRequirementCheck(
+                label = "Energía Estelar: ${SimFormat.compact(planet.stellarEnergy)} / ${SimFormat.compact(node.energyCost)}",
+                met = planet.stellarEnergy + 0.001 >= node.energyCost
+            )
+        }
+        return checks
+    }
+
+    fun lockReason(planet: PlanetData, node: TechNode): String? {
+        if (planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id) return "No aplicable en Gigante Gaseoso"
+        if (planet.unlockedTechs.contains(node.id)) return null
+        if (node.id == "infra_ring_forge" && planet.hasRings) return "Ya posee anillos"
+        if (node.id == "infra_moon_capture" && (planet.isMoon || planet.moonCount >= 4)) return "Límite lunar alcanzado"
+        if (planet.civRank < node.minCivRank) {
+            return "Requiere etapa ${node.minCivRank} (${SimEngine.stageLabel(node.minCivRank)})"
+        }
+        val missingPrereq = node.prereqIds.firstOrNull { !planet.unlockedTechs.contains(it) }
+        if (missingPrereq != null) {
+            return "Requiere primero: ${getById(missingPrereq)?.name ?: missingPrereq}"
+        }
+        val parts = mutableListOf<String>()
+        val availCulture = maxOf(planet.culture, planet.sciencePoints)
+        if (planet.biomass + 0.001 < node.biomassCost) parts += "${SimFormat.compact(node.biomassCost)} Bio"
+        if (planet.genome + 0.001 < node.genomeCost) parts += "${SimFormat.compact(node.genomeCost)} Gen"
+        if (availCulture + 0.001 < node.cultureCost) parts += "${SimFormat.compact(node.cultureCost)} Cul"
+        if (planet.stellarEnergy + 0.001 < node.energyCost) parts += "${SimFormat.compact(node.energyCost)} Ene"
+        return if (parts.isEmpty()) null else "Falta: ${parts.joinToString(" · ")}"
+    }
+
+    fun purchase(state: WorldState, planet: PlanetData, techId: String): Pair<Boolean, String> =
+        purchaseTech(state, planet, techId)
+
+    fun purchaseTech(state: WorldState, planet: PlanetData, techId: String): Pair<Boolean, String> {
+        val node = byId[techId] ?: return false to "Nodo desconocido"
+        if (!canPurchase(planet, node)) {
+            return false to (lockReason(planet, node) ?: "Requisitos no cumplidos")
+        }
+
+        planet.biomass = (planet.biomass - node.biomassCost).coerceAtLeast(0.0)
+        planet.genome = (planet.genome - node.genomeCost).coerceAtLeast(0.0)
+        val availCulture = maxOf(planet.culture, planet.sciencePoints)
+        val nextCulture = (availCulture - node.cultureCost).coerceAtLeast(0.0)
         planet.culture = nextCulture
         planet.sciencePoints = nextCulture
-        planet.stellarEnergy = (planet.stellarEnergy - tech.energyCost).coerceAtLeast(0.0)
-        planet.unlockedTechs.add(tech.id)
+        planet.stellarEnergy = (planet.stellarEnergy - node.energyCost).coerceAtLeast(0.0)
 
-        when (tech.id) {
-            "infra_water_comets" -> {
-                planet.waterResources = SimConstants.clampf(planet.waterResources + 16.0, 0.0, 100.0)
-                planet.atmosphere = SimConstants.clampf(planet.atmosphere + 0.06, 0.0, 2.8)
-                planet.stability = SimConstants.clampf(planet.stability + 4.0, 0.0, 100.0)
-                planet.craters.add(CraterMark("inf_w_${state.epoch}", 0.4, -0.25, 0.09, 0))
+        planet.unlockedTechs.add(node.id)
+        node.traitReward?.let { planet.addTrait(it) }
+
+        fun shiftTemp(d: Double) {
+            planet.cells.forEach { c ->
+                c.temp = SimConstants.clampf(c.temp + d, SimConstants.TEMP_MIN, SimConstants.TEMP_MAX)
             }
-            "infra_tectonic_outgas" -> {
-                SimEngine.triggerTectonicFault(state, planet, volcanic = planet.exoplanetType == ExoplanetPreset.VOLCANIC.id)
-                planet.atmosphere = SimConstants.clampf(planet.atmosphere + 0.24, 0.0, 2.8)
+        }
+
+        when (node.id) {
+            // Fuerzas planetarias
+            "infra_water_comets" -> {
+                planet.waterResources = SimConstants.clampf(planet.waterResources + 18.0, 0.0, 100.0)
+                planet.atmosphere = SimConstants.clampf(planet.atmosphere + 0.10, 0.0, 2.8)
+            }
+            "infra_volcanic_outgas" -> {
+                planet.atmosphere = SimConstants.clampf(planet.atmosphere + 0.28, 0.0, 2.8)
                 planet.tectonics = SimConstants.clampf(planet.tectonics + 12.0, 0.0, 100.0)
+                planet.greenhouse = SimConstants.clampf(planet.greenhouse + 0.14, 0.10, 4.5)
+                shiftTemp(10.0)
             }
             "infra_magnetic_dynamo" -> {
-                planet.magneticField = SimConstants.clampf(planet.magneticField + 20.0, 0.0, 100.0)
-                planet.radiation = SimConstants.clampf(planet.radiation * 0.78, 0.0, 100.0)
-                planet.stability = SimConstants.clampf(planet.stability + 6.0, 0.0, 100.0)
+                planet.magneticField = SimConstants.clampf(planet.magneticField + 24.0, 0.0, 100.0)
+                planet.radiation = SimConstants.clampf(planet.radiation * 0.82, 0.0, 100.0)
             }
             "infra_ocean_cycle" -> {
-                planet.waterResources = SimConstants.clampf(planet.waterResources + 12.0, 0.0, 100.0)
+                planet.waterResources = SimConstants.clampf(planet.waterResources + 14.0, 0.0, 100.0)
+                planet.stability = SimConstants.clampf(planet.stability + 10.0, 0.0, 100.0)
+            }
+            "infra_tectonic_vents" -> {
+                planet.tectonics = SimConstants.clampf(planet.tectonics + 16.0, 0.0, 100.0)
+                planet.atmosphere = SimConstants.clampf(planet.atmosphere + 0.12, 0.0, 2.8)
+                planet.stability = SimConstants.clampf(planet.stability + 8.0, 0.0, 100.0)
+            }
+            "infra_ozone_veil" -> {
+                planet.radiation = SimConstants.clampf(planet.radiation - 22.0, 0.0, 100.0)
+                planet.oxygenPct = SimConstants.clampf(planet.oxygenPct + 4.0, 0.0, 42.0)
+                planet.stability = SimConstants.clampf(planet.stability + 10.0, 0.0, 100.0)
+            }
+            "infra_moon_capture" -> {
+                if (!planet.isMoon) {
+                    planet.moonCount = (planet.moonCount + 1).coerceAtMost(4)
+                }
+                planet.stability = SimConstants.clampf(planet.stability + 14.0, 0.0, 100.0)
+                planet.tectonics = SimConstants.clampf(planet.tectonics + 6.0, 0.0, 100.0)
+            }
+            "infra_fertilize" -> {
+                planet.floraLevel = SimConstants.clampf(planet.floraLevel + 16.0, 0.0, 100.0)
                 planet.stability = SimConstants.clampf(planet.stability + 6.0, 0.0, 100.0)
             }
             "infra_bioclimate" -> {
-                val delta = (288.0 - planet.avgTemp).coerceIn(-12.0, 12.0)
-                planet.cells.forEach { c -> c.temp = SimConstants.clampf(c.temp + delta, SimConstants.TEMP_MIN, SimConstants.TEMP_MAX) }
-                planet.stability = SimConstants.clampf(planet.stability + 8.0, 0.0, 100.0)
+                planet.stability = SimConstants.clampf(planet.stability + 16.0, 0.0, 100.0)
             }
-            "infra_fertilize" -> {
-                planet.floraLevel = SimConstants.clampf(planet.floraLevel + 14.0, 0.0, 100.0)
-                planet.oxygenPct = SimConstants.clampf(planet.oxygenPct + 3.5, 0.0, 42.0)
+            "infra_ring_forge" -> {
+                planet.hasRings = true
+                planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.12, 0.1, 3.0)
             }
-            "infra_genome_vault" -> {
-                planet.stability = SimConstants.clampf(planet.stability + 12.0, 0.0, 100.0)
-                planet.species.forEach { sp ->
-                    if (!sp.extinct) {
-                        sp.sigma = (sp.sigma + 10.0).coerceAtMost(95.0)
-                        sp.refugeCap = (sp.refugeCap + 120.0).coerceAtMost(800.0)
-                    }
-                }
+            "infra_ring_ice_harvest" -> {
+                planet.waterResources = SimConstants.clampf(planet.waterResources + 20.0, 0.0, 100.0)
+                planet.pollution = SimConstants.clampf(planet.pollution - 14.0, 0.0, 100.0)
             }
-            "bio_membranes" -> {
-                planet.stability = SimConstants.clampf(planet.stability + 8.0, 0.0, 100.0)
-                planet.addTrait("Membranas Extremófilas")
+            "infra_solar_shade" -> {
+                shiftTemp(-12.0)
+                planet.radiation = SimConstants.clampf(planet.radiation * 0.75, 0.0, 100.0)
+                planet.stability = SimConstants.clampf(planet.stability + 14.0, 0.0, 100.0)
+            }
+
+            // Biología
+            "bio_lipids" -> {
+                planet.stability = SimConstants.clampf(planet.stability + 10.0, 0.0, 100.0)
+                planet.biomass += 25.0
+            }
+            "bio_rna_world" -> {
+                planet.stageProgress = (planet.stageProgress + 18.0).coerceAtMost(100.0)
+                planet.biomass += 30.0
             }
             "bio_chemosynthesis" -> {
-                planet.stability = SimConstants.clampf(planet.stability + 5.0, 0.0, 100.0)
-                planet.stageProgress = (planet.stageProgress + 8.0).coerceAtMost(100.0)
-            }
-            "bio_photosynthesis" -> {
-                planet.oxygenPct = SimConstants.clampf(planet.oxygenPct + 3.5, 0.0, 42.0)
-                planet.floraLevel = SimConstants.clampf(planet.floraLevel + 8.0, 0.0, 100.0)
-                planet.species.firstOrNull { !it.extinct && it.tierLevel < 2 }?.let { sp ->
-                    sp.tierLevel = 2
-                    sp.speciesKind = if (planet.exoplanetType == ExoplanetPreset.VOLCANIC.id) "THERMOPHILE" else "ALGAE"
-                }
-            }
-            "bio_stromatolites" -> {
-                planet.waterResources = SimConstants.clampf(planet.waterResources + 8.0, 0.0, 100.0)
                 planet.stability = SimConstants.clampf(planet.stability + 8.0, 0.0, 100.0)
-                planet.oxygenPct = SimConstants.clampf(planet.oxygenPct + 2.0, 0.0, 42.0)
+                planet.species.forEach { if (!it.extinct) it.sigma = (it.sigma + 7.0).coerceAtMost(95.0) }
             }
-            "bio_multicellular" -> {
-                planet.floraLevel = SimConstants.clampf(planet.floraLevel + 12.0, 0.0, 100.0)
-                planet.atmosphere = SimConstants.clampf(planet.atmosphere + 0.10, 0.0, 2.8)
+            "bio_dna_repair" -> {
+                planet.stability = SimConstants.clampf(planet.stability + 14.0, 0.0, 100.0)
+                planet.species.forEach { if (!it.extinct) it.sigma = (it.sigma + 12.0).coerceAtMost(95.0) }
+            }
+            "bio_membranes" -> {
+                planet.stability = SimConstants.clampf(planet.stability + 10.0, 0.0, 100.0)
+                planet.species.forEach { if (!it.extinct) it.sigma = (it.sigma + 10.0).coerceAtMost(95.0) }
+            }
+            "bio_fermentation" -> {
                 planet.stability = SimConstants.clampf(planet.stability + 6.0, 0.0, 100.0)
             }
-            "bio_exoskeleton" -> {
+            "bio_photosynthesis" -> {
+                planet.oxygenPct = SimConstants.clampf(planet.oxygenPct + 6.0, 0.0, 42.0)
+                planet.floraLevel = SimConstants.clampf(planet.floraLevel + 10.0, 0.0, 100.0)
+            }
+            "bio_stromatolites" -> {
+                planet.oxygenPct = SimConstants.clampf(planet.oxygenPct + 8.0, 0.0, 42.0)
                 planet.stability = SimConstants.clampf(planet.stability + 10.0, 0.0, 100.0)
-                planet.species.forEach { sp ->
-                    if (!sp.extinct) {
-                        sp.refugeCap = (sp.refugeCap + 80.0).coerceAtMost(650.0)
-                        sp.refugeProtection = (sp.refugeProtection + 0.06).coerceAtMost(0.92)
-                    }
-                }
+                planet.floraLevel = SimConstants.clampf(planet.floraLevel + 12.0, 0.0, 100.0)
+            }
+            "bio_mitochondria" -> {
+                planet.stageProgress = (planet.stageProgress + 18.0).coerceAtMost(100.0)
+                planet.genome += 40.0
+            }
+            "bio_multicellular" -> {
+                planet.floraLevel = SimConstants.clampf(planet.floraLevel + 16.0, 0.0, 100.0)
+            }
+            "bio_shells" -> {
+                planet.stability = SimConstants.clampf(planet.stability + 12.0, 0.0, 100.0)
+                planet.genome += 80.0
+            }
+            "bio_sensory_eyes" -> {
+                planet.stageProgress = (planet.stageProgress + 15.0).coerceAtMost(100.0)
+                planet.genome += 95.0
             }
             "bio_vascular_flora" -> {
-                planet.floraLevel = SimConstants.clampf(planet.floraLevel + 20.0, 0.0, 100.0)
-                planet.oxygenPct = SimConstants.clampf(planet.oxygenPct + 2.5, 0.0, 42.0)
-                planet.species.firstOrNull { !it.extinct && it.tierLevel < 3 }?.let { sp ->
-                    sp.tierLevel = 3
-                    sp.speciesKind = when (planet.exoplanetType) {
-                        ExoplanetPreset.ICE.id -> "CRYO"
-                        ExoplanetPreset.ARID.id -> "ARID"
-                        ExoplanetPreset.VOLCANIC.id -> "THERMOPHILE"
-                        else -> "FLORA"
-                    }
-                }
+                planet.floraLevel = SimConstants.clampf(planet.floraLevel + 26.0, 0.0, 100.0)
+                planet.oxygenPct = SimConstants.clampf(planet.oxygenPct + 5.0, 0.0, 42.0)
             }
             "bio_lungs" -> {
-                planet.floraLevel = SimConstants.clampf(planet.floraLevel + 10.0, 0.0, 100.0)
-                planet.oxygenPct = SimConstants.clampf(planet.oxygenPct + 4.0, 0.0, 42.0)
-                planet.pollution = SimConstants.clampf(planet.pollution - 12.0, 0.0, 100.0)
+                planet.faunaLevel = SimConstants.clampf(planet.faunaLevel + 18.0, 0.0, 100.0)
+                planet.stability = SimConstants.clampf(planet.stability + 10.0, 0.0, 100.0)
             }
             "bio_symbiosis" -> {
                 planet.stability = SimConstants.clampf(planet.stability + 12.0, 0.0, 100.0)
-                planet.addTrait("Simbiosis Planetaria")
+                planet.floraLevel = SimConstants.clampf(planet.floraLevel + 10.0, 0.0, 100.0)
+            }
+            "bio_seeds_forest" -> {
+                planet.floraLevel = SimConstants.clampf(planet.floraLevel + 22.0, 0.0, 100.0)
+                planet.oxygenPct = SimConstants.clampf(planet.oxygenPct + 5.0, 0.0, 42.0)
+                planet.waterResources = SimConstants.clampf(planet.waterResources + 6.0, 0.0, 100.0)
             }
             "bio_predation" -> {
-                planet.faunaLevel = SimConstants.clampf(planet.faunaLevel + 18.0, 0.0, 100.0)
-                planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.08, 0.1, 3.0)
-                if (planet.species.count { !it.extinct && it.speciesKind == "DINOSAUR" } == 0 && planet.species.count { !it.extinct } < 4) {
-                    planet.species.add(
-                        SpeciesData(
-                            id = "sp_dino_${state.epoch}",
-                            name = "Saurios y Megafauna",
-                            tempOpt = planet.avgTemp,
-                            sigma = 44.0,
-                            population = 240.0,
-                            growthRate = 1.05,
-                            refugeType = "CAVE",
-                            refugeCap = 200.0,
-                            refugeProtection = 0.78,
-                            extinct = false,
-                            tierLevel = 4,
-                            speciesKind = "DINOSAUR"
-                        )
-                    )
-                }
+                planet.faunaLevel = SimConstants.clampf(planet.faunaLevel + 26.0, 0.0, 100.0)
+            }
+            "bio_endothermy" -> {
+                planet.stability = SimConstants.clampf(planet.stability + 14.0, 0.0, 100.0)
+                planet.species.forEach { if (!it.extinct) it.sigma = (it.sigma + 18.0).coerceAtMost(98.0) }
             }
             "bio_social_herds" -> {
-                planet.faunaLevel = SimConstants.clampf(planet.faunaLevel + 14.0, 0.0, 100.0)
-                planet.societyUnity = SimConstants.clampf(planet.societyUnity + 12.0, 0.0, 100.0)
+                planet.societyUnity = SimConstants.clampf(planet.societyUnity + 14.0, 0.0, 100.0)
+                planet.stageProgress = (planet.stageProgress + 15.0).coerceAtMost(100.0)
             }
             "bio_nervous" -> {
-                planet.faunaLevel = SimConstants.clampf(planet.faunaLevel + 18.0, 0.0, 100.0)
-                planet.stability = SimConstants.clampf(planet.stability + 6.0, 0.0, 100.0)
-                planet.addTrait("Red Nerviosa Compleja")
+                planet.faunaLevel = SimConstants.clampf(planet.faunaLevel + 16.0, 0.0, 100.0)
+                planet.stageProgress = (planet.stageProgress + 22.0).coerceAtMost(100.0)
             }
+
+            // Civilización y Cosmos
             "tech_hearth" -> {
-                planet.stability = SimConstants.clampf(planet.stability + 10.0, 0.0, 100.0)
-                planet.societyUnity = SimConstants.clampf(planet.societyUnity + 12.0, 0.0, 100.0)
+                planet.societyUnity = SimConstants.clampf(planet.societyUnity + 14.0, 0.0, 100.0)
+                planet.species.forEach { if (!it.extinct) it.sigma = (it.sigma + 16.0).coerceAtMost(98.0) }
             }
             "tech_lithic_tools" -> {
-                planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.12, 0.1, 3.0)
+                planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.14, 0.1, 3.0)
+                planet.stageProgress = (planet.stageProgress + 12.0).coerceAtMost(100.0)
             }
-            "tech_irrigation" -> {
-                planet.waterResources = SimConstants.clampf(planet.waterResources + 10.0, 0.0, 100.0)
-                planet.floraLevel = SimConstants.clampf(planet.floraLevel + 12.0, 0.0, 100.0)
+            "tech_oral_language" -> {
+                planet.societyUnity = SimConstants.clampf(planet.societyUnity + 16.0, 0.0, 100.0)
+            }
+            "tech_cave_art" -> {
+                planet.stability = SimConstants.clampf(planet.stability + 10.0, 0.0, 100.0)
+                planet.stageProgress = (planet.stageProgress + 14.0).coerceAtMost(100.0)
             }
             "tech_domestication" -> {
                 planet.societyUnity = SimConstants.clampf(planet.societyUnity + 12.0, 0.0, 100.0)
-                planet.stability = SimConstants.clampf(planet.stability + 8.0, 0.0, 100.0)
+                planet.floraLevel = SimConstants.clampf(planet.floraLevel + 8.0, 0.0, 100.0)
+            }
+            "tech_irrigation" -> {
+                planet.waterResources = SimConstants.clampf(planet.waterResources + 10.0, 0.0, 100.0)
+                planet.societyUnity = SimConstants.clampf(planet.societyUnity + 8.0, 0.0, 100.0)
+            }
+            "tech_ceramics" -> {
+                planet.stability = SimConstants.clampf(planet.stability + 12.0, 0.0, 100.0)
+                planet.societyUnity = SimConstants.clampf(planet.societyUnity + 14.0, 0.0, 100.0)
+            }
+            "tech_villages" -> {
+                planet.groundDefense = (planet.groundDefense + 1).coerceAtMost(10)
+                planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.10, 0.1, 3.0)
+            }
+            "tech_metallurgy" -> {
+                planet.groundDefense = (planet.groundDefense + 1).coerceAtMost(10)
             }
             "tech_writing" -> {
-                planet.societyUnity = SimConstants.clampf(planet.societyUnity + 12.0, 0.0, 100.0)
-                planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.14, 0.1, 3.0)
-            }
-            "tech_observatories" -> {
-                planet.societyUnity = SimConstants.clampf(planet.societyUnity + 8.0, 0.0, 100.0)
-                val astroBonus = if (planet.hasRings || planet.moonCount >= 2) 0.18 else 0.12
-                planet.scienceRate = SimConstants.clampf(planet.scienceRate + astroBonus, 0.1, 3.0)
-            }
-            "tech_steam_engines" -> {
-                planet.pollution = SimConstants.clampf(planet.pollution + 10.0, 0.0, 100.0)
-                planet.techLevel = (planet.techLevel + 8.0).coerceAtMost(100.0)
-            }
-            "tech_scrubbers" -> {
-                planet.pollution = SimConstants.clampf(planet.pollution - 24.0, 0.0, 100.0)
-                planet.stability = SimConstants.clampf(planet.stability + 8.0, 0.0, 100.0)
-            }
-            "tech_planetary_grid" -> {
                 planet.societyUnity = SimConstants.clampf(planet.societyUnity + 10.0, 0.0, 100.0)
                 planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.15, 0.1, 3.0)
-                planet.techLevel = (planet.techLevel + 6.0).coerceAtMost(100.0)
             }
-            "tech_biotech_vaults" -> {
-                planet.species.forEach { sp ->
-                    if (!sp.extinct) {
-                        sp.sigma = (sp.sigma + 14.0).coerceAtMost(95.0)
-                        sp.refugeCap = (sp.refugeCap + 140.0).coerceAtMost(750.0)
-                        sp.refugeProtection = (sp.refugeProtection + 0.08).coerceAtMost(0.95)
-                    }
+            "tech_navigation" -> {
+                planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.10, 0.1, 3.0)
+                state.planets.filter { !it.isPlayerControlled && it.diplomacyState != "UNCONTACTED" }.forEach {
+                    it.diplomaticRelation = (it.diplomaticRelation + 12).coerceIn(0, 100)
                 }
+            }
+            "tech_aqueducts" -> {
+                planet.stability = SimConstants.clampf(planet.stability + 12.0, 0.0, 100.0)
+                planet.pollution = SimConstants.clampf(planet.pollution - 8.0, 0.0, 100.0)
+            }
+            "tech_guilds" -> {
+                planet.societyUnity = SimConstants.clampf(planet.societyUnity + 10.0, 0.0, 100.0)
+                planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.12, 0.1, 3.0)
+            }
+            "tech_printing_press" -> {
+                planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.18, 0.1, 3.0)
+                planet.stageProgress = (planet.stageProgress + 18.0).coerceAtMost(100.0)
+            }
+            "tech_cartography" -> {
+                planet.stability = SimConstants.clampf(planet.stability + 8.0, 0.0, 100.0)
+            }
+            "tech_observatories" -> {
+                planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.22, 0.1, 3.0)
+            }
+            "tech_steam_engines" -> {
+                planet.pollution = SimConstants.clampf(planet.pollution + 16.0, 0.0, 100.0)
+            }
+            "tech_steel_rail" -> {
                 planet.stability = SimConstants.clampf(planet.stability + 10.0, 0.0, 100.0)
-                planet.addTrait("Bóvedas Genéticas")
+            }
+            "tech_vaccines" -> {
+                planet.societyUnity = SimConstants.clampf(planet.societyUnity + 14.0, 0.0, 100.0)
+                planet.stability = SimConstants.clampf(planet.stability + 14.0, 0.0, 100.0)
+                planet.floraLevel = SimConstants.clampf(planet.floraLevel + 10.0, 0.0, 100.0)
+            }
+            "tech_electricity" -> {
+                planet.pollution = SimConstants.clampf(planet.pollution - 8.0, 0.0, 100.0)
+                planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.14, 0.1, 3.0)
+            }
+            "tech_scrubbers" -> {
+                planet.pollution = SimConstants.clampf(planet.pollution - 22.0, 0.0, 100.0)
+                planet.stability = SimConstants.clampf(planet.stability + 10.0, 0.0, 100.0)
+            }
+            "tech_fission_grid" -> {
+                planet.pollution = SimConstants.clampf(planet.pollution - 14.0, 0.0, 100.0)
+            }
+            "tech_planetary_grid" -> {
+                planet.satellites = (planet.satellites + 2).coerceAtMost(12)
+                planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.18, 0.1, 3.0)
+            }
+            "infra_genome_vault" -> {
+                planet.stability = SimConstants.clampf(planet.stability + 18.0, 0.0, 100.0)
+                planet.species.forEach { if (!it.extinct) it.refugeCap = (it.refugeCap + 110.0).coerceAtMost(800.0) }
+            }
+            "tech_cellular_medicine" -> {
+                planet.societyUnity = SimConstants.clampf(planet.societyUnity + 18.0, 0.0, 100.0)
+                planet.stability = SimConstants.clampf(planet.stability + 14.0, 0.0, 100.0)
+            }
+            "tech_bio_domes" -> {
+                planet.pollution = SimConstants.clampf(planet.pollution - 18.0, 0.0, 100.0)
+                planet.floraLevel = SimConstants.clampf(planet.floraLevel + 14.0, 0.0, 100.0)
             }
             "tech_clean_geo" -> {
-                planet.pollution = SimConstants.clampf(planet.pollution - 22.0, 0.0, 100.0)
-                planet.stability = SimConstants.clampf(planet.stability + 18.0, 0.0, 100.0)
-                planet.species.forEach { sp ->
-                    if (!sp.extinct) {
-                        sp.refugeCap = (sp.refugeCap + 120.0).coerceAtMost(750.0)
-                    }
-                }
+                planet.pollution = SimConstants.clampf(planet.pollution - 25.0, 0.0, 100.0)
+                planet.stability = SimConstants.clampf(planet.stability + 14.0, 0.0, 100.0)
+            }
+            "tech_orbital_rocketry" -> {
+                planet.satellites = (planet.satellites + 3).coerceAtMost(12)
+                planet.orbitalStations = (planet.orbitalStations + 1).coerceAtMost(8)
             }
             "tech_orbital_mirrors" -> {
-                planet.stability = SimConstants.clampf(planet.stability + 15.0, 0.0, 100.0)
-                planet.techLevel = (planet.techLevel + 6.0).coerceAtMost(100.0)
+                planet.stability = SimConstants.clampf(planet.stability + 12.0, 0.0, 100.0)
+            }
+            "tech_asteroid_mining" -> {
+                planet.pollution = SimConstants.clampf(planet.pollution - 22.0, 0.0, 100.0)
+                planet.ships = (planet.ships + 1).coerceAtMost(8)
+            }
+            "tech_orbital_shield" -> {
+                planet.orbitalDefense = (planet.orbitalDefense + 2).coerceAtMost(10)
             }
             "tech_magneto_elevator" -> {
-                planet.magneticField = SimConstants.clampf(planet.magneticField + 30.0, 0.0, 100.0)
-                planet.radiation = SimConstants.clampf(planet.radiation * 0.55, 0.0, 100.0)
-                planet.satellites = (planet.satellites + 3).coerceAtMost(12)
-                planet.techLevel = (planet.techLevel + 8.0).coerceAtMost(100.0)
+                planet.satellites = (planet.satellites + 2).coerceAtMost(12)
+                planet.stability = SimConstants.clampf(planet.stability + 12.0, 0.0, 100.0)
+            }
+            "tech_dyson_lattice" -> {
+                state.dysonSegments = (state.dysonSegments + 1).coerceAtMost(12)
+                planet.stellarEnergy = (planet.stellarEnergy + 2200.0).coerceAtMost(1e12)
             }
             "tech_fusion_ark" -> {
+                planet.ships = (planet.ships + 4).coerceAtMost(8)
+            }
+            "tech_interstellar_beacon" -> {
+                planet.societyUnity = SimConstants.clampf(planet.societyUnity + 18.0, 0.0, 100.0)
                 planet.ships = (planet.ships + 2).coerceAtMost(8)
-                planet.stability = SimConstants.clampf(planet.stability + 15.0, 0.0, 100.0)
-                planet.techLevel = 100.0
-                planet.addTrait("Flota de Fusión")
             }
         }
 
-        val tag = when (tech.phase) {
-            ProgressionPhase.INFRASTRUCTURE -> "Infraestructura"
-            ProgressionPhase.BIOLOGY -> "Biología"
-            ProgressionPhase.TECHNOLOGY -> "Cultura"
+        val msg = when (node.phase) {
+            ProgressionPhase.PLANETARY_FORCES -> "Era ${state.epoch}: Fuerza planetaria «${node.name}» aplicada"
+            ProgressionPhase.BIOLOGY -> "Era ${state.epoch}: Rasgo evolutivo «${node.name}» fijado"
+            ProgressionPhase.SOCIETY -> "Era ${state.epoch}: Avance «${node.name}» completado"
         }
-        val logEntry = "Era ${state.epoch} [$tag]: Desbloqueada «${tech.name}»"
-        SimEngine.appendPlanetEvent(planet, logEntry)
-        SimEngine.appendGlobalEvent(state, logEntry)
-        return true to "Desbloqueada: ${tech.name}"
+        SimEngine.appendPlanetEvent(planet, msg)
+        SimEngine.appendGlobalEvent(state, msg)
+        state.stars.firstOrNull()?.let { SimEngine.updateArchetypeAndCivilization(state, it, planet, logEvents = false) }
+        SimEngine.evaluateCodex(state)
+        return true to msg
+    }
+
+    fun milestoneBadgeText(phase: ProgressionPhase): String = when (phase) {
+        ProgressionPhase.PLANETARY_FORCES -> "Planeta"
+        ProgressionPhase.BIOLOGY -> "Biología"
+        ProgressionPhase.SOCIETY -> "Sociedad"
     }
 }

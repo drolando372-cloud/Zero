@@ -28,9 +28,11 @@ import com.example.ui.AppTab
 import com.example.ui.ViewMode
 import com.example.ui.ZeroEpochUiState
 import com.example.ui.ZeroEpochViewModel
+import com.example.ui.screens.CivilizationWorkspaceScreen
 import com.example.ui.screens.GenesisScreen
 import com.example.ui.screens.SandboxScreen
 import com.example.ui.screens.TelemetryScreen
+import com.example.ui.screens.TreeWorkspaceScreen
 import com.example.ui.theme.CosmicVoid
 import com.example.ui.theme.ZeroEpochTheme
 import kotlinx.coroutines.flow.collectLatest
@@ -100,11 +102,7 @@ private fun ZeroEpochApp(viewModel: ZeroEpochViewModel) {
                 onBackToStar = { viewModel.goToGenesisStep(1) },
                 onSelectPlanet = { viewModel.selectGenesisPlanet(it) },
                 onDistanceChange = { viewModel.setGenesisDistance(it) },
-                onToggleAsMoon = { viewModel.setGenesisAsMoon(it) },
                 onSelectSize = { viewModel.setGenesisSize(it) },
-                onSelectMoons = { viewModel.setGenesisMoons(it) },
-                onToggleRings = { viewModel.setGenesisHasRings(it) },
-                onSelectMagnetic = { viewModel.setGenesisMagnetic(it) },
                 onSelectNeighbors = { viewModel.setGenesisNeighbors(it) },
                 onStartEraZero = { viewModel.confirmGenesis() },
                 onLoadSaved = { viewModel.loadWorldJson(context) }
@@ -149,9 +147,16 @@ private fun TabContent(
                 onSelectBody = { viewModel.selectBody(it) },
                 onSetViewMode = { viewModel.setViewMode(it) },
                 onOpenTelemetry = { viewModel.selectTab(AppTab.TELEMETRY) },
+                onOpenBioTree = { viewModel.selectTab(AppTab.BIO_TREE) },
+                onOpenCivTree = { viewModel.selectTab(AppTab.CIV_TREE) },
+                onOpenCivHub = { viewModel.selectTab(AppTab.CIV_HUB) },
+                onToggleSummary = { viewModel.toggleSummarySheet() },
+                onDismissSummary = { viewModel.dismissSummarySheet() },
                 onToggleAudio = { viewModel.toggleAudio() },
                 onOpenGenesis = { viewModel.openGenesis() },
                 onOpenTutorial = { viewModel.openTutorial() },
+                onSelectTutorialStep = { viewModel.setTutorialStep(it) },
+                onNextTutorialStep = { viewModel.nextTutorialStep() },
                 onDismissTutorial = { viewModel.dismissTutorial() },
                 onZoomIn = { viewModel.zoomIn() },
                 onZoomOut = { viewModel.zoomOut() },
@@ -160,24 +165,15 @@ private fun TabContent(
                 onSelectInspectorTab = { viewModel.selectInspectorTab(it) },
                 onToggleInspectorCollapsed = { viewModel.toggleInspectorCollapsed() },
                 onResolveDilemma = { viewModel.resolveDilemmaChoice(it) },
-                onThermalCalibrate = { viewModel.calibrateThermalSelectedPlanet() },
-                onTectonicFault = { viewModel.triggerTectonicOutgassingSelectedPlanet() },
-                onMagneticPulse = { viewModel.magneticPulseSelectedPlanet() },
-                onAddWater = { viewModel.addWaterSelectedPlanet() },
-                onEnrichAtmosphere = { viewModel.enrichAtmosphereSelectedPlanet() },
-                onStabilize = { viewModel.stabilizeSelectedPlanet() },
+                onDismissOutcome = { viewModel.dismissOutcomeResolution() },
+                onAdjustFacility = { id, delta -> viewModel.adjustFacility(id, delta) },
                 onSeedLife = { viewModel.seedLifeSelectedPlanet() },
                 onConfirmSeedLife = { viewModel.confirmSeedLife(it) },
                 onDismissBranchPicker = { viewModel.dismissBranchPicker() },
                 onDiversifyNiche = { viewModel.diversifyNicheSelectedPlanet() },
                 onReinforceGenomes = { viewModel.reinforceGenomesSelectedPlanet() },
-                onBoostMutation = { viewModel.boostMutationSelectedPlanet() },
-                onBioBalance = { viewModel.bioBalanceSelectedPlanet() },
-                onFertilizeBiosphere = { viewModel.fertilizeSelectedPlanet() },
                 onCivicAccord = { viewModel.civicAccordSelectedPlanet() },
                 onEcoTransition = { viewModel.ecoTransitionSelectedPlanet() },
-                onSymposium = { viewModel.symposiumSelectedPlanet() },
-                onOrbitalClimate = { viewModel.orbitalClimateSelectedPlanet() },
                 onPurchaseTech = { viewModel.purchaseTech(it) },
                 onAscendMilestone = { viewModel.ascendStageSelectedPlanet() },
                 onEvolveSpecies = { viewModel.evolveSpeciesSelectedPlanet(it) },
@@ -202,6 +198,44 @@ private fun TabContent(
                 },
                 onSave = { viewModel.saveWorldJson(context) },
                 onLoad = { viewModel.loadWorldJson(context) }
+            )
+
+            AppTab.BIO_TREE -> TreeWorkspaceScreen(
+                uiState = uiState,
+                isSocietyMode = false,
+                onSwitchMode = { isSociety ->
+                    viewModel.selectTab(if (isSociety) AppTab.CIV_TREE else AppTab.BIO_TREE)
+                },
+                onPurchaseTech = { viewModel.purchaseTech(it) },
+                onBackToPlanet = { viewModel.selectTab(AppTab.SANDBOX) }
+            )
+
+            AppTab.CIV_TREE -> TreeWorkspaceScreen(
+                uiState = uiState,
+                isSocietyMode = true,
+                onSwitchMode = { isSociety ->
+                    viewModel.selectTab(if (isSociety) AppTab.CIV_TREE else AppTab.BIO_TREE)
+                },
+                onPurchaseTech = { viewModel.purchaseTech(it) },
+                onBackToPlanet = { viewModel.selectTab(AppTab.SANDBOX) }
+            )
+
+            AppTab.CIV_HUB -> CivilizationWorkspaceScreen(
+                uiState = uiState,
+                onAdoptDoctrine = { viewModel.adoptDoctrine(it) },
+                onFoundCity = { viewModel.foundCity() },
+                onConstructBuilding = { viewModel.constructBuilding(it) },
+                onContactNeighbor = { viewModel.contactNeighbor(it) },
+                onTradeNeighbor = { viewModel.tradeNeighbor(it) },
+                onExchangeTechNeighbor = { viewModel.exchangeTechNeighbor(it) },
+                onAllianceNeighbor = { viewModel.allianceNeighbor(it) },
+                onDeclareWarNeighbor = { viewModel.declareWarNeighbor(it) },
+                onLaunchWeapon = { targetId, weapon -> viewModel.launchWeaponOnNeighbor(targetId, weapon) },
+                onSelectPlanetBody = {
+                    viewModel.selectBody(it)
+                    viewModel.selectTab(AppTab.SANDBOX)
+                },
+                onBackToPlanet = { viewModel.selectTab(AppTab.SANDBOX) }
             )
 
             AppTab.TELEMETRY -> TelemetryScreen(

@@ -211,130 +211,130 @@ enum class ExoplanetPreset(
 ) {
     ROCKY(
         id = "ROCKY",
-        label = "Rocoso",
-        shortDesc = "Corteza sólida y equilibrio clásico.",
-        pros = "Fácil adaptación y recursos minerales.",
-        cons = "Vulnerable a impactos y clima extremo.",
+        label = "Rocoso Estéril",
+        shortDesc = "Corteza desolada llena de cráteres y atmósfera tenue.",
+        pros = "Órbita templada y vetas ricas en minerales.",
+        cons = "Sin océanos ni escudo fuerte al inicio; requiere terraformación.",
         defaultDistanceAu = 1.00,
         radiusRel = 1.00,
-        gravity = 1.00,
-        atmosphere = 0.92,
-        waterResources = 54.0,
-        greenhouse = 0.85,
-        geoHeat = 82.0,
-        albedo = 0.30,
+        gravity = 0.92,
+        atmosphere = 0.14,
+        waterResources = 6.0,
+        greenhouse = 0.45,
+        geoHeat = 76.0,
+        albedo = 0.34,
         hasRings = false,
-        moonCount = 1,
+        moonCount = 0,
         canHaveSurfaceLife = true,
         defaultSpeciesName = "Colonia Primordial",
         refugeType = "CAVE",
-        magneticField = 72.0,
-        tectonics = 58.0,
-        oxygenPct = 1.2,
-        planetTrait = "Continentes Ricos"
+        magneticField = 30.0,
+        tectonics = 48.0,
+        oxygenPct = 0.0,
+        planetTrait = "Corteza Cruda"
     ),
     OCEAN(
         id = "OCEAN",
         label = "Mundo Océano",
-        shortDesc = "Cubierto por mares globales profundos.",
-        pros = "Alta estabilidad térmica y abundancia biológica.",
-        cons = "Poca tierra firme dificulta industria temprana.",
+        shortDesc = "Mares profundos y bruma helada sin continentes.",
+        pros = "Abundancia de agua líquida e inercia térmica.",
+        cons = "Presión baja inicial y poca tierra firme para metrópolis.",
         defaultDistanceAu = 1.08,
         radiusRel = 1.08,
         gravity = 0.94,
-        atmosphere = 1.15,
-        waterResources = 90.0,
-        greenhouse = 0.92,
-        geoHeat = 92.0,
-        albedo = 0.24,
+        atmosphere = 0.34,
+        waterResources = 82.0,
+        greenhouse = 0.62,
+        geoHeat = 84.0,
+        albedo = 0.28,
         hasRings = false,
-        moonCount = 1,
+        moonCount = 0,
         canHaveSurfaceLife = true,
         defaultSpeciesName = "Arrecife Pelágico",
         refugeType = "HYDROTHERMAL",
-        magneticField = 68.0,
-        tectonics = 62.0,
-        oxygenPct = 1.8,
+        magneticField = 34.0,
+        tectonics = 56.0,
+        oxygenPct = 0.2,
         planetTrait = "Océanos Eternos"
     ),
     ARID(
         id = "ARID",
         label = "Super-Árido",
-        shortDesc = "Desiertos vastos y oasis subterráneos.",
-        pros = "Atmósfera seca y rápida ingenierización.",
-        cons = "Escasez hídrica crítica.",
-        defaultDistanceAu = 0.84,
-        radiusRel = 0.92,
-        gravity = 0.88,
-        atmosphere = 0.65,
-        waterResources = 20.0,
-        greenhouse = 0.78,
-        geoHeat = 90.0,
+        shortDesc = "Desiertos rojos, cañones secos y cielo polvoriento.",
+        pros = "Fácil de calentar y rico en óxidos metálicos.",
+        cons = "Agua casi inexistente y atmósfera frágil.",
+        defaultDistanceAu = 0.86,
+        radiusRel = 0.88,
+        gravity = 0.78,
+        atmosphere = 0.11,
+        waterResources = 3.0,
+        greenhouse = 0.52,
+        geoHeat = 82.0,
         albedo = 0.38,
         hasRings = false,
         moonCount = 0,
         canHaveSurfaceLife = true,
         defaultSpeciesName = "Raíces de Arena",
         refugeType = "CAVE",
-        magneticField = 46.0,
-        tectonics = 42.0,
-        oxygenPct = 0.8,
+        magneticField = 22.0,
+        tectonics = 38.0,
+        oxygenPct = 0.0,
         planetTrait = "Nómadas del Polvo"
     ),
     ICE(
         id = "ICE",
         label = "Helado/Subglacial",
-        shortDesc = "Coraza de hielo sobre océano interno.",
-        pros = "Excelente refugio bajo la corteza.",
-        cons = "Crecimiento lento sin calor solar.",
+        shortDesc = "Coraza blanca congelada sobre un océano profundo.",
+        pros = "Gran reserva de agua bajo el hielo.",
+        cons = "Frío extremo y atmósfera mínima al principio.",
         defaultDistanceAu = 1.56,
         radiusRel = 0.95,
         gravity = 0.78,
-        atmosphere = 0.58,
-        waterResources = 86.0,
-        greenhouse = 0.50,
-        geoHeat = 112.0,
-        albedo = 0.62,
-        hasRings = true,
-        moonCount = 1,
+        atmosphere = 0.16,
+        waterResources = 36.0,
+        greenhouse = 0.38,
+        geoHeat = 74.0,
+        albedo = 0.64,
+        hasRings = false,
+        moonCount = 0,
         canHaveSurfaceLife = true,
         defaultSpeciesName = "Medusas Subglaciales",
         refugeType = "POLAR",
-        magneticField = 60.0,
-        tectonics = 64.0,
-        oxygenPct = 1.0,
+        magneticField = 26.0,
+        tectonics = 58.0,
+        oxygenPct = 0.0,
         planetTrait = "Bóveda Glacial"
     ),
     SUPER_EARTH(
         id = "SUPER_EARTH",
         label = "Super-Tierra",
-        shortDesc = "Mundo masivo de alta gravedad.",
-        pros = "Atmósfera densa y escudo magnético potente.",
-        cons = "Gravedad alta dificulta salir al espacio.",
+        shortDesc = "Planeta masivo con presión sofocante y alta gravedad.",
+        pros = "Núcleo activo y atmósfera densa.",
+        cons = "Exceso de gases invernadero y difícil salida orbital.",
         defaultDistanceAu = 1.15,
         radiusRel = 1.24,
         gravity = 1.85,
-        atmosphere = 1.55,
-        waterResources = 66.0,
-        greenhouse = 1.10,
+        atmosphere = 1.65,
+        waterResources = 18.0,
+        greenhouse = 1.35,
         geoHeat = 122.0,
         albedo = 0.32,
         hasRings = false,
-        moonCount = 2,
+        moonCount = 1,
         canHaveSurfaceLife = true,
         defaultSpeciesName = "Fauna Densa",
         refugeType = "HYDROTHERMAL",
-        magneticField = 90.0,
+        magneticField = 54.0,
         tectonics = 78.0,
-        oxygenPct = 1.5,
+        oxygenPct = 0.2,
         planetTrait = "Gravedad Titánica"
     ),
     GAS_GIANT(
         id = "GAS_GIANT",
         label = "Gigante Gaseoso",
-        shortDesc = "Sin vida superficial; aporta lunas y escudo.",
-        pros = "Reduce impactos de meteoritos y tiene lunas.",
-        cons = "No sostiene civilización en superficie.",
+        shortDesc = "Sin vida superficial; aporta lunas y escudo orbital.",
+        pros = "Reduce impactos de meteoritos en la vecindad.",
+        cons = "No sostiene civilización ni biosfera en superficie.",
         defaultDistanceAu = 2.35,
         radiusRel = 1.48,
         gravity = 2.80,
@@ -356,25 +356,25 @@ enum class ExoplanetPreset(
     VOLCANIC(
         id = "VOLCANIC",
         label = "Mundo Volcánico",
-        shortDesc = "Geotermia intensa y fumarolas minerales.",
-        pros = "Sobrevive incluso sin luz solar.",
-        cons = "Inestabilidad térmica constante.",
+        shortDesc = "Calderas ardientes, lava expuesta y cielos sulfurosos.",
+        pros = "Energía geotérmica constante incluso lejos del sol.",
+        cons = "Calor extremo e inestabilidad sísmica.",
         defaultDistanceAu = 0.64,
         radiusRel = 0.90,
         gravity = 1.18,
-        atmosphere = 1.35,
-        waterResources = 26.0,
-        greenhouse = 1.18,
-        geoHeat = 152.0,
-        albedo = 0.22,
+        atmosphere = 0.48,
+        waterResources = 4.0,
+        greenhouse = 1.24,
+        geoHeat = 164.0,
+        albedo = 0.20,
         hasRings = false,
         moonCount = 0,
         canHaveSurfaceLife = true,
         defaultSpeciesName = "Termófilos de Magma",
         refugeType = "HYDROTHERMAL",
-        magneticField = 64.0,
+        magneticField = 32.0,
         tectonics = 92.0,
-        oxygenPct = 0.4,
+        oxygenPct = 0.0,
         planetTrait = "Corazón de Magma"
     );
 
@@ -382,6 +382,91 @@ enum class ExoplanetPreset(
         fun fromId(id: String): ExoplanetPreset =
             entries.firstOrNull { it.id == id } ?: ROCKY
     }
+}
+
+data class FacilityDef(
+    val id: String,
+    val name: String,
+    val metricTarget: String,
+    val rateSummary: String,
+    val description: String,
+    val maxLevel: Int = 5,
+    val baseBiomassCost: Double = 30.0
+) {
+    fun biomassCostForLevel(nextLevel: Int): Double = when (nextLevel) {
+        1 -> 0.0 // Nivel 1 básico siempre accesible en Era 0 estéril sin bloqueo
+        2 -> baseBiomassCost
+        3 -> baseBiomassCost * 3.8
+        4 -> baseBiomassCost * 14.0
+        else -> baseBiomassCost * 52.0
+    }
+
+    fun cultureCostForLevel(nextLevel: Int): Double = 0.0
+}
+
+object SimFacilities {
+    val all: List<FacilityDef> = listOf(
+        FacilityDef(
+            id = "fac_heating",
+            name = "Calefactor Geotérmico",
+            metricTarget = "Temperatura",
+            rateSummary = "+4.5 °C / era · +0.01 bar",
+            description = "Perforaciones profundas liberan calor interno gradualmente cada era.",
+            baseBiomassCost = 28.0
+        ),
+        FacilityDef(
+            id = "fac_cooling",
+            name = "Radiadores Termo-Orbitales",
+            metricTarget = "Temperatura",
+            rateSummary = "-4.5 °C / era",
+            description = "Disipan exceso térmico al vacío para evitar evaporación oceánica.",
+            baseBiomassCost = 28.0
+        ),
+        FacilityDef(
+            id = "fac_pressurizer",
+            name = "Presurizador Atmosférico",
+            metricTarget = "Presión",
+            rateSummary = "+0.06 bar / era · +1.1 °C",
+            description = "Vaporiza silicatos y nitratos retenidos para espesar el cielo.",
+            baseBiomassCost = 32.0
+        ),
+        FacilityDef(
+            id = "fac_carbon_sink",
+            name = "Fijador de Carbono y Smog",
+            metricTarget = "Presión / Aire",
+            rateSummary = "-0.05 bar / era · -1.8% Polución",
+            description = "Secuestra gases densos e impurezas en carbonatos minerales.",
+            baseBiomassCost = 36.0
+        ),
+        FacilityDef(
+            id = "fac_water_seeder",
+            name = "Condensador Hídrico",
+            metricTarget = "Agua",
+            rateSummary = "+2.6% Agua / era",
+            description = "Extrae hielo del subsuelo y microcometas para llenar cuencas.",
+            baseBiomassCost = 30.0
+        ),
+        FacilityDef(
+            id = "fac_o2_generator",
+            name = "Fotobiorreactor de Oxígeno",
+            metricTarget = "Oxígeno",
+            rateSummary = "+0.95% O₂ / era",
+            description = "Sintetiza O₂ respirable a ritmo constante para fauna y metrópolis.",
+            baseBiomassCost = 42.0
+        ),
+        FacilityDef(
+            id = "fac_magneto_coil",
+            name = "Inductor Magnético",
+            metricTarget = "Escudo",
+            rateSummary = "+2.4% Escudo Mag. / era",
+            description = "Estabiliza el escudo planetario contra tormentas y pérdida atmosférica.",
+            baseBiomassCost = 34.0
+        )
+    )
+
+    private val byId = all.associateBy { it.id }
+
+    fun getById(id: String): FacilityDef? = byId[id]
 }
 
 data class CraterMark(
@@ -446,7 +531,9 @@ data class DilemmaChoice(
     val id: String,
     val label: String,
     val summary: String,
-    val isRisky: Boolean = false
+    val isRisky: Boolean = false,
+    val riskLabel: String = "",
+    val intentTag: String = ""
 )
 
 data class SimDilemma(
@@ -456,7 +543,18 @@ data class SimDilemma(
     val narrative: String,
     val choices: List<DilemmaChoice>,
     val targetCondition: String = "CLIMA", // HEAT, COLD, STORM, TECTONIC, METEOR, RADIATION, POLLUTION, BLOOM, COSMOS, SOCIETY
-    val affectedLifeHint: String = "" // MICROBE, ALGAE, FLORA, DINOSAUR, CIVILIZATION
+    val affectedLifeHint: String = "", // MICROBE, ALGAE, FLORA, DINOSAUR, CIVILIZATION
+    val loreContext: String = ""
+)
+
+data class DilemmaResolution(
+    val dilemmaTitle: String,
+    val choiceLabel: String,
+    val headline: String,
+    val narrative: String,
+    val deltasText: List<String>,
+    val outcomeTier: String, // SUCCESS, NEUTRAL, HAZARD
+    val vfxTypeName: String = "SHIELD"
 )
 
 data class StageMilestoneStatus(
@@ -753,6 +851,11 @@ data class PlanetData(
     var groundDefense: Int = 0,
     var combatFleet: Int = 0,
     var attackCooldown: Int = 0,
+    var tempDriftPerEra: Double = 0.0,
+    var atmDriftPerEra: Double = 0.0,
+    var waterDriftPerEra: Double = 0.0,
+    var o2DriftPerEra: Double = 0.0,
+    val facilities: MutableMap<String, Int> = mutableMapOf(),
     val unlockedTechs: MutableList<String> = mutableListOf(),
     val buildings: MutableList<String> = mutableListOf(),
     val cities: MutableList<CityData> = mutableListOf(),
@@ -851,6 +954,7 @@ data class PlanetData(
         "ground_defense" to groundDefense.coerceIn(0, 10),
         "combat_fleet" to combatFleet.coerceIn(0, 24),
         "attack_cooldown" to attackCooldown.coerceAtLeast(0),
+        "facilities" to facilities.mapValues { it.value.coerceIn(0, 8) },
         "unlocked_techs" to unlockedTechs.toList(),
         "buildings" to buildings.toList(),
         "cities" to cities.map { it.toDict() },
@@ -870,6 +974,14 @@ data class PlanetData(
             val rawCraters = d["craters"] as? List<*> ?: emptyList<Any>()
             val rawScars = d["tectonic_scars"] as? List<*> ?: emptyList<Any>()
             val rawCities = d["cities"] as? List<*> ?: emptyList<Any>()
+            val rawFacilities = d["facilities"] as? Map<*, *> ?: emptyMap<Any, Any>()
+            val parsedFacilities = linkedMapOf<String, Int>()
+            rawFacilities.forEach { (k, v) ->
+                if (k != null) {
+                    val lvl = SimConstants.safeDouble(v, 0.0).toInt().coerceIn(0, 8)
+                    if (lvl > 0) parsedFacilities[k.toString()] = lvl
+                }
+            }
             return PlanetData(
                 id = d["id"]?.toString() ?: "",
                 name = d["name"]?.toString() ?: "",
@@ -942,6 +1054,7 @@ data class PlanetData(
                 groundDefense = SimConstants.safeDouble(d["ground_defense"], 0.0).toInt().coerceIn(0, 10),
                 combatFleet = SimConstants.safeDouble(d["combat_fleet"], 0.0).toInt().coerceIn(0, 24),
                 attackCooldown = SimConstants.safeDouble(d["attack_cooldown"], 0.0).toInt().coerceAtLeast(0),
+                facilities = parsedFacilities,
                 unlockedTechs = SimConstants.safeStringList(d["unlocked_techs"]),
                 buildings = SimConstants.safeStringList(d["buildings"]),
                 cities = rawCities.mapNotNull { (it as? Map<String, Any?>)?.let(CityData::fromDict) }.toMutableList(),

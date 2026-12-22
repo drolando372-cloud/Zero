@@ -858,47 +858,123 @@ object SimDilemmas {
         )
     ).associateBy { it.id }
 
+    private fun qualitativeSummary(choice: DilemmaChoice): String {
+        val raw = choice.summary
+        // Ocultamos fórmulas numéricas antes de elegir para mantener incertidumbre real
+        return when {
+            choice.intentTag.isNotBlank() -> choice.intentTag
+            raw.contains("cráter", ignoreCase = true) || raw.contains("Impacto", ignoreCase = true) ->
+                "Atrae el cuerpo hacia la superficie; alto potencial hídrico/mineral, pero riesgo de impacto."
+            raw.contains("Polución", ignoreCase = true) && raw.contains("+") ->
+                "Acelera el desarrollo técnico y el crecimiento a costa de emisiones atmosféricas."
+            raw.contains("Estab", ignoreCase = true) && raw.contains("-") ->
+                "Apuesta agresiva de progreso acelerado que tensiona el equilibrio actual del mundo."
+            raw.contains("Unidad", ignoreCase = true) && raw.contains("-") ->
+                "Prioriza resultados rápidos aunque genere fractura o malestar entre facciones."
+            raw.contains("Escudo", ignoreCase = true) || raw.contains("ozono", ignoreCase = true) ->
+                "Refuerza las defensas planetarias contra radiación y erosión atmosférica."
+            raw.contains("Agua", ignoreCase = true) ->
+                "Busca incrementar las reservas hídricas y estabilizar cuencas marinas."
+            raw.contains("O₂", ignoreCase = true) || raw.contains("Flora", ignoreCase = true) ->
+                "Impulsa la cubierta viva, el oxígeno atmosférico y la producción orgánica."
+            raw.contains("Cultura", ignoreCase = true) || raw.contains("Progreso", ignoreCase = true) ->
+                "Orienta los esfuerzos hacia la síntesis, el conocimiento y el salto evolutivo."
+            else -> "Medida moderada orientada a sostener la estabilidad de la biosfera."
+        }
+    }
+
+    private fun qualitativeRisk(choice: DilemmaChoice): String {
+        if (choice.riskLabel.isNotBlank()) return choice.riskLabel
+        val s = choice.summary
+        return when {
+            choice.isRisky -> "Riesgo Alto · Resultado incierto"
+            s.contains("cráter", ignoreCase = true) || s.contains("-") -> "Riesgo Moderado · Depende del planeta"
+            else -> "Cauteloso · Alta fiabilidad"
+        }
+    }
+
     private fun enrichMeta(d: SimDilemma): SimDilemma {
-        if (d.targetCondition != "CLIMA" && d.affectedLifeHint.isNotBlank()) return d
-        val (cond, lifeHint) = when (d.id) {
+        val (cond, lifeHint, dossier) = when (d.id) {
             "red_superflare", "blue_uv_burst", "magnetic_reversal", "polar_aurora_storm",
             "weak_mag_solar_strip", "strong_mag_compass", "small_gas_escape",
-            "gamma_ray_burst", "coronal_ejection", "mag_pole_collapse" ->
-                "RADIATION" to "Escudo magnético y membranas celulares"
+            "gamma_ray_burst", "coronal_ejection", "mag_pole_collapse" -> Triple(
+                "RADIATION",
+                "Escudo magnético y membranas celulares",
+                "Registro de Sonda Magnetosférica: El flujo de partículas cargadas interactúa directamente con la intensidad del núcleo férreo y el espesor atmosférico. Una defensa débil puede erosionar el aire o provocar mutaciones impredecibles."
+            )
             "remnant_vent_fade", "volcanic_caldera", "volcanic_obsidian_shelf",
-            "continental_drift", "rocky_mineral_vein", "small_core_cooling", "supervolcano_trapp" ->
-                "TECTONIC" to "Litósfera, fumarolas y fauna termófila"
+            "continental_drift", "rocky_mineral_vein", "small_core_cooling", "supervolcano_trapp" -> Triple(
+                "TECTONIC",
+                "Litósfera, fumarolas y fauna termófila",
+                "Informe Sismológico Profundo: Las tensiones en el manto liberan energía geotérmica y gases primordiales. Gestionar estas fracturas define si el planeta se enfría en silencio o renueva su atmósfera entre cenizas."
+            )
             "ice_shell_rift", "ice_cryovolcano", "orange_long_winter",
-            "ring_ice_rain", "ring_winter_shadow", "sudden_snowball" ->
-                "COLD" to "Mares subglaciales y especies criofílicas"
+            "ring_ice_rain", "ring_winter_shadow", "sudden_snowball" -> Triple(
+                "COLD",
+                "Mares subglaciales y especies criofílicas",
+                "Expediente Criogénico: Las bajas temperaturas aumentan el albedo superficial, reflejando luz al espacio. Sin gases invernadero ni calor interno suficiente, las placas de hielo tienden a expandirse sin freno."
+            )
             "ocean_hypercyclone", "rogue_moon_tides", "multi_moon_resonance",
-            "multi_moon_eclipse", "no_moon_tilt", "no_moon_calm_seas" ->
-                "STORM" to "Corrientes oceánicas y hábitats costeros"
-            "arid_great_drought", "greenhouse_feedback", "industrial_energy", "giant_pressure_crush" ->
-                "HEAT" to "Atmósfera, acuíferos y flora superficial"
+            "multi_moon_eclipse", "no_moon_tilt", "no_moon_calm_seas" -> Triple(
+                "STORM",
+                "Corrientes oceánicas y hábitats costeros",
+                "Observatorio Gravitatorio-Oceánico: Las fuerzas de marea redistribuyen calor y nutrientes desde el abismo hacia las plataformas costeras, alterando la estabilidad de cada nicho."
+            )
+            "arid_great_drought", "greenhouse_feedback", "industrial_energy", "giant_pressure_crush" -> Triple(
+                "HEAT",
+                "Atmósfera, acuíferos y flora superficial",
+                "Análisis Termodinámico Global: El balance entre insolación, vapor y efecto invernadero determina si el agua líquida persiste o se escapa hacia la atmósfera superior."
+            )
             "cometary_shower", "cosmic_dust_cloud", "space_debris",
             "ring_orbital_harvest", "giant_launch_barrier", "space_lagrange_colony",
             "interstellar_probe_launch", "alien_signal", "killer_asteroid",
             "iridium_gold_meteor", "ancient_alien_probe", "derelict_seed_ark",
             "crystalline_water_comet", "resonant_monolith", "rogue_tech_asteroid",
-            "dyson_relic_shard", "dyson_solar_surge" ->
-                "METEOR" to "Órbita baja, cráteres y recursos raros"
-            "acid_rain_band", "pollution_emergency", "industrial_railways" ->
-                "POLLUTION" to "Calidad del aire, suelos y bosques"
+            "dyson_relic_shard", "dyson_solar_surge" -> Triple(
+                "METEOR",
+                "Órbita baja, cráteres y recursos raros",
+                "Telemetría de Espacio Profundo: La trayectoria del objeto cruzará la esfera gravitatoria del planeta. Una atmósfera densa o defensas orbitales activas pueden aerofrenarlo; en un mundo casi al vacío, el impacto sobre la corteza es severo."
+            )
+            "acid_rain_band", "pollution_emergency", "industrial_railways" -> Triple(
+                "POLLUTION",
+                "Calidad del aire, suelos y bosques",
+                "Diagnóstico Atmosférico: Partículas en suspensión y compuestos reactivos alteran la química del suelo y el pH marino. Ignorar la saturación suele desembocar en crisis ecológica y malestar social."
+            )
             "prebiotic_soup", "microbial_bloom", "cambrian_spark", "oxygen_crisis",
             "biolum_forests", "apex_predator", "migration_wave", "ancient_fungal_net",
             "ocean_biolum_reef", "arid_oasis_bloom", "niche_symbiosis",
-            "niche_pollinators", "niche_extinction_scare" ->
-                "BLOOM" to "Nichos vivos: algas, flora y megafauna"
+            "niche_pollinators", "niche_extinction_scare" -> Triple(
+                "BLOOM",
+                "Nichos vivos: algas, flora y megafauna",
+                "Bitácora de Evolución Biótica: La biosfera se encuentra en una encrucijada genética. Cada vía favorece bien la resiliencia lenta ante desastres o la diversificación veloz con mayor fragilidad."
+            )
             "paleo_fire", "paleo_cave_art", "cave_astronomy", "agri_famine",
             "agri_water_mills", "classical_war", "classical_seafaring", "great_library",
             "digital_ai_choice", "digital_bio_archive", "unity_revolt",
             "doctrine_schism", "orbital_arms_race", "megacity_overcrowding",
-            "ai_trade_caravan", "alien_diplomatic_beacon" ->
-                "SOCIETY" to "Civilización, ciudades, diplomacia y cultura"
-            else -> "COSMOS" to "Equilibrio planetario global"
+            "ai_trade_caravan", "alien_diplomatic_beacon" -> Triple(
+                "SOCIETY",
+                "Civilización, ciudades, diplomacia y cultura",
+                "Despacho del Consejo Planetario: Las ciudades y facciones debaten la dirección histórica de esta era. Toda decisión deja huella en la cohesión social, la polución y el prestigio ante mundos vecinos."
+            )
+            else -> Triple(
+                "COSMOS",
+                "Equilibrio planetario global",
+                "Archivo de Sistema: Fenómeno anómalo detectado en las capas externas. Sus efectos finales dependerán del estado real de tu atmósfera, escudo y estabilidad."
+            )
         }
-        return d.copy(targetCondition = cond, affectedLifeHint = lifeHint)
+        val cleanChoices = d.choices.map { ch ->
+            ch.copy(
+                summary = qualitativeSummary(ch),
+                riskLabel = qualitativeRisk(ch)
+            )
+        }
+        return d.copy(
+            targetCondition = if (d.targetCondition == "CLIMA") cond else d.targetCondition,
+            affectedLifeHint = d.affectedLifeHint.ifBlank { lifeHint },
+            loreContext = d.loreContext.ifBlank { dossier },
+            choices = cleanChoices
+        )
     }
 
     fun getById(id: String?): SimDilemma? = if (id == null) null else allDilemmas[id]?.let(::enrichMeta)
@@ -1991,5 +2067,178 @@ object SimDilemmas {
         SimEngine.appendPlanetEvent(planet, logEntry)
         SimEngine.appendGlobalEvent(state, logEntry)
         return msg to vfx
+    }
+
+    /**
+     * Resuelve una decisión con incertidumbre probabilística condicionada por el estado físico
+     * real del planeta (atmósfera, escudo magnético, estabilidad, defensa orbital) y devuelve
+     * un expediente completo «Transmisión de Desenlace» con los cambios reales ocurridos.
+     */
+    fun resolveChoiceProbabilistic(
+        state: WorldState,
+        planet: PlanetData,
+        dilemmaId: String,
+        choiceId: String
+    ): DilemmaResolution {
+        val dilemma = getById(dilemmaId)
+        val choice = dilemma?.choices?.firstOrNull { it.id == choiceId }
+
+        val bTemp = planet.avgTempC
+        val bAtm = planet.atmosphere
+        val bWater = planet.waterResources
+        val bO2 = planet.oxygenPct
+        val bMag = planet.magneticField
+        val bStab = planet.stability
+        val bPol = planet.pollution
+        val bRad = planet.radiation
+        val bFlora = planet.floraLevel
+        val bFauna = planet.faunaLevel
+        val bUnity = planet.societyUnity
+        val bBio = planet.biomass
+        val bGen = planet.genome
+        val bCul = maxOf(planet.culture, planet.sciencePoints)
+        val bEne = planet.stellarEnergy
+        val bProg = planet.stageProgress
+        val bCraters = planet.craters.size
+        val bStations = planet.orbitalStations
+        val bFleet = planet.combatFleet
+        val bTraits = planet.activeTraits.toSet()
+
+        val (baseMsg, baseVfx) = applyChoice(state, planet, dilemmaId, choiceId)
+
+        // Semilla determinista variada + evaluación física real del entorno
+        val rollSeed = abs(
+            state.epoch * 97 +
+                planet.decisionsMade * 43 +
+                dilemmaId.hashCode() * 13 +
+                choiceId.hashCode() * 7 +
+                state.seedValue
+        )
+        val rollPct = rollSeed % 100
+        val isRisky = choice?.isRisky == true
+        val resilienceScore = (
+            (bStab * 0.35) +
+                (bMag * 0.25) +
+                (if (bAtm >= 0.45) 18.0 else -12.0) +
+                (planet.orbitalDefense * 8.0) -
+                (bPol * 0.20)
+            ).toInt()
+
+        var outcomeTier = "SUCCESS"
+        var headline = baseMsg
+        var extraNarrative = ""
+        var finalVfx = baseVfx
+
+        when {
+            dilemmaId == "cometary_shower" && choiceId == "deflect" -> {
+                if (bAtm >= 0.42 || planet.orbitalDefense >= 1) {
+                    outcomeTier = "SUCCESS"
+                    headline = "Meteorito desviado en atmósfera"
+                    planet.oxygenPct = SimConstants.clampf(planet.oxygenPct + 0.8, 0.0, 42.0)
+                    planet.waterResources = SimConstants.clampf(planet.waterResources + 3.0, 0.0, 100.0)
+                    extraNarrative = "El cuerpo fue aerofrenado con éxito a través de la atmósfera y ardió por completo antes de tocar la corteza. No se informó de ningún daño superficial."
+                } else {
+                    outcomeTier = "NEUTRAL"
+                    headline = "Aerofrenado parcial sobre atmósfera tenue"
+                    planet.stability = SimConstants.clampf(planet.stability - 5.0, 0.0, 100.0)
+                    extraNarrative = "Con una presión atmosférica escasa (${String.format("%.2f", bAtm)} bar), fragmentos menores alcanzaron las llanuras provocando polvo temporal."
+                }
+            }
+            dilemmaId == "cometary_shower" && choiceId == "harvest" -> {
+                if (bAtm < 0.38 && rollPct < 65) {
+                    outcomeTier = "HAZARD"
+                    headline = "Impacto fragmentado del cometa"
+                    planet.craters.add(CraterMark("cr_comet_${state.epoch}", (rollPct % 30) * 0.08 - 1.1, 0.18, 0.10, 0))
+                    planet.stability = SimConstants.clampf(planet.stability - 10.0, 0.0, 100.0)
+                    finalVfx = PlanetVfxType.METEOR
+                    extraNarrative = "Sin un colchón atmosférico suficiente para frenar los bloques de hielo, varios fragmentos golpearon la superficie abriendo un nuevo cráter junto a las cuencas húmedas."
+                } else {
+                    outcomeTier = "SUCCESS"
+                    headline = "Cosecha hídrica orbital exitosa"
+                    extraNarrative = "Los bloques helados se fragmentaron ordenadamente en la mesosfera descargando lluvias templadas sobre las depresiones áridas."
+                }
+            }
+            isRisky -> {
+                val successThreshold = (48 + (resilienceScore / 4)).coerceIn(30, 78)
+                if (rollPct >= successThreshold) {
+                    outcomeTier = "HAZARD"
+                    finalVfx = if (dilemma?.targetCondition == "RADIATION") PlanetVfxType.SOLAR_FLARE else PlanetVfxType.METEOR
+                    headline = "Complicación inesperada tras la apuesta"
+                    planet.stability = SimConstants.clampf(planet.stability - 9.0, 0.0, 100.0)
+                    if (planet.civRank >= 8 && bPol >= 35.0) {
+                        planet.pollution = SimConstants.clampf(planet.pollution + 8.0, 0.0, 100.0)
+                    } else if (bMag < 50.0) {
+                        planet.radiation = SimConstants.clampf(planet.radiation + 9.0, 0.0, 100.0)
+                    }
+                    extraNarrative = "La maniobra acelerada superó los márgenes previstos: aunque se lograron avances inmediatos, la tensión generada dejó secuelas medibles en el equilibrio del mundo."
+                } else {
+                    outcomeTier = "SUCCESS"
+                    headline = "¡Apuesta arriesgada triunfante!"
+                    planet.stability = SimConstants.clampf(planet.stability + 4.0, 0.0, 100.0)
+                    extraNarrative = "Contra todo pronóstico, el sistema absorbió el choque mejor de lo calculado por las sondas, consolidando ganancias por encima de lo esperado."
+                }
+            }
+            else -> {
+                if (rollPct < 18 && bStab < 55.0) {
+                    outcomeTier = "NEUTRAL"
+                    headline = "Ejecución con desgaste moderado"
+                    planet.stability = SimConstants.clampf(planet.stability - 4.0, 0.0, 100.0)
+                    extraNarrative = "La inestabilidad previa de ${planet.name} limitó parte del rendimiento, aunque la medida evitó un deterioro mayor."
+                } else {
+                    outcomeTier = "SUCCESS"
+                    headline = baseMsg
+                    extraNarrative = "Los protocolos aplicados operaron dentro de los parámetros esperados y sus efectos ya quedaron reflejados en el registro planetario."
+                }
+            }
+        }
+
+        val deltas = mutableListOf<String>()
+        fun addDelta(label: String, diff: Double, decimals: Int = 0, unit: String = "") {
+            if (kotlin.math.abs(diff) < (if (decimals >= 2) 0.015 else 0.45)) return
+            val sign = if (diff > 0) "+" else ""
+            val fmt = if (decimals == 0) "${sign}${diff.toInt()}$unit $label"
+            else "${sign}${String.format(java.util.Locale.US, "%.${decimals}f", diff)}$unit $label"
+            deltas += fmt
+        }
+        fun addResDelta(label: String, diff: Double) {
+            if (kotlin.math.abs(diff) < 0.5) return
+            val sign = if (diff > 0) "+" else "-"
+            deltas += "$sign${SimFormat.compact(kotlin.math.abs(diff))} $label"
+        }
+
+        addDelta("°C Temp.", planet.avgTempC - bTemp, 1, "")
+        addDelta("bar Atm.", planet.atmosphere - bAtm, 2, "")
+        addDelta("% Agua", planet.waterResources - bWater, 0, "")
+        addDelta("% O₂", planet.oxygenPct - bO2, 1, "")
+        addDelta("% Escudo Mag.", planet.magneticField - bMag, 0, "")
+        addDelta("% Estabilidad", planet.stability - bStab, 0, "")
+        addDelta("% Polución", planet.pollution - bPol, 0, "")
+        addDelta("% Radiación", planet.radiation - bRad, 0, "")
+        addDelta("% Flora", planet.floraLevel - bFlora, 0, "")
+        addDelta("% Fauna", planet.faunaLevel - bFauna, 0, "")
+        if (planet.civRank >= 6) addDelta("% Unidad", planet.societyUnity - bUnity, 0, "")
+        addDelta("% Madurez", planet.stageProgress - bProg, 0, "")
+        addResDelta("Biomasa", planet.biomass - bBio)
+        addResDelta("Genoma", planet.genome - bGen)
+        addResDelta("Cultura", maxOf(planet.culture, planet.sciencePoints) - bCul)
+        addResDelta("Energía Estelar", planet.stellarEnergy - bEne)
+        val newCraters = planet.craters.size - bCraters
+        if (newCraters > 0) deltas += "+$newCraters Cráter"
+        val newStations = planet.orbitalStations - bStations
+        if (newStations > 0) deltas += "+$newStations Estación Orbital"
+        val newFleet = planet.combatFleet - bFleet
+        if (newFleet > 0) deltas += "+$newFleet Naves"
+        val newTraits = planet.activeTraits.filter { !bTraits.contains(it) }
+        newTraits.forEach { deltas += "Rasgo: $it" }
+
+        return DilemmaResolution(
+            dilemmaTitle = dilemma?.title ?: "Incidente Planetario",
+            choiceLabel = choice?.label ?: "Decisión tomada",
+            headline = headline,
+            narrative = extraNarrative.ifBlank { baseMsg },
+            deltasText = deltas.ifEmpty { listOf("Equilibrio sostenido sin cambios abruptos") },
+            outcomeTier = outcomeTier,
+            vfxTypeName = finalVfx.name
+        )
     }
 }

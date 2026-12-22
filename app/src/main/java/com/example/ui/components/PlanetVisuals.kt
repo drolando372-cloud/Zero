@@ -32,10 +32,9 @@ import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.Whatshot
 import com.example.core.ExoplanetPreset
-import com.example.core.PlanetaryTech
 import com.example.core.ProgressionPhase
 import com.example.core.SpeciesData
-import com.example.core.TechCategory
+import com.example.core.TechNode
 import com.example.ui.theme.BioEmerald
 import com.example.ui.theme.HydroTeal
 import com.example.ui.theme.OrbitalCyan
@@ -116,30 +115,24 @@ fun speciesIcon(species: SpeciesData, planetType: String): ImageVector {
     }
 }
 
-fun techCategoryIcon(tech: PlanetaryTech, planetType: String): ImageVector = when {
-    tech.id == "tech_fusion_ark" -> Icons.Filled.RocketLaunch
-    tech.id == "tech_magneto_elevator" || tech.id == "tech_orbital_mirrors" -> Icons.Filled.SatelliteAlt
-    tech.id == "tech_planetary_grid" -> Icons.Filled.Memory
-    tech.id == "tech_hearth" || tech.id == "tech_steam_engines" -> Icons.Filled.Whatshot
-    tech.id == "tech_scrubbers" -> Icons.Filled.Air
-    tech.id == "tech_biotech_vaults" || tech.id == "tech_clean_geo" -> Icons.Filled.Shield
-    tech.phase == ProgressionPhase.BIOLOGY -> when (tech.category) {
-        TechCategory.CLIMATE -> when (planetType) {
-            ExoplanetPreset.VOLCANIC.id -> Icons.Filled.LocalFireDepartment
-            ExoplanetPreset.ICE.id -> Icons.Filled.AcUnit
-            else -> Icons.Filled.Shield
-        }
-        TechCategory.SCIENCE -> Icons.Filled.Biotech
-        TechCategory.BIOSPHERE -> when (planetType) {
-            ExoplanetPreset.VOLCANIC.id -> Icons.Filled.Diamond
-            ExoplanetPreset.ICE.id -> Icons.Filled.AcUnit
-            ExoplanetPreset.OCEAN.id -> Icons.Filled.Waves
-            ExoplanetPreset.ARID.id -> Icons.Filled.WbSunny
-            else -> Icons.Filled.Eco
-        }
+fun techCategoryIcon(tech: TechNode, planetType: String): ImageVector = when {
+    tech.id.contains("dyson") || tech.id.contains("fusion_ark") || tech.id.contains("interstellar") || tech.id.contains("rocket") -> Icons.Filled.RocketLaunch
+    tech.id.contains("mirror") || tech.id.contains("elevator") || tech.id.contains("orbital") || tech.id.contains("ring") || tech.id.contains("moon") -> Icons.Filled.SatelliteAlt
+    tech.id.contains("grid") || tech.id.contains("internet") || tech.id.contains("observat") || tech.id.contains("printing") -> Icons.Filled.Memory
+    tech.id.contains("hearth") || tech.id.contains("steam") || tech.id.contains("metallurgy") || tech.vfx == PlanetVfxType.VOLCANIC_PLUME -> Icons.Filled.Whatshot
+    tech.id.contains("ozone") || tech.id.contains("scrubbers") || tech.vfx == PlanetVfxType.ATMOSPHERE_WAVE -> Icons.Filled.Air
+    tech.id.contains("water") || tech.id.contains("ocean") || tech.id.contains("irrigation") || tech.vfx == PlanetVfxType.WATER -> Icons.Filled.WaterDrop
+    tech.id.contains("magneto") || tech.id.contains("shield") || tech.id.contains("clean_geo") || tech.vfx == PlanetVfxType.SHIELD -> Icons.Filled.Shield
+    tech.phase == ProgressionPhase.PLANETARY_FORCES -> Icons.Filled.AutoAwesome
+    tech.phase == ProgressionPhase.BIOLOGY -> when (planetType) {
+        ExoplanetPreset.VOLCANIC.id -> Icons.Filled.Diamond
+        ExoplanetPreset.ICE.id -> Icons.Filled.AcUnit
+        ExoplanetPreset.OCEAN.id -> Icons.Filled.Waves
+        ExoplanetPreset.ARID.id -> Icons.Filled.WbSunny
+        else -> Icons.Filled.Biotech
     }
-    tech.category == TechCategory.CLIMATE -> Icons.Filled.Air
-    tech.category == TechCategory.BIOSPHERE -> Icons.Filled.Biotech
+    tech.vfx == PlanetVfxType.DYSON_SURGE -> Icons.Filled.RocketLaunch
+    tech.vfx == PlanetVfxType.WAR_STRIKE -> Icons.Filled.Shield
     else -> Icons.Filled.Science
 }
 

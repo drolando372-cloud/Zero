@@ -7,175 +7,341 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlin.math.tanh
 
 enum class PlanetSfx {
-    SEED_LIFE,
-    WATER,
     WARM,
     COOL,
-    STABILIZE,
+    WATER,
+    ATMOS,
     METEOR,
-    TECTONIC_RIFT,
-    SOLAR_FLARE,
-    INTERSTELLAR,
-    STAGE_UP,
+    TECTONIC,
+    SEED,
     DILEMMA,
-    CHOICE,
+    EVOLVE,
     COLLAPSE,
-    TECH_UNLOCK,
-    BRANCH_CHOSEN,
-    PLANET_ADDED
+    DYSON,
+    WAR,
+    UI_CLICK,
+    UI_LOCKED,
+    FACILITY_BUILD,
+    CITY_FOUND,
+    DIPLO_CONTACT,
+    DIPLO_TRADE,
+    DIPLO_ALLIANCE,
+    WAR_SIREN,
+    MISSILE_LAUNCH,
+    OUTCOME_GOOD,
+    OUTCOME_BAD,
+    STAGE_UP
 }
 
-data class AudioEnvironment(
-    val starType: String = StarPreset.YELLOW.id,
-    val planetType: String = ExoplanetPreset.ROCKY.id,
-    val starLum: Float = 1.0f,
-    val windSpeed: Float = 0.25f,
-    val stormIntensity: Float = 0.15f,
-    val lavaPulse: Float = 0.0f,
-    val smogDensity: Float = 0.0f,
-    val civRank: Int = 0,
-    val simPaused: Boolean = false
-)
-
-private data class ChordVoicing(
-    val rootHz: Double,
-    val thirdHz: Double,
-    val fifthHz: Double,
-    val seventhHz: Double,
-    val motifNotes: DoubleArray
-)
-
 /**
- * Motor de audio procedural melódico nativo usando AudioTrack PCM (mono, 22.05 kHz, 16-bit).
- * Compone progresiones armónicas de 4 acordes diferenciadas por bioma planetario,
- * arpegios orgánicos con silencios respirados y efectos espaciales suaves.
+ * Sintetizador PCM en tiempo real por bioma planetario y era evolutiva:
+ * - 7 bandas sonoras únicas (Rocoso, Océano, Super-Árido, Helado, Volcánico, Super-Tierra, Gigante Gaseoso).
+ * - Música activa, cálida y audible también en Pausa y Era 0 (nunca silenciada al pausar).
+ * - Más de 24 efectos de sonido sintetizados en tiempo real con limitador suave tanh.
  */
-class PlanetAudioEngine {
-    companion object {
-        private const val SAMPLE_RATE = 22050
-        private const val CHUNK_SAMPLES = 512
-        private const val TWO_PI = (2.0 * PI)
-        private const val CHORD_BAR_SAMPLES = (SAMPLE_RATE * 4.8).toInt()
-    }
+object PlanetAudioEngine {
+    private const val SAMPLE_RATE = 22050
+    private const val TWO_PI = 2.0 * PI
 
-    private class ActiveVoice(
-        val type: PlanetSfx,
-        var ageSamples: Int = 0,
-        val durationSamples: Int
+    private data class ActiveTone(
+        var freq: Double,
+        val freqEnd: Double,
+        val durationSec: Double,
+        var elapsedSec: Double = 0.0,
+        val gain: Double,
+        val wave: Int = 0, // 0=sine, 1=triangle, 2=warm saw, 3=noise
+        var phase: Double = 0.0
+    )
+
+    data class AmbientState(
+        val exoplanetType: String = "ROCKY",
+        val starType: String = "YELLOW",
+        val civRank: Int = 0,
+        val stability: Double = 70.0,
+        val pollution: Double = 0.0,
+        val speedMultiplier: Int = 1,
+        val simPaused: Boolean = true
     )
 
     @Volatile
     private var running = false
 
     @Volatile
-    private var enabled = true
+    private var muted = false
 
     @Volatile
-    private var paused = false
+    private var ambient = AmbientState()
 
-    @Volatile
-    private var env = AudioEnvironment()
-
-    private val pendingSfx = ConcurrentLinkedQueue<PlanetSfx>()
-    private var workerThread: Thread? = null
+    private val tones = ConcurrentLinkedQueue<ActiveTone>()
+    private var audioThread: Thread? = null
 
     fun start() {
         if (running) return
         running = true
-        workerThread = Thread(::audioLoop, "ZeroEpoch-Audio").apply {
+        audioThread = Thread(::runAudioLoop, "ZeroEpochAudio").apply {
             isDaemon = true
             priority = Thread.NORM_PRIORITY
             start()
         }
     }
 
-    fun setEnabled(isEnabled: Boolean) {
-        enabled = isEnabled
+    fun stop() {
+        running = false
+        audioThread?.interrupt()
+        audioThread = null
     }
 
-    fun setPaused(isPaused: Boolean) {
-        paused = isPaused
+    fun setMuted(isMuted: Boolean) {
+        muted = isMuted
     }
 
-    fun updateEnvironment(newEnv: AudioEnvironment) {
-        env = newEnv
+    fun isMuted(): Boolean = muted
+
+    fun updateAmbient(state: AmbientState) {
+        ambient = state
     }
 
     fun playSfx(sfx: PlanetSfx) {
-        if (!enabled || paused) return
-        if (pendingSfx.size < 6) {
-            pendingSfx.offer(sfx)
+        if (muted) return
+        if (!running) start()
+        when (sfx) {
+            PlanetSfx.UI_CLICK -> {
+                tones.add(ActiveTone(freq = 680.0, freqEnd = 920.0, durationSec = 0.055, gain = 0.16, wave = 1))
+            }
+            PlanetSfx.UI_LOCKED -> {
+                tones.add(ActiveTone(freq = 220.0, freqEnd = 165.0, durationSec = 0.11, gain = 0.18, wave = 2))
+                tones.add(ActiveTone(freq = 160.0, freqEnd = 120.0, durationSec = 0.12, gain = 0.14, wave = 1))
+            }
+            PlanetSfx.FACILITY_BUILD -> {
+                tones.add(ActiveTone(freq = 330.0, freqEnd = 495.0, durationSec = 0.18, gain = 0.22, wave = 1))
+                tones.add(ActiveTone(freq = 660.0, freqEnd = 740.0, durationSec = 0.22, gain = 0.18, wave = 0))
+            }
+            PlanetSfx.CITY_FOUND -> {
+                listOf(392.0, 493.88, 587.33, 783.99).forEachIndexed { idx, f ->
+                    tones.add(ActiveTone(freq = f, freqEnd = f * 1.01, durationSec = 0.28 + idx * 0.08, gain = 0.18, wave = 1))
+                }
+            }
+            PlanetSfx.DIPLO_CONTACT -> {
+                tones.add(ActiveTone(freq = 440.0, freqEnd = 660.0, durationSec = 0.34, gain = 0.20, wave = 0))
+                tones.add(ActiveTone(freq = 880.0, freqEnd = 1174.66, durationSec = 0.42, gain = 0.15, wave = 1))
+            }
+            PlanetSfx.DIPLO_TRADE -> {
+                tones.add(ActiveTone(freq = 784.0, freqEnd = 1046.5, durationSec = 0.14, gain = 0.18, wave = 1))
+                tones.add(ActiveTone(freq = 1174.66, freqEnd = 1318.51, durationSec = 0.20, gain = 0.16, wave = 0))
+            }
+            PlanetSfx.DIPLO_ALLIANCE -> {
+                listOf(261.63, 329.63, 392.0, 523.25).forEach { f ->
+                    tones.add(ActiveTone(freq = f, freqEnd = f, durationSec = 0.55, gain = 0.16, wave = 1))
+                }
+            }
+            PlanetSfx.WAR_SIREN -> {
+                tones.add(ActiveTone(freq = 420.0, freqEnd = 620.0, durationSec = 0.35, gain = 0.24, wave = 2))
+                tones.add(ActiveTone(freq = 620.0, freqEnd = 360.0, durationSec = 0.40, gain = 0.22, wave = 2))
+            }
+            PlanetSfx.MISSILE_LAUNCH -> {
+                tones.add(ActiveTone(freq = 340.0, freqEnd = 82.0, durationSec = 0.48, gain = 0.28, wave = 3))
+                tones.add(ActiveTone(freq = 160.0, freqEnd = 46.0, durationSec = 0.52, gain = 0.26, wave = 2))
+            }
+            PlanetSfx.OUTCOME_GOOD -> {
+                listOf(392.0, 493.88, 587.33).forEach { f ->
+                    tones.add(ActiveTone(freq = f, freqEnd = f * 1.02, durationSec = 0.44, gain = 0.18, wave = 0))
+                }
+            }
+            PlanetSfx.OUTCOME_BAD -> {
+                tones.add(ActiveTone(freq = 220.0, freqEnd = 138.59, durationSec = 0.48, gain = 0.24, wave = 2))
+                tones.add(ActiveTone(freq = 164.81, freqEnd = 110.0, durationSec = 0.52, gain = 0.22, wave = 1))
+            }
+            PlanetSfx.STAGE_UP -> {
+                listOf(293.66, 440.0, 587.33, 880.0).forEachIndexed { idx, f ->
+                    tones.add(ActiveTone(freq = f, freqEnd = f, durationSec = 0.35 + idx * 0.14, gain = 0.20, wave = 1))
+                }
+            }
+            PlanetSfx.WARM -> {
+                tones.add(ActiveTone(freq = 220.0, freqEnd = 340.0, durationSec = 0.28, gain = 0.24, wave = 1))
+                tones.add(ActiveTone(freq = 440.0, freqEnd = 523.0, durationSec = 0.22, gain = 0.16, wave = 0))
+            }
+            PlanetSfx.COOL -> {
+                tones.add(ActiveTone(freq = 680.0, freqEnd = 380.0, durationSec = 0.30, gain = 0.22, wave = 0))
+                tones.add(ActiveTone(freq = 1040.0, freqEnd = 740.0, durationSec = 0.22, gain = 0.12, wave = 1))
+            }
+            PlanetSfx.WATER -> {
+                tones.add(ActiveTone(freq = 540.0, freqEnd = 760.0, durationSec = 0.18, gain = 0.20, wave = 0))
+                tones.add(ActiveTone(freq = 820.0, freqEnd = 520.0, durationSec = 0.30, gain = 0.18, wave = 0))
+                tones.add(ActiveTone(freq = 390.0, freqEnd = 220.0, durationSec = 0.25, gain = 0.12, wave = 3))
+            }
+            PlanetSfx.ATMOS -> {
+                tones.add(ActiveTone(freq = 280.0, freqEnd = 460.0, durationSec = 0.42, gain = 0.20, wave = 3))
+                tones.add(ActiveTone(freq = 330.0, freqEnd = 495.0, durationSec = 0.40, gain = 0.18, wave = 1))
+            }
+            PlanetSfx.METEOR -> {
+                tones.add(ActiveTone(freq = 175.0, freqEnd = 42.0, durationSec = 0.65, gain = 0.36, wave = 2))
+                tones.add(ActiveTone(freq = 440.0, freqEnd = 80.0, durationSec = 0.48, gain = 0.26, wave = 3))
+            }
+            PlanetSfx.TECTONIC -> {
+                tones.add(ActiveTone(freq = 92.0, freqEnd = 46.0, durationSec = 0.62, gain = 0.34, wave = 2))
+                tones.add(ActiveTone(freq = 180.0, freqEnd = 70.0, durationSec = 0.44, gain = 0.20, wave = 3))
+            }
+            PlanetSfx.SEED -> {
+                listOf(392.0, 493.88, 587.33, 783.99).forEachIndexed { idx, f ->
+                    tones.add(ActiveTone(freq = f, freqEnd = f * 1.02, durationSec = 0.24 + idx * 0.08, gain = 0.20, wave = 0))
+                }
+            }
+            PlanetSfx.DILEMMA -> {
+                tones.add(ActiveTone(freq = 440.0, freqEnd = 440.0, durationSec = 0.38, gain = 0.20, wave = 1))
+                tones.add(ActiveTone(freq = 659.25, freqEnd = 659.25, durationSec = 0.46, gain = 0.18, wave = 0))
+            }
+            PlanetSfx.EVOLVE -> {
+                listOf(261.63, 329.63, 392.0, 523.25, 659.25).forEachIndexed { idx, f ->
+                    tones.add(ActiveTone(freq = f, freqEnd = f, durationSec = 0.32 + idx * 0.08, gain = 0.20, wave = 1))
+                }
+            }
+            PlanetSfx.COLLAPSE -> {
+                tones.add(ActiveTone(freq = 220.0, freqEnd = 75.0, durationSec = 0.85, gain = 0.34, wave = 2))
+                tones.add(ActiveTone(freq = 155.56, freqEnd = 62.0, durationSec = 0.80, gain = 0.24, wave = 1))
+            }
+            PlanetSfx.DYSON -> {
+                listOf(196.0, 293.66, 440.0, 587.33).forEachIndexed { idx, f ->
+                    tones.add(ActiveTone(freq = f, freqEnd = f * 1.04, durationSec = 0.48 + idx * 0.10, gain = 0.20, wave = 2))
+                }
+            }
+            PlanetSfx.WAR -> {
+                tones.add(ActiveTone(freq = 135.0, freqEnd = 44.0, durationSec = 0.72, gain = 0.34, wave = 3))
+                tones.add(ActiveTone(freq = 280.0, freqEnd = 90.0, durationSec = 0.45, gain = 0.26, wave = 2))
+            }
         }
     }
 
-    fun release() {
-        running = false
-        workerThread?.interrupt()
-        workerThread = null
+    private data class BiomeTrackProfile(
+        val rootHz: Double,
+        val chords: List<DoubleArray>,   // 4 chords x 3 ratios
+        val arpSteps: DoubleArray,       // melodic ratios
+        val padWave: Int,                // 0=sine, 1=triangle, 2=warm saw
+        val tempoScale: Double,
+        val shimmerRatio: Double,
+        val subBassWeight: Double
+    )
+
+    private fun trackForBiome(exoplanetType: String): BiomeTrackProfile = when (exoplanetType) {
+        ExoplanetPreset.OCEAN.id -> BiomeTrackProfile(
+            // Acuático etéreo (Fmaj9 -> Dm9 -> Bbmaj7 -> Csus4): olas lentas y armónicos cristalinos
+            rootHz = 116.54,
+            chords = listOf(
+                doubleArrayOf(1.0, 1.25, 1.5, 2.25),
+                doubleArrayOf(0.84, 1.12, 1.41, 2.0),
+                doubleArrayOf(0.67, 1.0, 1.26, 1.78),
+                doubleArrayOf(0.75, 1.12, 1.33, 1.87)
+            ),
+            arpSteps = doubleArrayOf(2.0, 2.5, 3.0, 3.75, 3.0, 2.25, 2.5, 1.875),
+            padWave = 0,
+            tempoScale = 0.88,
+            shimmerRatio = 2.0,
+            subBassWeight = 0.42
+        )
+        ExoplanetPreset.ICE.id -> BiomeTrackProfile(
+            // Criogénico espacial (Am -> Fmaj7 -> Dm9 -> Esus4): timbres vitreos de alta frecuencia
+            rootHz = 130.81,
+            chords = listOf(
+                doubleArrayOf(1.0, 1.189, 1.5, 2.25),
+                doubleArrayOf(0.794, 1.189, 1.5, 1.89),
+                doubleArrayOf(0.667, 1.0, 1.335, 1.78),
+                doubleArrayOf(0.75, 1.122, 1.5, 2.0)
+            ),
+            arpSteps = doubleArrayOf(2.378, 3.0, 4.0, 3.36, 2.67, 4.5, 3.0, 2.25),
+            padWave = 0,
+            tempoScale = 0.78,
+            shimmerRatio = 3.0,
+            subBassWeight = 0.30
+        )
+        ExoplanetPreset.ARID.id -> BiomeTrackProfile(
+            // Dunas místicas (D Frigio Dominante: D -> Eb -> F -> Cm): misterio solar cálido
+            rootHz = 110.0,
+            chords = listOf(
+                doubleArrayOf(1.0, 1.26, 1.5, 2.12),
+                doubleArrayOf(1.06, 1.41, 1.68, 2.24),
+                doubleArrayOf(1.189, 1.5, 1.78, 2.38),
+                doubleArrayOf(0.89, 1.189, 1.5, 2.0)
+            ),
+            arpSteps = doubleArrayOf(1.5, 2.12, 2.52, 2.24, 1.78, 1.5, 2.0, 1.68),
+            padWave = 1,
+            tempoScale = 0.94,
+            shimmerRatio = 1.5,
+            subBassWeight = 0.45
+        )
+        ExoplanetPreset.VOLCANIC.id -> BiomeTrackProfile(
+            // Caldera tectónica (C#m tenso con quintas graves pulsantes)
+            rootHz = 82.41,
+            chords = listOf(
+                doubleArrayOf(1.0, 1.189, 1.5, 1.78),
+                doubleArrayOf(0.89, 1.189, 1.41, 1.68),
+                doubleArrayOf(0.794, 1.06, 1.5, 1.89),
+                doubleArrayOf(0.94, 1.26, 1.5, 2.0)
+            ),
+            arpSteps = doubleArrayOf(1.5, 1.78, 2.0, 1.68, 1.41, 2.38, 1.5, 1.189),
+            padWave = 2,
+            tempoScale = 1.08,
+            shimmerRatio = 2.0,
+            subBassWeight = 0.62
+        )
+        ExoplanetPreset.SUPER_EARTH.id -> BiomeTrackProfile(
+            // Majestad tectónica (progresión orquestal grave y densa)
+            rootHz = 98.0,
+            chords = listOf(
+                doubleArrayOf(1.0, 1.25, 1.5, 2.0),
+                doubleArrayOf(0.89, 1.25, 1.67, 2.24),
+                doubleArrayOf(0.75, 1.125, 1.5, 1.875),
+                doubleArrayOf(0.84, 1.189, 1.5, 2.12)
+            ),
+            arpSteps = doubleArrayOf(1.5, 2.0, 2.5, 3.0, 2.25, 2.0, 1.875, 2.5),
+            padWave = 2,
+            tempoScale = 0.92,
+            shimmerRatio = 2.0,
+            subBassWeight = 0.58
+        )
+        ExoplanetPreset.GAS_GIANT.id -> BiomeTrackProfile(
+            // Vientos jovianos profundos y resonantes
+            rootHz = 73.42,
+            chords = listOf(
+                doubleArrayOf(1.0, 1.5, 2.0, 2.67),
+                doubleArrayOf(0.89, 1.335, 1.78, 2.38),
+                doubleArrayOf(0.794, 1.189, 1.68, 2.24),
+                doubleArrayOf(0.84, 1.26, 1.89, 2.5)
+            ),
+            arpSteps = doubleArrayOf(2.0, 2.67, 3.0, 2.38, 1.78, 2.24, 3.0, 2.0),
+            padWave = 1,
+            tempoScale = 0.72,
+            shimmerRatio = 2.5,
+            subBassWeight = 0.65
+        )
+        else -> BiomeTrackProfile(
+            // Rocoso / TerraGenesis-like cósmico (Em9 -> Cmaj7 -> G6 -> Dadd9): esperanzador y monumental
+            rootHz = 110.0,
+            chords = listOf(
+                doubleArrayOf(1.0, 1.189, 1.5, 2.25),
+                doubleArrayOf(0.794, 1.189, 1.5, 1.875),
+                doubleArrayOf(0.89, 1.335, 1.68, 2.24),
+                doubleArrayOf(0.75, 1.122, 1.68, 2.0)
+            ),
+            arpSteps = doubleArrayOf(2.0, 2.378, 3.0, 3.56, 3.0, 2.25, 2.378, 1.875),
+            padWave = 1,
+            tempoScale = 0.96,
+            shimmerRatio = 2.0,
+            subBassWeight = 0.48
+        )
     }
 
-    private fun buildProgressions(): Map<String, List<ChordVoicing>> {
-        val rocky = listOf(
-            ChordVoicing(98.00, 123.47, 146.83, 185.00, doubleArrayOf(293.66, 369.99, 440.00, 587.33)), // Gmaj7
-            ChordVoicing(92.50, 110.00, 138.59, 164.81, doubleArrayOf(277.18, 329.63, 440.00, 554.37)), // Dmaj7/F#
-            ChordVoicing(82.41, 98.00, 123.47, 185.00, doubleArrayOf(246.94, 329.63, 392.00, 493.88)),  // Em9
-            ChordVoicing(65.41, 98.00, 123.47, 146.83, doubleArrayOf(261.63, 329.63, 392.00, 523.25))   // Cmaj9
-        )
-        val ocean = listOf(
-            ChordVoicing(87.31, 110.00, 130.81, 196.00, doubleArrayOf(261.63, 349.23, 440.00, 523.25)), // Fmaj9
-            ChordVoicing(73.42, 110.00, 130.81, 174.61, doubleArrayOf(293.66, 349.23, 440.00, 587.33)), // Dm11
-            ChordVoicing(116.54, 146.83, 174.61, 220.00, doubleArrayOf(293.66, 392.00, 466.16, 587.33)),// Bbmaj7
-            ChordVoicing(65.41, 98.00, 130.81, 174.61, doubleArrayOf(261.63, 349.23, 392.00, 523.25))   // Csus4
-        )
-        val volcanic = listOf(
-            ChordVoicing(65.41, 73.42, 98.00, 130.81, doubleArrayOf(196.00, 261.63, 293.66, 392.00)),   // Csus2
-            ChordVoicing(51.91, 77.78, 98.00, 130.81, doubleArrayOf(207.65, 261.63, 311.13, 392.00)),   // Abmaj7
-            ChordVoicing(58.27, 87.31, 116.54, 146.83, doubleArrayOf(233.08, 293.66, 349.23, 466.16)),  // Bb6
-            ChordVoicing(49.00, 73.42, 98.00, 130.81, doubleArrayOf(196.00, 246.94, 293.66, 392.00))    // Gsus4
-        )
-        val ice = listOf(
-            ChordVoicing(110.00, 130.81, 164.81, 246.94, doubleArrayOf(523.25, 659.25, 783.99, 987.77)),// Am9
-            ChordVoicing(87.31, 110.00, 130.81, 164.81, doubleArrayOf(440.00, 523.25, 659.25, 880.00)), // Fmaj7
-            ChordVoicing(65.41, 98.00, 130.81, 196.00, doubleArrayOf(523.25, 587.33, 783.99, 1046.50)), // Cmaj7
-            ChordVoicing(98.00, 123.47, 146.83, 164.81, doubleArrayOf(493.88, 587.33, 659.25, 783.99))  // G6
-        )
-        val arid = listOf(
-            ChordVoicing(73.42, 87.31, 110.00, 164.81, doubleArrayOf(293.66, 329.63, 440.00, 523.25)),  // Dm9
-            ChordVoicing(98.00, 123.47, 146.83, 164.81, doubleArrayOf(293.66, 392.00, 493.88, 587.33)), // G6
-            ChordVoicing(110.00, 130.81, 164.81, 196.00, doubleArrayOf(329.63, 392.00, 440.00, 659.25)),// Am7
-            ChordVoicing(65.41, 98.00, 130.81, 164.81, doubleArrayOf(261.63, 329.63, 392.00, 523.25))   // Cmaj7
-        )
-        val gas = listOf(
-            ChordVoicing(82.41, 123.47, 146.83, 196.00, doubleArrayOf(246.94, 293.66, 392.00, 493.88)), // Em11
-            ChordVoicing(65.41, 98.00, 123.47, 146.83, doubleArrayOf(246.94, 329.63, 392.00, 523.25)),  // Cmaj9
-            ChordVoicing(98.00, 123.47, 146.83, 185.00, doubleArrayOf(293.66, 369.99, 493.88, 587.33)), // Gmaj7
-            ChordVoicing(73.42, 82.41, 110.00, 164.81, doubleArrayOf(220.00, 293.66, 329.63, 440.00))   // Dsus2
-        )
-        return mapOf(
-            ExoplanetPreset.ROCKY.id to rocky,
-            ExoplanetPreset.SUPER_EARTH.id to rocky,
-            ExoplanetPreset.OCEAN.id to ocean,
-            ExoplanetPreset.VOLCANIC.id to volcanic,
-            ExoplanetPreset.ICE.id to ice,
-            ExoplanetPreset.ARID.id to arid,
-            ExoplanetPreset.GAS_GIANT.id to gas
-        )
-    }
-
-    private fun audioLoop() {
+    private fun runAudioLoop() {
+        val bufSamples = 1024
+        val pcm = ShortArray(bufSamples)
         val minBuf = AudioTrack.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT
-        )
-        if (minBuf <= 0) {
-            running = false
-            return
-        }
+        ).coerceAtLeast(bufSamples * 2)
 
-        val track: AudioTrack = try {
+        val track = try {
             AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
@@ -185,387 +351,183 @@ class PlanetAudioEngine {
                 )
                 .setAudioFormat(
                     AudioFormat.Builder()
-                        .setSampleRate(SAMPLE_RATE)
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(SAMPLE_RATE)
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                         .build()
                 )
-                .setBufferSizeInBytes(maxOf(minBuf, CHUNK_SAMPLES * 4))
+                .setBufferSizeInBytes(minBuf)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
         } catch (_: Throwable) {
-            running = false
             return
-        }
-
-        val buffer = ShortArray(CHUNK_SAMPLES)
-        val voices = mutableListOf<ActiveVoice>()
-        val progressions = buildProgressions()
-
-        var phaseRoot = 0.0
-        var phaseThird = 0.0
-        var phaseFifth = 0.0
-        var phaseSeventh = 0.0
-        var phaseSub = 0.0
-        var phaseMelody = 0.0
-        var phaseShimmer = 0.0
-        var phaseHarmony = 0.0
-
-        // Frecuencias suavizadas para glissando orgánico entre acordes
-        var curRoot = 98.0
-        var curThird = 123.47
-        var curFifth = 146.83
-        var curSeventh = 185.0
-
-        var chordIndex = 0
-        var chordSamplesLeft = CHORD_BAR_SAMPLES
-
-        var melodyEnv = 0.0
-        var melodyAge = 0
-        var melodyFreq = 392.0
-        var harmonyFreq = 587.33
-        var melodyCooldown = SAMPLE_RATE / 2
-        var phraseStep = 0
-        var phrasePatternIdx = 0
-
-        var lpNoise = 0.0
-        var lpSurf = 0.0
-        var rng = 0x5A3C91F2
-        var masterGain = 0.0
-        var pauseGain = 1.0
-        var frameIdx = 0L
-
-        val motifPatterns = arrayOf(
-            intArrayOf(0, 1, 2, 3),
-            intArrayOf(2, 1, 3, 2),
-            intArrayOf(0, 2, 1, 3),
-            intArrayOf(3, 2, 1, 0)
-        )
-
-        fun nextNoise(): Double {
-            rng = rng xor (rng shl 13)
-            rng = rng xor (rng ushr 17)
-            rng = rng xor (rng shl 5)
-            return ((rng and 0xFFFF).toDouble() / 32768.0) - 1.0
         }
 
         try {
             track.play()
         } catch (_: Throwable) {
             runCatching { track.release() }
-            running = false
             return
         }
 
-        try {
-            while (running) {
-                if (!enabled || paused) {
-                    masterGain = 0.0
-                    pendingSfx.clear()
-                    voices.clear()
-                    Thread.sleep(60L)
-                    continue
-                }
+        val dt = 1.0 / SAMPLE_RATE
+        var dronePhaseA = 0.0
+        var dronePhaseB = 0.0
+        var dronePhaseC = 0.0
+        var dronePhaseD = 0.0
+        var arpPhase = 0.0
+        var pulseClock = 0.0
+        var chordClock = 0.0
+        var stepClock = 0.0
+        var chordIdx = 0
+        var stepIdx = 0
+        var lfoPhase = 0.0
+        var noiseSeed = 135792468L
+        var envGain = 0.65
 
-                while (true) {
-                    val sfx = pendingSfx.poll() ?: break
-                    val dur = when (sfx) {
-                        PlanetSfx.METEOR -> (SAMPLE_RATE * 1.15).toInt()
-                        PlanetSfx.TECTONIC_RIFT -> (SAMPLE_RATE * 0.95).toInt()
-                        PlanetSfx.SOLAR_FLARE -> (SAMPLE_RATE * 0.85).toInt()
-                        PlanetSfx.INTERSTELLAR -> (SAMPLE_RATE * 1.25).toInt()
-                        PlanetSfx.STAGE_UP -> (SAMPLE_RATE * 0.95).toInt()
-                        PlanetSfx.COLLAPSE -> (SAMPLE_RATE * 1.05).toInt()
-                        PlanetSfx.SEED_LIFE -> (SAMPLE_RATE * 0.70).toInt()
-                        PlanetSfx.DILEMMA -> (SAMPLE_RATE * 0.48).toInt()
-                        PlanetSfx.WATER -> (SAMPLE_RATE * 0.58).toInt()
-                        PlanetSfx.WARM, PlanetSfx.COOL, PlanetSfx.STABILIZE -> (SAMPLE_RATE * 0.46).toInt()
-                        PlanetSfx.CHOICE -> (SAMPLE_RATE * 0.16).toInt()
-                        PlanetSfx.TECH_UNLOCK -> (SAMPLE_RATE * 0.75).toInt()
-                        PlanetSfx.BRANCH_CHOSEN -> (SAMPLE_RATE * 0.85).toInt()
-                        PlanetSfx.PLANET_ADDED -> (SAMPLE_RATE * 0.62).toInt()
-                    }
-                    voices.add(ActiveVoice(sfx, 0, dur))
-                }
-
-                val e = env
-                val isOcean = e.planetType == ExoplanetPreset.OCEAN.id
-                val isVolcanic = e.planetType == ExoplanetPreset.VOLCANIC.id
-                val isIce = e.planetType == ExoplanetPreset.ICE.id
-                val isArid = e.planetType == ExoplanetPreset.ARID.id
-                val isGas = e.planetType == ExoplanetPreset.GAS_GIANT.id
-
-                val prog = progressions[e.planetType] ?: progressions.getValue(ExoplanetPreset.ROCKY.id)
-                val activeChord = prog[chordIndex % prog.size]
-                val starPitchShift = when (e.starType) {
-                    StarPreset.BLUE.id -> 1.059
-                    StarPreset.RED.id -> 0.944
-                    StarPreset.OFF.id -> 0.891
-                    else -> 1.0
-                }
-
-                val targetRoot = activeChord.rootHz * starPitchShift
-                val targetThird = activeChord.thirdHz * starPitchShift
-                val targetFifth = activeChord.fifthHz * starPitchShift
-                val targetSeventh = activeChord.seventhHz * starPitchShift
-
-                val targetPauseGain = if (e.simPaused) 0.16 else 1.0
-                val surfAmt = if (isOcean) (0.032 + e.windSpeed * 0.024) else (0.010 + e.windSpeed * 0.016)
-                val lumGain = (0.76 + e.starLum.coerceIn(0.2f, 1.2f) * 0.24)
-
-                for (i in 0 until CHUNK_SAMPLES) {
-                    frameIdx++
-                    masterGain += (1.0 - masterGain) * 0.0026
-                    pauseGain += (targetPauseGain - pauseGain) * 0.0018
-
-                    // Avanzar progresión de acordes solo cuando no está en pausa
-                    if (!e.simPaused) {
-                        chordSamplesLeft--
-                        if (chordSamplesLeft <= 0) {
-                            chordIndex = (chordIndex + 1) % prog.size
-                            chordSamplesLeft = CHORD_BAR_SAMPLES
-                        }
-                    }
-
-                    // Transición ultrasuave de frecuencias de acorde (sin chasquidos)
-                    curRoot += (targetRoot - curRoot) * 0.00055
-                    curThird += (targetThird - curThird) * 0.00055
-                    curFifth += (targetFifth - curFifth) * 0.00055
-                    curSeventh += (targetSeventh - curSeventh) * 0.00055
-
-                    val n = nextNoise()
-                    lpNoise += 0.015 * (n - lpNoise)
-
-                    // Respiración armónica polifónica del pad
-                    val chordBreath = 0.78 + 0.22 * sin(frameIdx * 0.000095)
-                    val upperSwell = 0.62 + 0.38 * sin(frameIdx * 0.000145 + 1.2)
-
-                    phaseRoot += TWO_PI * curRoot / SAMPLE_RATE
-                    phaseThird += TWO_PI * curThird / SAMPLE_RATE
-                    phaseFifth += TWO_PI * curFifth / SAMPLE_RATE
-                    phaseSeventh += TWO_PI * curSeventh / SAMPLE_RATE
-                    phaseSub += TWO_PI * (curRoot * 0.5) / SAMPLE_RATE
-
-                    if (phaseRoot > TWO_PI) phaseRoot -= TWO_PI
-                    if (phaseThird > TWO_PI) phaseThird -= TWO_PI
-                    if (phaseFifth > TWO_PI) phaseFifth -= TWO_PI
-                    if (phaseSeventh > TWO_PI) phaseSeventh -= TWO_PI
-                    if (phaseSub > TWO_PI) phaseSub -= TWO_PI
-
-                    val pad = (
-                        sin(phaseRoot) * 0.048 +
-                            sin(phaseThird) * 0.030 * upperSwell +
-                            sin(phaseFifth) * 0.034 +
-                            sin(phaseSeventh) * 0.022 * upperSwell +
-                            sin(phaseSub) * 0.026
-                        ) * chordBreath * lumGain
-
-                    // Arpegios estructurados por frase musical con descansos naturales
-                    if (!e.simPaused) {
-                        melodyCooldown--
-                        if (melodyCooldown <= 0) {
-                            if (phraseStep < 4) {
-                                val pattern = motifPatterns[phrasePatternIdx % motifPatterns.size]
-                                val noteIdx = pattern[phraseStep] % activeChord.motifNotes.size
-                                melodyFreq = activeChord.motifNotes[noteIdx] * starPitchShift
-                                harmonyFreq = melodyFreq * 1.498
-                                melodyAge = 0
-                                melodyEnv = when {
-                                    isVolcanic -> 0.062
-                                    isIce -> 0.068
-                                    isGas -> 0.048
-                                    else -> 0.058 + (e.civRank.coerceAtMost(8) * 0.0022)
-                                }
-                                phraseStep++
-                                val noteSpacingSec = when {
-                                    isIce -> 0.68
-                                    isVolcanic -> 0.85
-                                    isOcean -> 0.62
-                                    isGas -> 0.92
-                                    else -> (0.74 - e.civRank * 0.015).coerceAtLeast(0.50)
-                                }
-                                melodyCooldown = (SAMPLE_RATE * noteSpacingSec).toInt()
-                            } else {
-                                // Silencio respirado entre frases para evitar monotonía
-                                phraseStep = 0
-                                phrasePatternIdx = (phrasePatternIdx + 1) % motifPatterns.size
-                                val restSec = when {
-                                    isGas -> 2.9
-                                    isVolcanic -> 2.6
-                                    else -> 2.1
-                                }
-                                melodyCooldown = (SAMPLE_RATE * restSec).toInt()
-                            }
-                        }
-                    }
-
-                    val decayRate = when {
-                        isVolcanic -> 0.99935
-                        isIce -> 0.99968
-                        isArid -> 0.99945
-                        else -> 0.99958
-                    }
-                    melodyEnv *= decayRate
-                    melodyAge++
-
-                    phaseMelody += TWO_PI * melodyFreq / SAMPLE_RATE
-                    phaseShimmer += TWO_PI * (melodyFreq * 1.0032) / SAMPLE_RATE
-                    phaseHarmony += TWO_PI * harmonyFreq / SAMPLE_RATE
-                    if (phaseMelody > TWO_PI) phaseMelody -= TWO_PI
-                    if (phaseShimmer > TWO_PI) phaseShimmer -= TWO_PI
-                    if (phaseHarmony > TWO_PI) phaseHarmony -= TWO_PI
-
-                    // Envolvente de ataque suave sin clics
-                    val attack = 1.0 - exp(-melodyAge / (SAMPLE_RATE * 0.032))
-                    val melodyVoice = when {
-                        isVolcanic -> sin(phaseMelody) * 0.86 + sin(phaseMelody * 2.0) * 0.08
-                        isIce -> sin(phaseMelody) * 0.70 + sin(phaseShimmer) * 0.18 + sin(phaseHarmony) * 0.14
-                        isArid -> sin(phaseMelody) * 0.76 + sin(phaseShimmer) * 0.14 + sin(phaseMelody * 0.5) * 0.16
-                        else -> sin(phaseMelody) * 0.74 + sin(phaseShimmer) * 0.18 + sin(phaseHarmony) * 0.12
-                    } * melodyEnv * attack
-
-                    // Brisa u oleaje filtrado muy suave
-                    val waveLfo = sin(frameIdx * 0.00034) * 0.5 + 0.5
-                    lpSurf += (0.011 + waveLfo * 0.026) * (lpNoise - lpSurf)
-                    val airLayer = lpSurf * surfAmt * (0.65 + waveLfo * 0.35)
-
-                    var sample = (pad + melodyVoice + airLayer) * pauseGain
-
-                    // Mezclar voces SFX activas
-                    if (voices.isNotEmpty()) {
-                        var vIdx = voices.size - 1
-                        while (vIdx >= 0) {
-                            val v = voices[vIdx]
-                            val t = v.ageSamples.toDouble() / SAMPLE_RATE.toDouble()
-                            val p = v.ageSamples.toDouble() / v.durationSamples.toDouble()
-                            sample += synthSfxSample(v.type, t, p, lpNoise)
-                            v.ageSamples++
-                            if (v.ageSamples >= v.durationSamples) {
-                                voices.removeAt(vIdx)
-                            }
-                            vIdx--
-                        }
-                    }
-
-                    val out = (sample * masterGain * 0.74).coerceIn(-0.92, 0.92)
-                    buffer[i] = (out * 32767.0).toInt().toShort()
-                }
-
-                track.write(buffer, 0, CHUNK_SAMPLES)
+        while (running && !Thread.currentThread().isInterrupted) {
+            val e = ambient
+            // Música cálida y presente siempre — tanto activa como en Pausa (solo baja suavemente al ~65%)
+            val targetPauseGain = when {
+                muted -> 0.0
+                e.simPaused -> 0.66
+                else -> 1.0
             }
-        } catch (_: InterruptedException) {
-            // Cierre normal
-        } catch (_: Throwable) {
-            // Fallback silencioso
-        } finally {
-            runCatching { track.stop() }
-            runCatching { track.release() }
+            val trackProfile = trackForBiome(e.exoplanetType)
+            val starRootMult = when (e.starType) {
+                StarPreset.BLUE.id -> 1.122
+                StarPreset.RED.id -> 0.891
+                StarPreset.ORANGE.id -> 0.944
+                StarPreset.OFF.id -> 0.794
+                else -> 1.0
+            }
+            val rankRatio = 1.0 + (e.civRank.coerceIn(0, 12) * 0.008)
+            val root = trackProfile.rootHz * starRootMult * rankRatio
+            val chord = trackProfile.chords[chordIdx % trackProfile.chords.size]
+
+            val speedBoost = if (e.simPaused) 0.72 else (0.90 + e.speedMultiplier.coerceIn(1, 3) * 0.14)
+            val chordCycleSec = (6.8 / trackProfile.tempoScale) / speedBoost
+            val stepCycleSec = (0.72 / trackProfile.tempoScale) / speedBoost
+
+            for (i in 0 until bufSamples) {
+                envGain += (targetPauseGain - envGain) * 0.00055
+                chordClock += dt
+                stepClock += dt
+                pulseClock += dt
+                lfoPhase += TWO_PI * 0.18 * dt
+
+                if (chordClock >= chordCycleSec) {
+                    chordClock -= chordCycleSec
+                    chordIdx = (chordIdx + 1) % trackProfile.chords.size
+                }
+                if (stepClock >= stepCycleSec) {
+                    stepClock -= stepCycleSec
+                    stepIdx = (stepIdx + 1) % trackProfile.arpSteps.size
+                }
+                if (pulseClock >= 1.2) pulseClock -= 1.2
+
+                val chordSwap = trackProfile.chords[chordIdx % trackProfile.chords.size]
+                val lfo = 0.55 + 0.45 * sin(lfoPhase)
+
+                val fA = root * chordSwap[0]
+                val fB = root * chordSwap[1]
+                val fC = root * chordSwap[2]
+                val fD = root * chordSwap[3]
+
+                dronePhaseA += TWO_PI * fA * dt
+                dronePhaseB += TWO_PI * fB * dt
+                dronePhaseC += TWO_PI * fC * dt
+                dronePhaseD += TWO_PI * fD * dt
+
+                fun waveSample(phase: Double, waveKind: Int): Double {
+                    val pNorm = (phase % TWO_PI) / TWO_PI
+                    return when (waveKind) {
+                        1 -> 4.0 * kotlin.math.abs(pNorm - 0.5) - 1.0 // suave triángulo
+                        2 -> (2.0 * pNorm - 1.0) * 0.55 + sin(phase) * 0.45 // sierra cálida
+                        else -> sin(phase)
+                    }
+                }
+
+                // Pad polifónico de 4 voces + sub-bajo del bioma
+                val pad = (
+                    waveSample(dronePhaseA, trackProfile.padWave) * trackProfile.subBassWeight +
+                        waveSample(dronePhaseB, 0) * 0.34 +
+                        waveSample(dronePhaseC, 1) * (0.24 + 0.08 * lfo) +
+                        sin(dronePhaseD) * 0.16
+                    ) * 0.24
+
+                // Arpegio cristalino melódico (suena suavemente en Pausa también para dar atmósfera real)
+                val arpEnv = exp(-stepClock * 3.4)
+                val arpRatio = trackProfile.arpSteps[stepIdx]
+                val arpFreq = root * arpRatio * (if (e.civRank >= 6) 1.0 else 0.75)
+                arpPhase += TWO_PI * arpFreq * dt
+                val arpAmp = if (e.civRank >= 6) 0.13 else if (e.civRank >= 1) 0.10 else 0.08
+                val arpSample = (sin(arpPhase) * 0.75 + sin(arpPhase * 2.0) * 0.25) * arpEnv * arpAmp
+
+                // Pulso rítmico sutil en eras activas avanzadas
+                val beatGain = if (!e.simPaused && e.civRank >= 6) {
+                    exp(-pulseClock * 5.2) * (0.04 + e.civRank * 0.004)
+                } else 0.0
+                val pulseSample = sin(dronePhaseA * 0.5) * beatGain
+
+                // Brisa atmosférica sutil según contaminación/viento
+                noiseSeed = (noiseSeed * 1664525L + 1013904223L) and 0xFFFFFFFFL
+                val white = ((noiseSeed and 0xFFFFL).toDouble() / 32768.0) - 1.0
+                val smogHint = ((e.pollution / 100.0) * 0.03 + 0.012) * white
+
+                var mix = (pad + arpSample + pulseSample + smogHint) * envGain
+
+                // Efectos de sonido (SFX) superpuestos
+                val it = tones.iterator()
+                while (it.hasNext()) {
+                    val t = it.next()
+                    if (t.elapsedSec >= t.durationSec) {
+                        it.remove()
+                        continue
+                    }
+                    val p = (t.elapsedSec / t.durationSec).coerceIn(0.0, 1.0)
+                    val curFreq = t.freq + (t.freqEnd - t.freq) * p
+                    t.phase += TWO_PI * curFreq * dt
+                    val attack = (t.elapsedSec / 0.012).coerceIn(0.0, 1.0)
+                    val env = attack * (1.0 - p) * (1.0 - p)
+                    val w = when (t.wave) {
+                        1 -> {
+                            val norm = (t.phase % TWO_PI) / TWO_PI
+                            4.0 * kotlin.math.abs(norm - 0.5) - 1.0
+                        }
+                        2 -> {
+                            val norm = (t.phase % TWO_PI) / TWO_PI
+                            (2.0 * norm - 1.0) * 0.65 + sin(t.phase) * 0.35
+                        }
+                        3 -> white * 0.90
+                        else -> sin(t.phase)
+                    }
+                    mix += w * t.gain * env
+                    t.elapsedSec += dt
+                }
+
+                // Limitador suave analógico sin distorsión abrupta
+                val limited = tanh(mix * 1.18)
+                pcm[i] = (limited * 29000.0).toInt().coerceIn(-32767, 32767).toShort()
+            }
+
+            if (dronePhaseA > TWO_PI * 1000.0) dronePhaseA %= TWO_PI
+            if (dronePhaseB > TWO_PI * 1000.0) dronePhaseB %= TWO_PI
+            if (dronePhaseC > TWO_PI * 1000.0) dronePhaseC %= TWO_PI
+            if (dronePhaseD > TWO_PI * 1000.0) dronePhaseD %= TWO_PI
+            if (arpPhase > TWO_PI * 1000.0) arpPhase %= TWO_PI
+
+            val wrote = try {
+                track.write(pcm, 0, pcm.size)
+            } catch (_: Throwable) {
+                break
+            }
+            if (wrote < 0) break
         }
-    }
 
-    private fun synthSfxSample(type: PlanetSfx, t: Double, p: Double, softNoise: Double): Double {
-        return when (type) {
-            PlanetSfx.SEED_LIFE -> {
-                val env = sin(p * PI) * exp(-p * 1.8)
-                (sin(TWO_PI * (440.0 + p * 60.0) * t) * 0.14 +
-                    sin(TWO_PI * 659.25 * t) * 0.10 +
-                    sin(TWO_PI * 880.0 * t) * 0.07) * env
-            }
-            PlanetSfx.WATER -> {
-                val env = sin(p * PI)
-                val sweep = 293.66 + 196.0 * sin(p * PI)
-                (sin(TWO_PI * sweep * t) * 0.11 + softNoise * 0.06) * env
-            }
-            PlanetSfx.WARM -> {
-                val env = sin(p * PI) * exp(-p * 1.3)
-                val f = 196.0 + p * 98.0
-                (sin(TWO_PI * f * t) * 0.15 + sin(TWO_PI * f * 1.5 * t) * 0.08) * env
-            }
-            PlanetSfx.COOL -> {
-                val env = exp(-p * 3.0)
-                (sin(TWO_PI * 783.99 * t) * 0.11 + sin(TWO_PI * 1174.66 * t) * 0.09) * env
-            }
-            PlanetSfx.STABILIZE -> {
-                val env = exp(-p * 2.5)
-                (sin(TWO_PI * 392.0 * t) * 0.14 + sin(TWO_PI * 587.33 * t) * 0.10) * env
-            }
-            PlanetSfx.METEOR -> {
-                if (p < 0.25) {
-                    val f = 620.0 - (p / 0.25) * 400.0
-                    sin(TWO_PI * f * t) * 0.09 * (p / 0.25)
-                } else {
-                    val bp = (p - 0.25) / 0.75
-                    val env = exp(-bp * 3.4)
-                    val boomFreq = 86.0 * exp(-bp * 2.0) + 34.0
-                    (sin(TWO_PI * boomFreq * t) * 0.34 + softNoise * 0.26) * env
-                }
-            }
-            PlanetSfx.TECTONIC_RIFT -> {
-                val env = sin(p * PI) * exp(-p * 1.6)
-                val f = 92.0 + 38.0 * sin(p * PI)
-                (sin(TWO_PI * f * t) * 0.24 + sin(TWO_PI * (f * 1.5) * t) * 0.10 + softNoise * 0.14) * env
-            }
-            PlanetSfx.SOLAR_FLARE -> {
-                val env = sin(p * PI) * exp(-p * 1.8)
-                val f = 329.63 + 220.0 * sin(p * PI)
-                (sin(TWO_PI * f * t) * 0.13 + sin(TWO_PI * (f * 1.5) * t) * 0.08) * env
-            }
-            PlanetSfx.INTERSTELLAR -> {
-                val step = when {
-                    p < 0.25 -> 261.63
-                    p < 0.50 -> 392.00
-                    p < 0.75 -> 523.25
-                    else -> 659.25
-                }
-                val env = sin(p * PI)
-                (sin(TWO_PI * step * t) * 0.16 + sin(TWO_PI * step * 1.5 * t) * 0.09) * env
-            }
-            PlanetSfx.STAGE_UP -> {
-                val step = when {
-                    p < 0.30 -> 392.00
-                    p < 0.62 -> 493.88
-                    else -> 587.33
-                }
-                val env = sin(p * PI) * 0.9
-                (sin(TWO_PI * step * t) * 0.15 + sin(TWO_PI * step * 2.0 * t) * 0.07) * env
-            }
-            PlanetSfx.DILEMMA -> {
-                val f = if (p < 0.5) 523.25 else 659.25
-                val env = sin(((p * 2.0) % 1.0) * PI)
-                sin(TWO_PI * f * t) * 0.14 * env
-            }
-            PlanetSfx.CHOICE -> {
-                val env = exp(-p * 7.5)
-                sin(TWO_PI * 523.25 * t) * 0.13 * env
-            }
-            PlanetSfx.COLLAPSE -> {
-                val env = exp(-p * 2.0)
-                val f = 146.83 * (1.0 - p * 0.45)
-                (sin(TWO_PI * f * t) * 0.18 + sin(TWO_PI * (f * 1.5) * t) * 0.10 + softNoise * 0.12) * env
-            }
-            PlanetSfx.TECH_UNLOCK -> {
-                val step = when {
-                    p < 0.32 -> 523.25
-                    p < 0.64 -> 659.25
-                    else -> 987.77
-                }
-                val env = sin(p * PI) * 0.92
-                (sin(TWO_PI * step * t) * 0.14 + sin(TWO_PI * step * 1.5 * t) * 0.08) * env
-            }
-            PlanetSfx.BRANCH_CHOSEN -> {
-                val step = when {
-                    p < 0.33 -> 392.00
-                    p < 0.66 -> 523.25
-                    else -> 659.25
-                }
-                val env = sin(p * PI) * exp(-p * 0.8)
-                (sin(TWO_PI * step * t) * 0.16 + sin(TWO_PI * step * 2.0 * t) * 0.07) * env
-            }
-            PlanetSfx.PLANET_ADDED -> {
-                val env = sin(p * PI) * exp(-p * 1.8)
-                val f = 261.63 + p * 196.0
-                (sin(TWO_PI * f * t) * 0.15 + sin(TWO_PI * (f * 1.5) * t) * 0.08) * env
-            }
+        runCatching {
+            track.stop()
+            track.release()
         }
     }
 }

@@ -24,14 +24,10 @@ import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CrisisAlert
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.RocketLaunch
-import androidx.compose.material.icons.filled.Science
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -78,6 +74,7 @@ import kotlin.math.pow
 fun CivilizationTab(
     world: WorldState,
     planet: PlanetData,
+    revision: Int = 0,
     onAdoptDoctrine: (String) -> Unit,
     onFoundCity: () -> Unit,
     onConstructBuilding: (String) -> Unit,
@@ -88,17 +85,45 @@ fun CivilizationTab(
     onDeclareWarNeighbor: (String) -> Unit,
     onLaunchWeapon: (String, WeaponType) -> Unit,
     onSelectPlanetBody: (String) -> Unit,
+    onOpenFullCiv: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var subTab by remember { mutableIntStateOf(0) } // 0 = Cultura & Ciudades, 1 = Edificios & Órbita, 2 = Diplomacia & Guerra
     val availCulture = maxOf(planet.culture, planet.sciencePoints)
-    val aiNeighbors = world.planets.filter { it.id != planet.id && !it.isPlayerControlled }
-    val playerColonies = world.planets.filter { it.id != planet.id && it.isPlayerControlled }
+    val aiNeighbors = remember(revision, world.planets.size, planet.id) {
+        world.planets.filter { it.id != planet.id && !it.isPlayerControlled }
+    }
+    val playerColonies = remember(revision, world.planets.size, planet.id) {
+        world.planets.filter { it.id != planet.id && it.isPlayerControlled }
+    }
+    val isEditable = planet.isPlayerControlled
 
     Column(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (onOpenFullCiv != null) {
+            Button(
+                onClick = onOpenFullCiv,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("open_full_civ_hub_btn"),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = HydroTeal, contentColor = Color(0xFF06101D))
+            ) {
+                Icon(Icons.Filled.OpenInFull, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Abrir Panel Imperial Completo", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+            }
+        }
+
+        if (!isEditable) {
+            LockedCivNotice(
+                text = "Mundo controlado por la IA: estás en modo observación. Vuelve a tu planeta para gobernar o negociar."
+            )
+        }
+
         // Sub-pestañas internas de Civilización
         Row(
             modifier = Modifier
@@ -137,14 +162,13 @@ fun CivilizationTab(
             when (subTab) {
                 0 -> {
                     if (planet.civRank < 6) {
-                        item(key = "civ_locked_notice") {
+                        item(key = "civ_locked_notice_$revision") {
                             LockedCivNotice(
                                 text = "Las doctrinas culturales y ciudades despiertan cuando tu linaje alcance la Etapa Paleolítica (Etapa 6)."
                             )
                         }
                     } else {
-                        // Resumen de civilización activa
-                        item(key = "civ_summary") {
+                        item(key = "civ_summary_$revision") {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -171,7 +195,6 @@ fun CivilizationTab(
                             }
                         }
 
-                        // Doctrinas Culturales
                         item(key = "doctrine_header") {
                             Text(
                                 text = "DOCTRINA CULTURAL (${if (planet.culturalDoctrine.isEmpty()) "Elegir" else "Activa"})",
@@ -180,11 +203,11 @@ fun CivilizationTab(
                             )
                         }
 
-                        items(SimCivilization.doctrines, key = { it.id }) { doc ->
+                        items(SimCivilization.doctrines, key = { "${it.id}_$revision" }) { doc ->
                             val isCurrent = planet.culturalDoctrine == doc.id
                             val switchCost = if (planet.culturalDoctrine.isEmpty()) 50.0
                             else 400.0 * 5.0.pow((planet.civRank - 6).coerceAtLeast(0).toDouble().coerceAtMost(3.0))
-                            val canPay = availCulture + 0.001 >= switchCost
+                            val canPay = isEditable && availCulture + 0.001 >= switchCost
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -244,10 +267,10 @@ fun CivilizationTab(
                             }
                         }
 
-                        // Ciudades en el globo
-                        item(key = "cities_section") {
+                        item(key = "cities_section_$revision") {
                             val (bioCost, culCost, eneCost) = SimCivilization.cityCost(planet)
-                            val canFound = planet.cities.size < 8 &&
+                            val canFound = isEditable &&
+                                planet.cities.size < 8 &&
                                 planet.biomass + 0.001 >= bioCost &&
                                 availCulture + 0.001 >= culCost &&
                                 planet.stellarEnergy + 0.001 >= eneCost
@@ -258,32 +281,34 @@ fun CivilizationTab(
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = BioEmerald
                                 )
-                                Button(
-                                    onClick = onFoundCity,
-                                    enabled = canFound,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                        .testTag("found_city_button"),
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = BioEmerald,
-                                        contentColor = Color(0xFF06101D),
-                                        disabledContainerColor = CosmicOutline.copy(alpha = 0.30f),
-                                        disabledContentColor = TextMuted
-                                    )
-                                ) {
-                                    Icon(Icons.Filled.LocationCity, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    val costTxt = buildList {
-                                        add("${SimFormat.compact(bioCost)}B")
-                                        add("${SimFormat.compact(culCost)}C")
-                                        if (eneCost > 0.0) add("${SimFormat.compact(eneCost)}E")
-                                    }.joinToString("+")
-                                    Text(
-                                        text = if (planet.cities.size >= 8) "Red Urbana Completa" else "Fundar Ciudad · $costTxt",
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
+                                if (isEditable) {
+                                    Button(
+                                        onClick = onFoundCity,
+                                        enabled = canFound,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("found_city_button"),
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = BioEmerald,
+                                            contentColor = Color(0xFF06101D),
+                                            disabledContainerColor = CosmicOutline.copy(alpha = 0.30f),
+                                            disabledContentColor = TextMuted
+                                        )
+                                    ) {
+                                        Icon(Icons.Filled.LocationCity, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        val costTxt = buildList {
+                                            add("${SimFormat.compact(bioCost)}B")
+                                            add("${SimFormat.compact(culCost)}C")
+                                            if (eneCost > 0.0) add("${SimFormat.compact(eneCost)}E")
+                                        }.joinToString("+")
+                                        Text(
+                                            text = if (planet.cities.size >= 8) "Red Urbana Completa" else "Fundar Ciudad · $costTxt",
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    }
                                 }
 
                                 planet.cities.forEach { city ->
@@ -317,14 +342,13 @@ fun CivilizationTab(
 
                 1 -> {
                     if (planet.civRank < 6) {
-                        item(key = "bld_locked_notice") {
+                        item(key = "bld_locked_notice_$revision") {
                             LockedCivNotice(
                                 text = "Los edificios cívicos, defensas terrestres, estaciones y el Anillo de Dyson se desbloquean desde la Etapa 7 (Agrícola)."
                             )
                         }
                     } else {
-                        // Tarjeta de progreso del Anillo de Dyson alrededor de la estrella
-                        item(key = "dyson_banner") {
+                        item(key = "dyson_banner_$revision") {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -346,7 +370,7 @@ fun CivilizationTab(
                                     StatusPill(text = "${world.dysonSegments}/12 Seg.", accent = SolarAmber)
                                 }
                                 Text(
-                                    text = "Cada segmento rodea la estrella en la vista Sistema y multiplica +65% la Energía Estelar/era.",
+                                    text = "Cada segmento orbita en el planeta y la estrella e incrementa la Energía Estelar por era.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TextSecondary
                                 )
@@ -360,11 +384,15 @@ fun CivilizationTab(
                                 color = BioEmerald
                             )
                         }
-                        items(SimCivilization.buildings.filter { it.category == BuildingCategory.TERRESTRIAL }, key = { it.id }) { def ->
+                        items(
+                            items = SimCivilization.buildings.filter { it.category == BuildingCategory.TERRESTRIAL },
+                            key = { "${it.id}_$revision" }
+                        ) { def ->
                             BuildingCard(
                                 world = world,
                                 planet = planet,
                                 def = def,
+                                isEditable = isEditable,
                                 onConstruct = { onConstructBuilding(def.id) }
                             )
                         }
@@ -377,11 +405,15 @@ fun CivilizationTab(
                                 color = OrbitalCyan
                             )
                         }
-                        items(SimCivilization.buildings.filter { it.category == BuildingCategory.ORBITAL }, key = { it.id }) { def ->
+                        items(
+                            items = SimCivilization.buildings.filter { it.category == BuildingCategory.ORBITAL },
+                            key = { "${it.id}_$revision" }
+                        ) { def ->
                             BuildingCard(
                                 world = world,
                                 planet = planet,
                                 def = def,
+                                isEditable = isEditable,
                                 onConstruct = { onConstructBuilding(def.id) }
                             )
                         }
@@ -390,7 +422,7 @@ fun CivilizationTab(
 
                 else -> {
                     if (aiNeighbors.isEmpty() && playerColonies.isEmpty()) {
-                        item(key = "no_neighbors_notice") {
+                        item(key = "no_neighbors_notice_$revision") {
                             LockedCivNotice(
                                 text = "No hay planetas vecinos IA en este sistema. Elige 1 a 5 planetas vecinos al iniciar en Génesis, o coloniza en Etapa 11."
                             )
@@ -405,7 +437,7 @@ fun CivilizationTab(
                                 color = BioEmerald
                             )
                         }
-                        items(playerColonies, key = { "col_${it.id}" }) { colony ->
+                        items(playerColonies, key = { "col_${it.id}_$revision" }) { colony ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -433,7 +465,7 @@ fun CivilizationTab(
                     }
 
                     if (aiNeighbors.isNotEmpty()) {
-                        item(key = "ai_neighbors_header") {
+                        item(key = "ai_neighbors_header_$revision") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -450,10 +482,11 @@ fun CivilizationTab(
                             }
                         }
 
-                        items(aiNeighbors, key = { it.id }) { target ->
+                        items(aiNeighbors, key = { "${it.id}_$revision" }) { target ->
                             NeighborAiCard(
                                 player = planet,
                                 target = target,
+                                isEditable = isEditable,
                                 onInspectPlanet = { onSelectPlanetBody(target.id) },
                                 onContact = { onContactNeighbor(target.id) },
                                 onTrade = { onTradeNeighbor(target.id) },
@@ -493,6 +526,7 @@ private fun BuildingCard(
     world: WorldState,
     planet: PlanetData,
     def: CivBuildingDef,
+    isEditable: Boolean,
     onConstruct: () -> Unit
 ) {
     val count = SimCivilization.buildingCount(world, planet, def)
@@ -500,7 +534,7 @@ private fun BuildingCard(
     val stageMet = planet.civRank >= def.minCivRank
     val (bioCost, culCost, eneCost) = SimCivilization.buildingCosts(world, planet, def)
     val availCul = maxOf(planet.culture, planet.sciencePoints)
-    val canPay = stageMet && !maxed &&
+    val canPay = isEditable && stageMet && !maxed &&
         planet.biomass + 0.001 >= bioCost &&
         availCul + 0.001 >= culCost &&
         planet.stellarEnergy + 0.001 >= eneCost
@@ -577,7 +611,7 @@ private fun BuildingCard(
                 color = if (maxed) BioEmerald else if (canPay) accent else TextMuted
             )
 
-            if (!maxed) {
+            if (!maxed && isEditable) {
                 Button(
                     onClick = onConstruct,
                     enabled = canPay,
@@ -607,6 +641,7 @@ private fun BuildingCard(
 private fun NeighborAiCard(
     player: PlanetData,
     target: PlanetData,
+    isEditable: Boolean,
     onInspectPlanet: () -> Unit,
     onContact: () -> Unit,
     onTrade: () -> Unit,
@@ -661,7 +696,6 @@ private fun NeighborAiCard(
             StatusPill(text = dipLabel, accent = dipAccent)
         }
 
-        // Barra de relación diplomática
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -686,70 +720,70 @@ private fun NeighborAiCard(
             Text("${target.diplomaticRelation}/100", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = dipAccent)
         }
 
-        // Acciones diplomáticas
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             SmallCivActionBtn(
-                label = "Ver",
+                label = "Observar",
                 accent = TextSecondary,
                 enabled = true,
                 onClick = onInspectPlanet,
                 testTag = "neighbor_view_${target.id}",
-                modifier = Modifier.weight(0.75f)
+                modifier = Modifier.weight(0.95f)
             )
-            if (target.diplomacyState == "UNCONTACTED") {
-                SmallCivActionBtn(
-                    label = if (player.civRank >= 7) "Contactar" else "Contacto E7+",
-                    accent = OrbitalCyan,
-                    enabled = player.civRank >= 7,
-                    onClick = onContact,
-                    testTag = "neighbor_contact_${target.id}",
-                    modifier = Modifier.weight(1.4f)
-                )
-            } else {
-                SmallCivActionBtn(
-                    label = "Comerciar",
-                    accent = BioEmerald,
-                    enabled = target.diplomacyState != "WAR" && target.civRank >= 6,
-                    onClick = onTrade,
-                    testTag = "neighbor_trade_${target.id}",
-                    modifier = Modifier.weight(1f)
-                )
-                SmallCivActionBtn(
-                    label = "Ciencia",
-                    accent = OrbitalCyan,
-                    enabled = target.diplomacyState != "WAR" && target.diplomaticRelation >= 55,
-                    onClick = onExchangeTech,
-                    testTag = "neighbor_tech_${target.id}",
-                    modifier = Modifier.weight(0.95f)
-                )
-                if (target.diplomacyState != "ALLIED") {
+            if (isEditable) {
+                if (target.diplomacyState == "UNCONTACTED") {
                     SmallCivActionBtn(
-                        label = "Alianza",
-                        accent = HydroTeal,
-                        enabled = target.diplomaticRelation >= 70,
-                        onClick = onAlliance,
-                        testTag = "neighbor_alliance_${target.id}",
-                        modifier = Modifier.weight(0.9f)
+                        label = if (player.civRank >= 7) "Contactar" else "Contacto E7+",
+                        accent = OrbitalCyan,
+                        enabled = player.civRank >= 7,
+                        onClick = onContact,
+                        testTag = "neighbor_contact_${target.id}",
+                        modifier = Modifier.weight(1.4f)
+                    )
+                } else {
+                    SmallCivActionBtn(
+                        label = "Comerciar",
+                        accent = BioEmerald,
+                        enabled = target.diplomacyState != "WAR" && target.civRank >= 6,
+                        onClick = onTrade,
+                        testTag = "neighbor_trade_${target.id}",
+                        modifier = Modifier.weight(1f)
+                    )
+                    SmallCivActionBtn(
+                        label = "Ciencia",
+                        accent = OrbitalCyan,
+                        enabled = target.diplomacyState != "WAR" && target.diplomaticRelation >= 55,
+                        onClick = onExchangeTech,
+                        testTag = "neighbor_tech_${target.id}",
+                        modifier = Modifier.weight(0.95f)
+                    )
+                    if (target.diplomacyState != "ALLIED") {
+                        SmallCivActionBtn(
+                            label = "Alianza",
+                            accent = HydroTeal,
+                            enabled = target.diplomaticRelation >= 70,
+                            onClick = onAlliance,
+                            testTag = "neighbor_alliance_${target.id}",
+                            modifier = Modifier.weight(0.9f)
+                        )
+                    }
+                }
+                if (target.diplomacyState != "WAR" && target.diplomacyState != "UNCONTACTED") {
+                    SmallCivActionBtn(
+                        label = "Guerra",
+                        accent = SolarCrimson,
+                        enabled = player.civRank >= 6,
+                        onClick = onDeclareWar,
+                        testTag = "neighbor_war_${target.id}",
+                        modifier = Modifier.weight(0.85f)
                     )
                 }
             }
-            if (target.diplomacyState != "WAR" && target.diplomacyState != "UNCONTACTED") {
-                SmallCivActionBtn(
-                    label = "Guerra",
-                    accent = SolarCrimson,
-                    enabled = player.civRank >= 6,
-                    onClick = onDeclareWar,
-                    testTag = "neighbor_war_${target.id}",
-                    modifier = Modifier.weight(0.85f)
-                )
-            }
         }
 
-        // Arsenal espacial y armas (Etapa 9+)
-        if (player.civRank >= 9 && target.diplomacyState != "UNCONTACTED") {
+        if (isEditable && player.civRank >= 9 && target.diplomacyState != "UNCONTACTED") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
