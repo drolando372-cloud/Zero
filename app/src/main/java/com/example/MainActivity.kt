@@ -30,6 +30,7 @@ import com.example.ui.ZeroEpochUiState
 import com.example.ui.ZeroEpochViewModel
 import com.example.ui.screens.CivilizationWorkspaceScreen
 import com.example.ui.screens.GenesisScreen
+import com.example.ui.screens.SandboxActions
 import com.example.ui.screens.SandboxScreen
 import com.example.ui.screens.TelemetryScreen
 import com.example.ui.screens.TreeWorkspaceScreen
@@ -144,64 +145,66 @@ private fun TabContent(
         when (tab) {
             AppTab.SANDBOX -> SandboxScreen(
                 uiState = uiState,
-                onSelectBody = { viewModel.selectBody(it) },
-                onSetViewMode = { viewModel.setViewMode(it) },
-                onOpenTelemetry = { viewModel.selectTab(AppTab.TELEMETRY) },
-                onOpenBioTree = { viewModel.selectTab(AppTab.BIO_TREE) },
-                onOpenCivTree = { viewModel.selectTab(AppTab.CIV_TREE) },
-                onOpenCivHub = { viewModel.selectTab(AppTab.CIV_HUB) },
-                onToggleSummary = { viewModel.toggleSummarySheet() },
-                onDismissSummary = { viewModel.dismissSummarySheet() },
-                onToggleAudio = { viewModel.toggleAudio() },
-                onOpenGenesis = { viewModel.openGenesis() },
-                onOpenTutorial = { viewModel.openTutorial() },
-                onSelectTutorialStep = { viewModel.setTutorialStep(it) },
-                onNextTutorialStep = { viewModel.nextTutorialStep() },
-                onDismissTutorial = { viewModel.dismissTutorial() },
-                onZoomIn = { viewModel.zoomIn() },
-                onZoomOut = { viewModel.zoomOut() },
-                onZoomChange = { viewModel.setPlanetZoom(it) },
-                onSelectSpeed = { viewModel.setSimSpeed(it) },
-                onSelectInspectorTab = { viewModel.selectInspectorTab(it) },
-                onToggleInspectorCollapsed = { viewModel.toggleInspectorCollapsed() },
-                onResolveDilemma = { viewModel.resolveDilemmaChoice(it) },
-                onDismissOutcome = { viewModel.dismissOutcomeResolution() },
-                onAdjustFacility = { id, delta -> viewModel.adjustFacility(id, delta) },
-                onSeedLife = { viewModel.seedLifeSelectedPlanet() },
-                onConfirmSeedLife = { viewModel.confirmSeedLife(it) },
-                onDismissBranchPicker = { viewModel.dismissBranchPicker() },
-                onDiversifyNiche = { viewModel.diversifyNicheSelectedPlanet() },
-                onReinforceGenomes = { viewModel.reinforceGenomesSelectedPlanet() },
-                onCivicAccord = { viewModel.civicAccordSelectedPlanet() },
-                onEcoTransition = { viewModel.ecoTransitionSelectedPlanet() },
-                onPurchaseTech = { viewModel.purchaseTech(it) },
-                onAscendMilestone = { viewModel.ascendStageSelectedPlanet() },
-                onEvolveSpecies = { viewModel.evolveSpeciesSelectedPlanet(it) },
-                onAdoptDoctrine = { viewModel.adoptDoctrine(it) },
-                onFoundCity = { viewModel.foundCity() },
-                onConstructBuilding = { viewModel.constructBuilding(it) },
-                onContactNeighbor = { viewModel.contactNeighbor(it) },
-                onTradeNeighbor = { viewModel.tradeNeighbor(it) },
-                onExchangeTechNeighbor = { viewModel.exchangeTechNeighbor(it) },
-                onAllianceNeighbor = { viewModel.allianceNeighbor(it) },
-                onDeclareWarNeighbor = { viewModel.declareWarNeighbor(it) },
-                onLaunchWeapon = { targetId, weapon -> viewModel.launchWeaponOnNeighbor(targetId, weapon) },
-                onSelectSystem = { viewModel.selectSystem(it) },
-                onDispatchFleet = { targetId, mission -> viewModel.dispatchFleet(targetId, mission) },
-                onDemandVassalage = { viewModel.demandVassalage(it) },
-                onToggleAutoManage = { viewModel.toggleAutoManage(it) },
-                onOpenAddPlanet = { viewModel.openAddPlanetPicker() },
-                onDismissAddPlanet = { viewModel.dismissAddPlanetPicker() },
-                onAddPlanet = { preset, size, moons, rings, mag ->
-                    viewModel.addPlanet(preset, size, moons, rings, mag)
-                },
-                onOpenInterstellar = { viewModel.openInterstellarDialog() },
-                onDismissInterstellar = { viewModel.dismissInterstellarDialog() },
-                onLaunchInterstellar = { star, preset, size, moons, rings, mag ->
-                    viewModel.launchInterstellarSystem(star, preset, size, moons, rings, mag)
-                },
-                onSave = { viewModel.saveWorldJson(context) },
-                onLoad = { viewModel.loadWorldJson(context) }
+                actions = SandboxActions(
+                    onSelectBody = { viewModel.selectBody(it) },
+                    onSetViewMode = { viewModel.setViewMode(it) },
+                    onOpenTelemetry = { viewModel.selectTab(AppTab.TELEMETRY) },
+                    onOpenBioTree = { viewModel.selectTab(AppTab.BIO_TREE) },
+                    onOpenCivTree = { viewModel.selectTab(AppTab.CIV_TREE) },
+                    onOpenCivHub = { viewModel.selectTab(AppTab.CIV_HUB) },
+                    onToggleSummary = { viewModel.toggleSummarySheet() },
+                    onDismissSummary = { viewModel.dismissSummarySheet() },
+                    onToggleAudio = { viewModel.toggleAudio() },
+                    onOpenGenesis = { viewModel.openGenesis() },
+                    onOpenTutorial = { viewModel.openTutorial() },
+                    onSelectTutorialStep = { viewModel.setTutorialStep(it) },
+                    onNextTutorialStep = { viewModel.nextTutorialStep() },
+                    onDismissTutorial = { viewModel.dismissTutorial() },
+                    onZoomIn = { viewModel.zoomIn() },
+                    onZoomOut = { viewModel.zoomOut() },
+                    onZoomChange = { viewModel.setPlanetZoom(it) },
+                    onSelectSpeed = { viewModel.setSimSpeed(it) },
+                    onSelectInspectorTab = { viewModel.selectInspectorTab(it) },
+                    onToggleInspectorCollapsed = { viewModel.toggleInspectorCollapsed() },
+                    onResolveDilemma = { viewModel.resolveDilemmaChoice(it) },
+                    onDismissOutcome = { viewModel.dismissOutcomeResolution() },
+                    onAdjustFacility = { id, delta -> viewModel.adjustFacility(id, delta) },
+                    onSeedLife = { viewModel.seedLifeSelectedPlanet() },
+                    onConfirmSeedLife = { viewModel.confirmSeedLife(it) },
+                    onDismissBranchPicker = { viewModel.dismissBranchPicker() },
+                    onDiversifyNiche = { viewModel.diversifyNicheSelectedPlanet() },
+                    onReinforceGenomes = { viewModel.reinforceGenomesSelectedPlanet() },
+                    onCivicAccord = { viewModel.civicAccordSelectedPlanet() },
+                    onEcoTransition = { viewModel.ecoTransitionSelectedPlanet() },
+                    onPurchaseTech = { viewModel.purchaseTech(it) },
+                    onAscendMilestone = { viewModel.ascendStageSelectedPlanet() },
+                    onEvolveSpecies = { viewModel.evolveSpeciesSelectedPlanet(it) },
+                    onAdoptDoctrine = { viewModel.adoptDoctrine(it) },
+                    onFoundCity = { viewModel.foundCity() },
+                    onConstructBuilding = { viewModel.constructBuilding(it) },
+                    onContactNeighbor = { viewModel.contactNeighbor(it) },
+                    onTradeNeighbor = { viewModel.tradeNeighbor(it) },
+                    onExchangeTechNeighbor = { viewModel.exchangeTechNeighbor(it) },
+                    onAllianceNeighbor = { viewModel.allianceNeighbor(it) },
+                    onDeclareWarNeighbor = { viewModel.declareWarNeighbor(it) },
+                    onLaunchWeapon = { targetId, weapon -> viewModel.launchWeaponOnNeighbor(targetId, weapon) },
+                    onSelectSystem = { viewModel.selectSystem(it) },
+                    onDispatchFleet = { targetId, mission -> viewModel.dispatchFleet(targetId, mission) },
+                    onDemandVassalage = { viewModel.demandVassalage(it) },
+                    onToggleAutoManage = { viewModel.toggleAutoManage(it) },
+                    onOpenAddPlanet = { viewModel.openAddPlanetPicker() },
+                    onDismissAddPlanet = { viewModel.dismissAddPlanetPicker() },
+                    onAddPlanet = { preset, size, moons, rings, mag ->
+                        viewModel.addPlanet(preset, size, moons, rings, mag)
+                    },
+                    onOpenInterstellar = { viewModel.openInterstellarDialog() },
+                    onDismissInterstellar = { viewModel.dismissInterstellarDialog() },
+                    onLaunchInterstellar = { star, preset, size, moons, rings, mag ->
+                        viewModel.launchInterstellarSystem(star, preset, size, moons, rings, mag)
+                    },
+                    onSave = { viewModel.saveWorldJson(context) },
+                    onLoad = { viewModel.loadWorldJson(context) }
+                )
             )
 
             AppTab.BIO_TREE -> TreeWorkspaceScreen(

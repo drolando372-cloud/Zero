@@ -230,17 +230,19 @@ fun PlanetFocusCanvas(
             if (needsRender) {
                 val target = if (useFront) backBitmap else frontBitmap
                 val img = withContext(Dispatchers.Default) {
-                    ProceduralGlobeRenderer.renderInto(
-                        bitmap = target,
-                        pixels = pixelBuffer,
-                        star = sSnap,
-                        planet = pSnap,
-                        weather = wSnap,
-                        spinRad = curSpin,
-                        cloudSpinRad = curCloud,
-                        pulsePhase = tSnap * 3.0f
-                    )
-                    target.asImageBitmap()
+                    runCatching {
+                        ProceduralGlobeRenderer.renderInto(
+                            bitmap = target,
+                            pixels = pixelBuffer,
+                            star = sSnap,
+                            planet = pSnap,
+                            weather = wSnap,
+                            spinRad = curSpin,
+                            cloudSpinRad = curCloud,
+                            pulsePhase = tSnap * 3.0f
+                        )
+                        target.asImageBitmap()
+                    }.getOrElse { target.asImageBitmap() }
                 }
                 currentImageBitmap = img
                 useFront = !useFront
@@ -262,7 +264,9 @@ fun PlanetFocusCanvas(
 
     var initializedOnce by remember { mutableIntStateOf(0) }
     if (currentImageBitmap == null && initializedOnce == 0) {
-        ProceduralGlobeRenderer.renderInto(frontBitmap, pixelBuffer, star, planet, weather, spin, cloudSpin, 0f)
+        runCatching {
+            ProceduralGlobeRenderer.renderInto(frontBitmap, pixelBuffer, star, planet, weather, spin, cloudSpin, 0f)
+        }
         currentImageBitmap = frontBitmap.asImageBitmap()
         initializedOnce = 1
     }

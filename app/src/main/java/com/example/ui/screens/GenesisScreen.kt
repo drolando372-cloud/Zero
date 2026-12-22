@@ -423,10 +423,11 @@ private fun LiveStarPreviewCanvas(
     )
 
     Canvas(modifier = modifier) {
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
         val cx = size.width * 0.5f
         val cy = size.height * 0.46f
-        val baseR = min(size.width, size.height) * 0.16f
-        val maxOrbitR = min(size.width, size.height) * 0.42f
+        val baseR = (min(size.width, size.height) * 0.16f).coerceAtLeast(4f)
+        val maxOrbitR = (min(size.width, size.height) * 0.42f).coerceAtLeast(baseR * 1.5f)
         val lumNorm = ((preset.targetLum - 0.02) / 1.85).toFloat().coerceIn(0.05f, 1.1f)
 
         if (preset != StarPreset.OFF) {
@@ -460,7 +461,7 @@ private fun LiveStarPreviewCanvas(
         drawCircle(color = Color(0xFFFF8F4A), radius = 2.5.dp.toPx(), center = Offset(px - 1f, py - 1f))
 
         // Corona estelar suave
-        val haloR = baseR * (2.5f + lumNorm * 0.7f) * pulse
+        val haloR = (baseR * (2.5f + lumNorm * 0.7f) * pulse).coerceAtLeast(4f)
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(starColor.copy(alpha = 0.48f), starColor.copy(alpha = 0.10f), Color.Transparent),
@@ -480,7 +481,7 @@ private fun LiveStarPreviewCanvas(
                 center = Offset(cx - baseR * 0.2f, cy - baseR * 0.2f),
                 radius = baseR * 1.1f
             ),
-            radius = baseR,
+            radius = baseR.coerceAtLeast(2f),
             center = Offset(cx, cy)
         )
     }

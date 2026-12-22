@@ -428,11 +428,13 @@ object PlanetAudioEngine {
     private fun runAudioLoop() {
         val bufSamples = 1024
         val pcm = ShortArray(bufSamples)
-        val minBuf = AudioTrack.getMinBufferSize(
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        ).coerceAtLeast(bufSamples * 2)
+        val minBuf = runCatching {
+            AudioTrack.getMinBufferSize(
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+        }.getOrDefault(bufSamples * 2).coerceAtLeast(bufSamples * 2)
 
         val track = try {
             AudioTrack.Builder()

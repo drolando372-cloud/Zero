@@ -139,65 +139,123 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VioletDebt
 import java.util.Locale
 
+data class SandboxActions(
+    val onSelectBody: (String) -> Unit = {},
+    val onSetViewMode: (ViewMode) -> Unit = {},
+    val onOpenTelemetry: () -> Unit = {},
+    val onOpenBioTree: () -> Unit = {},
+    val onOpenCivTree: () -> Unit = {},
+    val onOpenCivHub: () -> Unit = {},
+    val onToggleSummary: () -> Unit = {},
+    val onDismissSummary: () -> Unit = {},
+    val onToggleAudio: () -> Unit = {},
+    val onOpenGenesis: () -> Unit = {},
+    val onOpenTutorial: () -> Unit = {},
+    val onSelectTutorialStep: (Int) -> Unit = {},
+    val onNextTutorialStep: () -> Unit = {},
+    val onDismissTutorial: () -> Unit = {},
+    val onZoomIn: () -> Unit = {},
+    val onZoomOut: () -> Unit = {},
+    val onZoomChange: (Float) -> Unit = {},
+    val onSelectSpeed: (SimSpeed) -> Unit = {},
+    val onSelectInspectorTab: (InspectorTab) -> Unit = {},
+    val onToggleInspectorCollapsed: () -> Unit = {},
+    val onResolveDilemma: (String) -> Unit = {},
+    val onDismissOutcome: () -> Unit = {},
+    val onAdjustFacility: (String, Int) -> Unit = { _, _ -> },
+    val onSeedLife: () -> Unit = {},
+    val onConfirmSeedLife: (String) -> Unit = {},
+    val onDismissBranchPicker: () -> Unit = {},
+    val onDiversifyNiche: () -> Unit = {},
+    val onReinforceGenomes: () -> Unit = {},
+    val onCivicAccord: () -> Unit = {},
+    val onEcoTransition: () -> Unit = {},
+    val onPurchaseTech: (String) -> Unit = {},
+    val onAscendMilestone: () -> Unit = {},
+    val onEvolveSpecies: (String) -> Unit = {},
+    val onAdoptDoctrine: (String) -> Unit = {},
+    val onFoundCity: () -> Unit = {},
+    val onConstructBuilding: (String) -> Unit = {},
+    val onContactNeighbor: (String) -> Unit = {},
+    val onTradeNeighbor: (String) -> Unit = {},
+    val onExchangeTechNeighbor: (String) -> Unit = {},
+    val onAllianceNeighbor: (String) -> Unit = {},
+    val onDeclareWarNeighbor: (String) -> Unit = {},
+    val onLaunchWeapon: (String, WeaponType) -> Unit = { _, _ -> },
+    val onSelectSystem: (String) -> Unit = {},
+    val onDispatchFleet: (String, String) -> Unit = { _, _ -> },
+    val onDemandVassalage: (String) -> Unit = {},
+    val onToggleAutoManage: (String) -> Unit = {},
+    val onOpenAddPlanet: () -> Unit = {},
+    val onDismissAddPlanet: () -> Unit = {},
+    val onAddPlanet: (ExoplanetPreset, PlanetSizePreset, Int, Boolean, MagneticPreset) -> Unit = { _, _, _, _, _ -> },
+    val onOpenInterstellar: () -> Unit = {},
+    val onDismissInterstellar: () -> Unit = {},
+    val onLaunchInterstellar: (StarPreset, ExoplanetPreset, PlanetSizePreset, Int, Boolean, MagneticPreset) -> Unit = { _, _, _, _, _, _ -> },
+    val onSave: () -> Unit = {},
+    val onLoad: () -> Unit = {}
+)
+
 @Composable
 fun SandboxScreen(
     uiState: ZeroEpochUiState,
-    onSelectBody: (String) -> Unit,
-    onSetViewMode: (ViewMode) -> Unit,
-    onOpenTelemetry: () -> Unit,
-    onOpenBioTree: () -> Unit,
-    onOpenCivTree: () -> Unit,
-    onOpenCivHub: () -> Unit,
-    onToggleSummary: () -> Unit,
-    onDismissSummary: () -> Unit,
-    onToggleAudio: () -> Unit,
-    onOpenGenesis: () -> Unit,
-    onOpenTutorial: () -> Unit,
-    onSelectTutorialStep: (Int) -> Unit,
-    onNextTutorialStep: () -> Unit,
-    onDismissTutorial: () -> Unit,
-    onZoomIn: () -> Unit,
-    onZoomOut: () -> Unit,
-    onZoomChange: (Float) -> Unit,
-    onSelectSpeed: (SimSpeed) -> Unit,
-    onSelectInspectorTab: (InspectorTab) -> Unit,
-    onToggleInspectorCollapsed: () -> Unit,
-    onResolveDilemma: (String) -> Unit,
-    onDismissOutcome: () -> Unit,
-    onAdjustFacility: (String, Int) -> Unit,
-    onSeedLife: () -> Unit,
-    onConfirmSeedLife: (String) -> Unit,
-    onDismissBranchPicker: () -> Unit,
-    onDiversifyNiche: () -> Unit,
-    onReinforceGenomes: () -> Unit,
-    onCivicAccord: () -> Unit,
-    onEcoTransition: () -> Unit,
-    onPurchaseTech: (String) -> Unit,
-    onAscendMilestone: () -> Unit = {},
-    onEvolveSpecies: (String) -> Unit = {},
-    onAdoptDoctrine: (String) -> Unit = {},
-    onFoundCity: () -> Unit = {},
-    onConstructBuilding: (String) -> Unit = {},
-    onContactNeighbor: (String) -> Unit = {},
-    onTradeNeighbor: (String) -> Unit = {},
-    onExchangeTechNeighbor: (String) -> Unit = {},
-    onAllianceNeighbor: (String) -> Unit = {},
-    onDeclareWarNeighbor: (String) -> Unit = {},
-    onLaunchWeapon: (String, WeaponType) -> Unit = { _, _ -> },
-    onSelectSystem: (String) -> Unit = {},
-    onDispatchFleet: (String, String) -> Unit = { _, _ -> },
-    onDemandVassalage: (String) -> Unit = {},
-    onToggleAutoManage: (String) -> Unit = {},
-    onOpenAddPlanet: () -> Unit,
-    onDismissAddPlanet: () -> Unit,
-    onAddPlanet: (ExoplanetPreset, PlanetSizePreset, Int, Boolean, MagneticPreset) -> Unit,
-    onOpenInterstellar: () -> Unit,
-    onDismissInterstellar: () -> Unit,
-    onLaunchInterstellar: (StarPreset, ExoplanetPreset, PlanetSizePreset, Int, Boolean, MagneticPreset) -> Unit,
-    onSave: () -> Unit,
-    onLoad: () -> Unit,
+    actions: SandboxActions = SandboxActions(),
     modifier: Modifier = Modifier
 ) {
+    val onSelectBody = actions.onSelectBody
+    val onSetViewMode = actions.onSetViewMode
+    val onOpenTelemetry = actions.onOpenTelemetry
+    val onOpenBioTree = actions.onOpenBioTree
+    val onOpenCivTree = actions.onOpenCivTree
+    val onOpenCivHub = actions.onOpenCivHub
+    val onToggleSummary = actions.onToggleSummary
+    val onDismissSummary = actions.onDismissSummary
+    val onToggleAudio = actions.onToggleAudio
+    val onOpenGenesis = actions.onOpenGenesis
+    val onOpenTutorial = actions.onOpenTutorial
+    val onSelectTutorialStep = actions.onSelectTutorialStep
+    val onNextTutorialStep = actions.onNextTutorialStep
+    val onDismissTutorial = actions.onDismissTutorial
+    val onZoomIn = actions.onZoomIn
+    val onZoomOut = actions.onZoomOut
+    val onZoomChange = actions.onZoomChange
+    val onSelectSpeed = actions.onSelectSpeed
+    val onSelectInspectorTab = actions.onSelectInspectorTab
+    val onToggleInspectorCollapsed = actions.onToggleInspectorCollapsed
+    val onResolveDilemma = actions.onResolveDilemma
+    val onDismissOutcome = actions.onDismissOutcome
+    val onAdjustFacility = actions.onAdjustFacility
+    val onSeedLife = actions.onSeedLife
+    val onConfirmSeedLife = actions.onConfirmSeedLife
+    val onDismissBranchPicker = actions.onDismissBranchPicker
+    val onDiversifyNiche = actions.onDiversifyNiche
+    val onReinforceGenomes = actions.onReinforceGenomes
+    val onCivicAccord = actions.onCivicAccord
+    val onEcoTransition = actions.onEcoTransition
+    val onPurchaseTech = actions.onPurchaseTech
+    val onAscendMilestone = actions.onAscendMilestone
+    val onEvolveSpecies = actions.onEvolveSpecies
+    val onAdoptDoctrine = actions.onAdoptDoctrine
+    val onFoundCity = actions.onFoundCity
+    val onConstructBuilding = actions.onConstructBuilding
+    val onContactNeighbor = actions.onContactNeighbor
+    val onTradeNeighbor = actions.onTradeNeighbor
+    val onExchangeTechNeighbor = actions.onExchangeTechNeighbor
+    val onAllianceNeighbor = actions.onAllianceNeighbor
+    val onDeclareWarNeighbor = actions.onDeclareWarNeighbor
+    val onLaunchWeapon = actions.onLaunchWeapon
+    val onSelectSystem = actions.onSelectSystem
+    val onDispatchFleet = actions.onDispatchFleet
+    val onDemandVassalage = actions.onDemandVassalage
+    val onToggleAutoManage = actions.onToggleAutoManage
+    val onOpenAddPlanet = actions.onOpenAddPlanet
+    val onDismissAddPlanet = actions.onDismissAddPlanet
+    val onAddPlanet = actions.onAddPlanet
+    val onOpenInterstellar = actions.onOpenInterstellar
+    val onDismissInterstellar = actions.onDismissInterstellar
+    val onLaunchInterstellar = actions.onLaunchInterstellar
+    val onSave = actions.onSave
+    val onLoad = actions.onLoad
     val star = uiState.world.stars.firstOrNull() ?: StarData()
     val planet = uiState.selectedPlanet ?: uiState.world.planets.firstOrNull() ?: PlanetData()
     val playerHome = uiState.playerHomePlanet ?: planet
