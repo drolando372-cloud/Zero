@@ -514,7 +514,7 @@ object SimCivilization {
     ): Pair<Boolean, String> {
         if (origin.id == target.id) return false to "Elige un planeta distinto"
         if (SimBiomeProfiles.phaseOf(origin) != GamePhase.GALACTIC && origin.systemId != target.systemId) {
-            return false to "Requiere Fase 4 (Kardashev II+ / Motor Interestelar)"
+            return false to "Requiere Acto III · Cosmos (Motor Interestelar)"
         }
         val fleetsNeeded = if (mission == "ATTACK" || mission == "VASSALIZE") 1 else 0
         if (origin.combatFleet < fleetsNeeded) return false to "Construye al menos 1 nave de combate primero"
@@ -626,16 +626,30 @@ object SimCivilization {
             state.planets.add(p)
         }
 
-        // Generar 3 sistemas estelares vecinos para el Sector Galáctico (Fase 4)
+        // Generar 6 sistemas estelares vecinos para un sector de 7 sistemas (extensible a más galaxias)
         val extraSystems = listOf(
-            Triple("Vega Minor", StarPreset.BLUE, Pair(0.54f, 0.26f)),
-            Triple("Kestrel Rojo", StarPreset.RED, Pair(0.62f, 0.74f)),
-            Triple("Aurelia", StarPreset.ORANGE, Pair(0.84f, 0.44f))
+            Triple("Vega Minor", StarPreset.BLUE, Pair(0.36f, 0.24f)),
+            Triple("Kestrel Rojo", StarPreset.RED, Pair(0.42f, 0.74f)),
+            Triple("Aurelia", StarPreset.ORANGE, Pair(0.58f, 0.44f)),
+            Triple("Caelum Alba", StarPreset.BLUE, Pair(0.72f, 0.18f)),
+            Triple("Umbra Profunda", StarPreset.RED, Pair(0.80f, 0.72f)),
+            Triple("Helios Binaria", StarPreset.ORANGE, Pair(0.90f, 0.38f))
+        )
+        val anomalies = listOf(
+            "Baliza Precursora",
+            "Nebulosa de Plasma",
+            "Anillo de Silicio",
+            "Eco de Singularidad",
+            "Archivo Derelict",
+            "Faro de Hielo"
         )
         val sysPlanetNames = listOf(
             listOf("Cygnus-1", "Cygnus-2", "Cygnus-3"),
             listOf("Umbra-1", "Umbra-2"),
-            listOf("Solara-1", "Solara-2", "Solara-3", "Solara-4")
+            listOf("Solara-1", "Solara-2", "Solara-3"),
+            listOf("Alba-1", "Alba-2"),
+            listOf("Nox-1", "Nox-2"),
+            listOf("Binaria-1", "Binaria-2", "Binaria-3")
         )
         extraSystems.forEachIndexed { sIdx, (sysName, presetStar, pos) ->
             val sysId = "sys_${sIdx + 2}"
@@ -655,7 +669,11 @@ object SimCivilization {
                     galaxyX = pos.first,
                     galaxyY = pos.second,
                     ownerPlanetId = "",
-                    isHomeSystem = false
+                    isHomeSystem = false,
+                    galaxyId = "gal_1",
+                    galaxyName = "Cúmulo Cero",
+                    anomalyLabel = anomalies[sIdx % anomalies.size],
+                    anomalyExplored = false
                 )
             )
             val pNames = sysPlanetNames[sIdx]
@@ -691,6 +709,35 @@ object SimCivilization {
     }
 
     /**
+     * Gobernador de autogestión (activo automáticamente al entrar al Acto III o conquistar un mundo):
+     * usa exactamente las mismas reglas, costos e investigación por turnos que un jugador manual.
+     */
+    fun stepAutoGovernor(state: WorldState, planet: PlanetData) {
+        if (!planet.autoManage || !planet.isPlayerControlled) return
+        // Estabilización suave cuando la estabilidad decae
+        if (planet.stability < 48.0 && planet.energy >= 20.0) {
+            planet.spendUnifiedEnergy(12.0)
+            planet.stability = (planet.stability + 4.5).coerceAtMost(92.0)
+        }
+        // Elegir siguiente investigación disponible con costo real y turnos
+        if (planet.activeResearchId.isBlank()) {
+            val phases = listOf(ProgressionPhase.SOCIETY, ProgressionPhase.BIOLOGY, ProgressionPhase.PLANETARY_FORCES)
+            val candidate = phases.asSequence()
+                .flatMap { SimTechTree.visibleNodesFor(planet, it).asSequence() }
+                .firstOrNull { SimTechTree.canPurchase(planet, it) }
+            if (candidate != null) {
+                SimTechTree.startResearch(state, planet, candidate.id)
+            }
+        }
+        // Producción automática moderada de naves en el Acto III
+        if (planet.civRank >= 10 && planet.combatFleet < 12 && planet.energy >= 120.0 && state.epoch % 18 == 0) {
+            planet.spendUnifiedEnergy(95.0)
+            planet.combatFleet = (planet.combatFleet + 1).coerceAtMost(24)
+            SimEngine.appendPlanetEvent(planet, "Era ${state.epoch}: Gobernador construye 1 nave de flota en ${planet.name}.")
+        }
+    }
+
+    /**
      * Simula progreso simétrico y pausado de TODAS las IAs (iniciando desde núcleo estéril),
      * órdenes de flotas interestelares, tributos de vasallaje, guerras y riesgo real de colapso.
      */
@@ -714,10 +761,21 @@ object SimCivilization {
                     when (order.mission) {
                         "TRADE" -> {
                             val bonus = 240.0 + target.civRank * 180.0
-                            origin.culture += bonus
-                            origin.sciencePoints += bonus
+                            origin.addUnifiedScience(bonus)
                             target.diplomaticRelation = (target.diplomaticRelation + 10).coerceAtMost(100)
-                            SimEngine.appendGlobalEvent(state, "Era $epoch: Convoy de ${origin.name} completa comercio en ${target.name} (+${SimFormat.compact(bonus)} Cul).")
+                            SimEngine.appendGlobalEvent(state, "Era $epoch: Convoy de ${origin.name} completa comercio en ${target.name} (+${SimFormat.compact(bonus)} Ciencia).")
+                        }
+                        "EXPLORE" -> {
+                            val sys = state.starSystems.firstOrNull { it.id == order.toSystemId }
+                            if (sys != null && !sys.anomalyExplored && sys.anomalyLabel.isNotBlank()) {
+                                sys.anomalyExplored = true
+                                val sciGain = 380.0 + origin.civRank * 120.0
+                                val eneGain = 160.0 + origin.civRank * 60.0
+                                origin.addUnifiedScience(sciGain)
+                                origin.addUnifiedEnergy(eneGain)
+                                origin.addTrait("Reliquia: ${sys.anomalyLabel}")
+                                SimEngine.appendGlobalEvent(state, "Era $epoch: ¡${origin.name} explora ${sys.anomalyLabel} (+${SimFormat.compact(sciGain)} Ciencia, +${SimFormat.compact(eneGain)} Energía)!")
+                            }
                         }
                         "VASSALIZE" -> demandVassalage(state, origin, target)
                         "ATTACK" -> {
@@ -725,6 +783,7 @@ object SimCivilization {
                             val atkPower = order.fleetPower * 2.8
                             if (atkPower >= defPower || target.stability < 32.0) {
                                 target.isPlayerControlled = origin.isPlayerControlled
+                                target.autoManage = origin.isPlayerControlled
                                 target.vassalOfPlanetId = ""
                                 target.diplomacyState = "ALLIED"
                                 target.addTrait("Conquistado por ${origin.name}")
@@ -746,8 +805,7 @@ object SimCivilization {
                 val overlord = state.planets.firstOrNull { it.id == p.vassalOfPlanetId }
                 if (overlord != null) {
                     val tribute = 12.0 + p.civRank * 4.0
-                    overlord.culture += tribute
-                    overlord.sciencePoints += tribute
+                    overlord.addUnifiedScience(tribute)
                     if (p.stability < 28.0 && epoch % 15 == 0) {
                         p.vassalOfPlanetId = ""
                         p.diplomacyState = "WAR"
@@ -761,11 +819,20 @@ object SimCivilization {
         for (ai in state.planets) {
             if (ai.isPlayerControlled) continue
 
-            // Energía planetaria simétrica en Fase 1
+            // Energía simétrica en Fase 1
             ai.planetaryEnergy += ai.planetaryEnergyPerEra * 0.85
 
-            // FASE 1: IA elige su arquetipo con su propia energía real (sin hacer trampa)
-            if (!ai.planetFormed && ai.planetaryEnergy >= 26.0 && epoch >= 6 && epoch % 5 == 0) {
+            // Avanzar proyecto activo por turnos (misma regla que el jugador)
+            val completedMsg = SimTechTree.stepActiveResearch(state, ai)
+            if (completedMsg != null && ai.planetFormed && ai.civRank == 0) {
+                ai.lifeSeeded = true
+                ai.civRank = 1
+                ai.peakCivRank = 1
+                ai.civStage = SimEngine.stageLabel(1)
+            }
+
+            // FASE 1: IA inicia su arquetipo con costo real y turnos (sin hacer trampa)
+            if (!ai.planetFormed && ai.activeResearchId.isBlank() && epoch >= 6 && epoch % 5 == 0) {
                 val formChoice = when (ai.aiPersonality) {
                     "WARLIKE" -> "form_volcanic"
                     "SCIENTIFIC" -> "form_ice"
@@ -773,13 +840,7 @@ object SimCivilization {
                     "EXPANSIVE" -> "form_super_earth"
                     else -> if (ai.id.hashCode() % 3 == 0) "form_arid" else if (ai.id.hashCode() % 2 == 0) "form_gas_giant" else "form_rocky"
                 }
-                SimTechTree.purchaseTech(state, ai, formChoice)
-                if (ai.planetFormed) {
-                    ai.lifeSeeded = true
-                    ai.civRank = 1
-                    ai.peakCivRank = 1
-                    ai.civStage = SimEngine.stageLabel(1)
-                }
+                SimTechTree.startResearch(state, ai, formChoice)
                 continue
             }
 

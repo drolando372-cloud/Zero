@@ -998,6 +998,27 @@ class ZeroEpochViewModel : ViewModel() {
         showEventBanner(msg)
     }
 
+    fun cancelActiveResearch() {
+        val target = requirePlayerTarget() ?: return
+        if (SimTechTree.cancelResearch(target)) {
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
+            mutateWorldAndSync(target, vfx = PlanetVfxType.NONE) { _, _ -> }
+            showEventBanner("Proyecto cancelado en ${target.name}.")
+        }
+    }
+
+    fun toggleAutoManage(planetId: String) {
+        val st = _uiState.value
+        val planet = st.world.planets.firstOrNull { it.id == planetId && it.isPlayerControlled } ?: return
+        planet.autoManage = !planet.autoManage
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
+        _uiState.update { it.copy(revision = it.revision + 1) }
+        showEventBanner(
+            if (planet.autoManage) "Autogestión activada en ${planet.name}"
+            else "Control manual activado en ${planet.name}"
+        )
+    }
+
     // --- Colonización e Interstellar ---
 
     fun openAddPlanetPicker() {

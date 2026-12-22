@@ -218,7 +218,7 @@ object SimTechTree {
             biomassCost = 40.0,
             prereqIds = listOf("infra_volcanic_outgas"),
             branchCol = 1,
-            gridRow = 1,
+            gridRow = 4,
             vfx = PlanetVfxType.TECTONIC_RIFT
         ),
         TechNode(
@@ -232,7 +232,7 @@ object SimTechTree {
             biomassCost = 140.0,
             prereqIds = listOf("infra_magnetic_dynamo"),
             branchCol = 2,
-            gridRow = 1,
+            gridRow = 4,
             vfx = PlanetVfxType.ATMOSPHERE_WAVE
         ),
         TechNode(
@@ -246,7 +246,7 @@ object SimTechTree {
             biomassCost = 220.0,
             prereqIds = listOf("infra_ocean_cycle", "infra_magnetic_dynamo"),
             branchCol = 0,
-            gridRow = 2,
+            gridRow = 5,
             vfx = PlanetVfxType.SHIELD,
             traitReward = "Mareas Armónicas"
         ),
@@ -262,7 +262,7 @@ object SimTechTree {
             genomeCost = 35.0,
             prereqIds = listOf("infra_tectonic_vents"),
             branchCol = 1,
-            gridRow = 2,
+            gridRow = 5,
             vfx = PlanetVfxType.BIO_BLOOM
         ),
         TechNode(
@@ -277,7 +277,7 @@ object SimTechTree {
             genomeCost = 140.0,
             prereqIds = listOf("infra_fertilize", "infra_ozone_veil"),
             branchCol = 2,
-            gridRow = 2,
+            gridRow = 5,
             vfx = PlanetVfxType.ATMOSPHERE_WAVE
         ),
         TechNode(
@@ -292,7 +292,7 @@ object SimTechTree {
             cultureCost = 85.0,
             prereqIds = listOf("infra_moon_capture"),
             branchCol = 0,
-            gridRow = 3,
+            gridRow = 6,
             vfx = PlanetVfxType.DYSON_SURGE,
             traitReward = "Anillos Esculpidos"
         ),
@@ -307,7 +307,7 @@ object SimTechTree {
             cultureCost = 850.0,
             prereqIds = listOf("infra_ring_forge"),
             branchCol = 0,
-            gridRow = 4,
+            gridRow = 7,
             vfx = PlanetVfxType.WATER
         ),
         TechNode(
@@ -321,7 +321,7 @@ object SimTechTree {
             cultureCost = 3200.0,
             prereqIds = listOf("infra_bioclimate"),
             branchCol = 2,
-            gridRow = 3,
+            gridRow = 6,
             vfx = PlanetVfxType.COOL
         ),
 
@@ -1176,22 +1176,90 @@ object SimTechTree {
     val societyNodes: List<TechNode>
         get() = all.filter { it.phase == ProgressionPhase.SOCIETY }
 
+    /** Factor de ritmo lento y exigente (misma regla para jugador e IA). */
+    const val COST_MULT = 1.65
+
+    fun unifiedEnergyCost(node: TechNode): Double =
+        kotlin.math.ceil((node.planetaryEnergyCost + node.energyCost) * COST_MULT)
+
+    fun unifiedBiomassCost(node: TechNode): Double =
+        kotlin.math.ceil(node.biomassCost * COST_MULT)
+
+    fun unifiedScienceCost(node: TechNode): Double =
+        kotlin.math.ceil((node.genomeCost + node.cultureCost) * COST_MULT)
+
+    fun durationEras(node: TechNode): Int = when {
+        node.id.startsWith("form_") -> 8
+        node.minCivRank == 0 -> if (node.isMilestone) 10 else 6
+        node.minCivRank <= 2 -> if (node.isMilestone) 12 else 8
+        node.minCivRank <= 5 -> if (node.isMilestone) 15 else 10
+        node.minCivRank <= 9 -> if (node.isMilestone) 18 else 13
+        else -> if (node.isMilestone) 26 else 18
+    }
+
+    /**
+     * Poda real estilo Hearts of Iron IV:
+     * - Oculta para siempre los 6 arquetipos planetarios descartados tras elegir uno.
+     * - Muestra solo los nodos completados + activo + disponibles ahora + 1 escalón futuro inmediato.
+     */
+    fun visibleNodesFor(planet: PlanetData, phase: ProgressionPhase): List<TechNode> {
+        val phaseNodes = all.filter { it.phase == phase }
+        if (phase == ProgressionPhase.PLANETARY_FORCES) {
+            val formNodes = phaseNodes.filter { it.id.startsWith("form_") }
+            val chosenForm = formNodes.firstOrNull { planet.unlockedTechs.contains(it.id) }
+            val activeForm = formNodes.firstOrNull { it.id == planet.activeResearchId }
+            if (chosenForm == null) {
+                return if (activeForm != null) listOf(activeForm) else formNodes
+            }
+            val infraNodes = phaseNodes.filter { !it.id.startsWith("form_") }
+            val unlocked = planet.unlockedTechs.toSet()
+            val immediate = infraNodes.filter { n ->
+                !unlocked.contains(n.id) && (n.prereqIds.isEmpty() || n.prereqIds.all { unlocked.contains(it) })
+            }
+            val immediateIds = immediate.map { it.id }.toSet()
+            val preview = infraNodes.filter { n ->
+                !unlocked.contains(n.id) &&
+                    n.id !in immediateIds &&
+                    n.prereqIds.any { it in immediateIds || unlocked.contains(it) }
+            }
+            val keepIds = mutableSetOf(chosenForm.id)
+            infraNodes.filter { unlocked.contains(it.id) || it.id == planet.activeResearchId }.forEach { keepIds.add(it.id) }
+            immediate.forEach { keepIds.add(it.id) }
+            preview.forEach { keepIds.add(it.id) }
+            return phaseNodes.filter { it.id in keepIds }
+        }
+
+        val unlocked = planet.unlockedTechs.toSet()
+        val immediate = phaseNodes.filter { n ->
+            !unlocked.contains(n.id) && (n.prereqIds.isEmpty() || n.prereqIds.all { unlocked.contains(it) })
+        }
+        val immediateIds = immediate.map { it.id }.toSet()
+        val preview = phaseNodes.filter { n ->
+            !unlocked.contains(n.id) &&
+                n.id !in immediateIds &&
+                n.prereqIds.any { it in immediateIds || unlocked.contains(it) }
+        }
+        val keepIds = mutableSetOf<String>()
+        phaseNodes.filter { unlocked.contains(it.id) || it.id == planet.activeResearchId }.forEach { keepIds.add(it.id) }
+        immediate.forEach { keepIds.add(it.id) }
+        preview.forEach { keepIds.add(it.id) }
+        return phaseNodes.filter { it.id in keepIds }
+    }
+
     fun availableForPlanet(planet: PlanetData, phase: ProgressionPhase): List<TechNode> =
-        all.filter { it.phase == phase }
+        visibleNodesFor(planet, phase)
 
     fun canPurchase(planet: PlanetData, node: TechNode): Boolean {
         if (planet.unlockedTechs.contains(node.id)) return false
+        if (planet.activeResearchId == node.id) return false
         if (node.id.startsWith("form_") && planet.planetFormed && planet.exoplanetType != ExoplanetPreset.STERILE.id) return false
         if (planet.civRank < node.minCivRank) return false
         if (node.prereqIds.any { !planet.unlockedTechs.contains(it) }) return false
         if (node.id == "infra_ring_forge" && planet.hasRings) return false
         if (node.id == "infra_moon_capture" && (planet.isMoon || planet.moonCount >= 4)) return false
-        val availCulture = maxOf(planet.culture, planet.sciencePoints)
-        return planet.biomass + 0.001 >= node.biomassCost &&
-            planet.genome + 0.001 >= node.genomeCost &&
-            availCulture + 0.001 >= node.cultureCost &&
-            planet.stellarEnergy + 0.001 >= node.energyCost &&
-            planet.planetaryEnergy + 0.001 >= node.planetaryEnergyCost
+        return planet.energy + 0.001 >= unifiedEnergyCost(node) &&
+            planet.biomass + 0.001 >= unifiedBiomassCost(node) &&
+            planet.science + 0.001 >= unifiedScienceCost(node)
     }
 
     fun requirementBreakdown(planet: PlanetData, node: TechNode): List<TechRequirementCheck> {
@@ -1204,7 +1272,7 @@ object SimTechTree {
         node.prereqIds.forEach { preId ->
             val preName = getById(preId)?.name ?: preId
             checks += TechRequirementCheck(
-                label = "Nodo previo: $preName",
+                label = "Requisito previo: $preName",
                 met = planet.unlockedTechs.contains(preId)
             )
         }
@@ -1214,42 +1282,37 @@ object SimTechTree {
         if (node.id == "infra_moon_capture") {
             checks += TechRequirementCheck("Espacio orbital (< 4 lunas)", !planet.isMoon && planet.moonCount < 4)
         }
-        if (node.biomassCost > 0) {
+        val eCost = unifiedEnergyCost(node)
+        val bCost = unifiedBiomassCost(node)
+        val sCost = unifiedScienceCost(node)
+        if (eCost > 0) {
             checks += TechRequirementCheck(
-                label = "Biomasa: ${SimFormat.compact(planet.biomass)} / ${SimFormat.compact(node.biomassCost)}",
-                met = planet.biomass + 0.001 >= node.biomassCost
+                label = "Energía: ${SimFormat.compact(planet.energy)} / ${SimFormat.compact(eCost)}",
+                met = planet.energy + 0.001 >= eCost
             )
         }
-        if (node.genomeCost > 0) {
+        if (bCost > 0) {
             checks += TechRequirementCheck(
-                label = "Genoma: ${SimFormat.compact(planet.genome)} / ${SimFormat.compact(node.genomeCost)}",
-                met = planet.genome + 0.001 >= node.genomeCost
+                label = "Biomasa: ${SimFormat.compact(planet.biomass)} / ${SimFormat.compact(bCost)}",
+                met = planet.biomass + 0.001 >= bCost
             )
         }
-        val availCulture = maxOf(planet.culture, planet.sciencePoints)
-        if (node.cultureCost > 0) {
+        if (sCost > 0) {
             checks += TechRequirementCheck(
-                label = "Cultura: ${SimFormat.compact(availCulture)} / ${SimFormat.compact(node.cultureCost)}",
-                met = availCulture + 0.001 >= node.cultureCost
+                label = "Ciencia: ${SimFormat.compact(planet.science)} / ${SimFormat.compact(sCost)}",
+                met = planet.science + 0.001 >= sCost
             )
         }
-        if (node.energyCost > 0) {
-            checks += TechRequirementCheck(
-                label = "Energía Estelar: ${SimFormat.compact(planet.stellarEnergy)} / ${SimFormat.compact(node.energyCost)}",
-                met = planet.stellarEnergy + 0.001 >= node.energyCost
-            )
-        }
-        if (node.planetaryEnergyCost > 0) {
-            checks += TechRequirementCheck(
-                label = "Energía Planeta: ${SimFormat.compact(planet.planetaryEnergy)} / ${SimFormat.compact(node.planetaryEnergyCost)}",
-                met = planet.planetaryEnergy + 0.001 >= node.planetaryEnergyCost
-            )
-        }
+        checks += TechRequirementCheck(
+            label = "Duración: ${durationEras(node)} eras de investigación",
+            met = true
+        )
         return checks
     }
 
     fun lockReason(planet: PlanetData, node: TechNode): String? {
         if (planet.unlockedTechs.contains(node.id)) return null
+        if (planet.activeResearchId == node.id) return "En progreso (${planet.activeResearchProgress}/${planet.activeResearchTotal} eras)"
         if (node.id.startsWith("form_") && planet.planetFormed && planet.exoplanetType != ExoplanetPreset.STERILE.id) {
             return "Arquetipo ya definido"
         }
@@ -1263,33 +1326,82 @@ object SimTechTree {
             return "Requiere primero: ${getById(missingPrereq)?.name ?: missingPrereq}"
         }
         val parts = mutableListOf<String>()
-        val availCulture = maxOf(planet.culture, planet.sciencePoints)
-        if (planet.planetaryEnergy + 0.001 < node.planetaryEnergyCost) parts += "${SimFormat.compact(node.planetaryEnergyCost)} Ene.P"
-        if (planet.biomass + 0.001 < node.biomassCost) parts += "${SimFormat.compact(node.biomassCost)} Bio"
-        if (planet.genome + 0.001 < node.genomeCost) parts += "${SimFormat.compact(node.genomeCost)} Gen"
-        if (availCulture + 0.001 < node.cultureCost) parts += "${SimFormat.compact(node.cultureCost)} Cul"
-        if (planet.stellarEnergy + 0.001 < node.energyCost) parts += "${SimFormat.compact(node.energyCost)} Ene"
+        val eCost = unifiedEnergyCost(node)
+        val bCost = unifiedBiomassCost(node)
+        val sCost = unifiedScienceCost(node)
+        if (planet.energy + 0.001 < eCost) parts += "${SimFormat.compact(eCost)} Energía"
+        if (planet.biomass + 0.001 < bCost) parts += "${SimFormat.compact(bCost)} Biomasa"
+        if (planet.science + 0.001 < sCost) parts += "${SimFormat.compact(sCost)} Ciencia"
         return if (parts.isEmpty()) null else "Falta: ${parts.joinToString(" · ")}"
     }
 
-    fun purchase(state: WorldState, planet: PlanetData, techId: String): Pair<Boolean, String> =
-        purchaseTech(state, planet, techId)
+    /** Inicia un único proyecto de investigación por turnos (paga el costo unificado una sola vez). */
+    fun startResearch(state: WorldState, planet: PlanetData, techId: String): Pair<Boolean, String> {
+        val node = byId[techId] ?: return false to "Nodo desconocido"
+        if (planet.activeResearchId == techId) {
+            return false to "Ya está en progreso (${planet.activeResearchProgress}/${planet.activeResearchTotal} eras)"
+        }
+        if (!canPurchase(planet, node)) {
+            return false to (lockReason(planet, node) ?: "Requisitos no cumplidos")
+        }
+        planet.spendUnifiedEnergy(unifiedEnergyCost(node))
+        planet.biomass = (planet.biomass - unifiedBiomassCost(node)).coerceAtLeast(0.0)
+        planet.spendUnifiedScience(unifiedScienceCost(node))
 
+        val total = durationEras(node)
+        planet.activeResearchId = node.id
+        planet.activeResearchProgress = 0
+        planet.activeResearchTotal = total
+
+        val msg = "Era ${state.epoch}: Proyecto «${node.name}» iniciado ($total eras)"
+        SimEngine.appendPlanetEvent(planet, msg)
+        return true to msg
+    }
+
+    fun cancelResearch(planet: PlanetData): Boolean {
+        if (planet.activeResearchId.isBlank()) return false
+        planet.activeResearchId = ""
+        planet.activeResearchProgress = 0
+        planet.activeResearchTotal = 0
+        return true
+    }
+
+    /** Avanza 1 era del proyecto activo. Cuando completa los turnos, aplica el efecto real. */
+    fun stepActiveResearch(state: WorldState, planet: PlanetData): String? {
+        val id = planet.activeResearchId
+        if (id.isBlank()) return null
+        val node = byId[id] ?: run {
+            cancelResearch(planet)
+            return null
+        }
+        val total = if (planet.activeResearchTotal > 0) planet.activeResearchTotal else durationEras(node)
+        planet.activeResearchTotal = total
+        planet.activeResearchProgress += 1
+        if (planet.activeResearchProgress < total) return null
+
+        planet.activeResearchId = ""
+        planet.activeResearchProgress = 0
+        planet.activeResearchTotal = 0
+        val (_, msg) = applyNodeCompletion(state, planet, node)
+        return msg
+    }
+
+    fun purchase(state: WorldState, planet: PlanetData, techId: String): Pair<Boolean, String> =
+        startResearch(state, planet, techId)
+
+    /** Completa instantáneamente (usado al terminar turnos o en verificación). */
     fun purchaseTech(state: WorldState, planet: PlanetData, techId: String): Pair<Boolean, String> {
         val node = byId[techId] ?: return false to "Nodo desconocido"
         if (!canPurchase(planet, node)) {
             return false to (lockReason(planet, node) ?: "Requisitos no cumplidos")
         }
+        planet.spendUnifiedEnergy(unifiedEnergyCost(node))
+        planet.biomass = (planet.biomass - unifiedBiomassCost(node)).coerceAtLeast(0.0)
+        planet.spendUnifiedScience(unifiedScienceCost(node))
+        return applyNodeCompletion(state, planet, node)
+    }
 
-        planet.biomass = (planet.biomass - node.biomassCost).coerceAtLeast(0.0)
-        planet.genome = (planet.genome - node.genomeCost).coerceAtLeast(0.0)
-        val availCulture = maxOf(planet.culture, planet.sciencePoints)
-        val nextCulture = (availCulture - node.cultureCost).coerceAtLeast(0.0)
-        planet.culture = nextCulture
-        planet.sciencePoints = nextCulture
-        planet.stellarEnergy = (planet.stellarEnergy - node.energyCost).coerceAtLeast(0.0)
-        planet.planetaryEnergy = (planet.planetaryEnergy - node.planetaryEnergyCost).coerceAtLeast(0.0)
-
+    private fun applyNodeCompletion(state: WorldState, planet: PlanetData, node: TechNode): Pair<Boolean, String> {
         planet.unlockedTechs.add(node.id)
         node.traitReward?.let { planet.addTrait(it) }
 
@@ -1318,7 +1430,9 @@ object SimTechTree {
                 c.temp = SimConstants.clampf(targetTempC + 273.15 + latOff, SimConstants.TEMP_MIN, SimConstants.TEMP_MAX)
                 c.albedo = preset.albedo
             }
-            planet.biomass = maxOf(planet.biomass, 35.0)
+            planet.biomass = maxOf(planet.biomass, 38.0)
+            // La especie nace automáticamente de tu bioma
+            SimSpeciesTraits.applyToPlanet(planet)
         }
 
         when (node.id) {

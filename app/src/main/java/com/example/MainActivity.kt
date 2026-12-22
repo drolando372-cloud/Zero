@@ -189,6 +189,7 @@ private fun TabContent(
                 onSelectSystem = { viewModel.selectSystem(it) },
                 onDispatchFleet = { targetId, mission -> viewModel.dispatchFleet(targetId, mission) },
                 onDemandVassalage = { viewModel.demandVassalage(it) },
+                onToggleAutoManage = { viewModel.toggleAutoManage(it) },
                 onOpenAddPlanet = { viewModel.openAddPlanetPicker() },
                 onDismissAddPlanet = { viewModel.dismissAddPlanetPicker() },
                 onAddPlanet = { preset, size, moons, rings, mag ->
@@ -210,6 +211,7 @@ private fun TabContent(
                     viewModel.selectTab(if (isSociety) AppTab.CIV_TREE else AppTab.BIO_TREE)
                 },
                 onPurchaseTech = { viewModel.purchaseTech(it) },
+                onCancelResearch = { viewModel.cancelActiveResearch() },
                 onBackToPlanet = { viewModel.selectTab(AppTab.SANDBOX) }
             )
 
@@ -220,6 +222,7 @@ private fun TabContent(
                     viewModel.selectTab(if (isSociety) AppTab.CIV_TREE else AppTab.BIO_TREE)
                 },
                 onPurchaseTech = { viewModel.purchaseTech(it) },
+                onCancelResearch = { viewModel.cancelActiveResearch() },
                 onBackToPlanet = { viewModel.selectTab(AppTab.SANDBOX) }
             )
 

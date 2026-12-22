@@ -22,6 +22,27 @@ object SimFormat {
             else -> "0"
         }
     }
+
+    /** Formateadores únicos para evitar diferencias de redondeo entre HUD, Resumen y Dilemas. */
+    fun tempC(valueC: Double): String {
+        if (!valueC.isFinite()) return "0°C"
+        return "${kotlin.math.round(valueC).toInt()}°C"
+    }
+
+    fun pressureBar(bar: Double): String {
+        if (!bar.isFinite()) return "0.00 bar"
+        return String.format(Locale.US, "%.2f bar", bar.coerceAtLeast(0.0))
+    }
+
+    fun percent(value: Double): String {
+        if (!value.isFinite()) return "0%"
+        return "${kotlin.math.round(value.coerceIn(0.0, 100.0)).toInt()}%"
+    }
+
+    fun percent1(value: Double): String {
+        if (!value.isFinite()) return "0.0%"
+        return String.format(Locale.US, "%.1f%%", value.coerceAtLeast(0.0))
+    }
 }
 
 /**
@@ -658,7 +679,11 @@ data class StarSystemData(
     val galaxyX: Float = 0.5f, // 0..1 en el mapa galáctico
     val galaxyY: Float = 0.5f,
     val ownerPlanetId: String = "",
-    val isHomeSystem: Boolean = false
+    val isHomeSystem: Boolean = false,
+    val galaxyId: String = "gal_1",
+    val galaxyName: String = "Cúmulo Cero",
+    val anomalyLabel: String = "",
+    var anomalyExplored: Boolean = false
 ) {
     fun toDict(): Map<String, Any?> = linkedMapOf(
         "id" to id,
@@ -667,7 +692,11 @@ data class StarSystemData(
         "gx" to galaxyX.toDouble(),
         "gy" to galaxyY.toDouble(),
         "owner" to ownerPlanetId,
-        "home" to isHomeSystem
+        "home" to isHomeSystem,
+        "galaxy_id" to galaxyId,
+        "galaxy_name" to galaxyName,
+        "anomaly_label" to anomalyLabel,
+        "anomaly_explored" to anomalyExplored
     )
 
     companion object {
@@ -678,7 +707,11 @@ data class StarSystemData(
             galaxyX = SimConstants.safeDouble(d["gx"], 0.5).toFloat().coerceIn(0.08f, 0.92f),
             galaxyY = SimConstants.safeDouble(d["gy"], 0.5).toFloat().coerceIn(0.08f, 0.92f),
             ownerPlanetId = d["owner"]?.toString() ?: "",
-            isHomeSystem = d["home"] as? Boolean ?: false
+            isHomeSystem = d["home"] as? Boolean ?: false,
+            galaxyId = d["galaxy_id"]?.toString()?.takeIf { it.isNotBlank() } ?: "gal_1",
+            galaxyName = d["galaxy_name"]?.toString()?.takeIf { it.isNotBlank() } ?: "Cúmulo Cero",
+            anomalyLabel = d["anomaly_label"]?.toString() ?: "",
+            anomalyExplored = d["anomaly_explored"] as? Boolean ?: false
         )
     }
 }
@@ -954,6 +987,14 @@ data class PlanetData(
     var planetaryEnergyPerEra: Double = 3.5,
     var systemId: String = "sys_1",
     var vassalOfPlanetId: String = "",
+    // Modelo unificado: 1 proyecto activo por turnos, autogestión y especie derivada del bioma
+    var activeResearchId: String = "",
+    var activeResearchProgress: Int = 0,
+    var activeResearchTotal: Int = 0,
+    var autoManage: Boolean = false,
+    var speciesTraitId: String = "",
+    var speciesTraitName: String = "",
+    var speciesTraitBonus: String = "",
     val facilities: MutableMap<String, Int> = mutableMapOf(),
     val unlockedTechs: MutableList<String> = mutableListOf(),
     val buildings: MutableList<String> = mutableListOf(),
@@ -966,6 +1007,62 @@ data class PlanetData(
     val cells: MutableList<BiomeCell> = mutableListOf(),
     val species: MutableList<SpeciesData> = mutableListOf()
 ) {
+    /** 3 Recursos Unificados Canónicos: Energía, Biomasa y Ciencia (cero alias duplicados en UI). */
+    val energy: Double
+        get() = (planetaryEnergy + stellarEnergy).coerceAtLeast(0.0)
+
+    val energyPerEra: Double
+        get() = (planetaryEnergyPerEra + stellarEnergyPerEra).coerceAtLeast(0.0)
+
+    val science: Double
+        get() = (genome + maxOf(culture, sciencePoints)).coerceAtLeast(0.0)
+
+    val scienceRatePerEra: Double
+        get() = (genomePerEra + maxOf(culturePerEra, sciencePerEra)).coerceAtLeast(0.0)
+
+    fun spendUnifiedEnergy(cost: Double) {
+        var remaining = cost.coerceAtLeast(0.0)
+        val fromPlanetary = minOf(planetaryEnergy, remaining)
+        planetaryEnergy = (planetaryEnergy - fromPlanetary).coerceAtLeast(0.0)
+        remaining -= fromPlanetary
+        if (remaining > 0.0) {
+            stellarEnergy = (stellarEnergy - remaining).coerceAtLeast(0.0)
+        }
+    }
+
+    fun addUnifiedEnergy(amount: Double) {
+        if (amount <= 0.0) return
+        if (civRank >= 10) {
+            stellarEnergy = (stellarEnergy + amount).coerceAtMost(1e12)
+        } else {
+            planetaryEnergy = (planetaryEnergy + amount).coerceAtMost(1e9)
+        }
+    }
+
+    fun spendUnifiedScience(cost: Double) {
+        var remaining = cost.coerceAtLeast(0.0)
+        val curCulture = maxOf(culture, sciencePoints)
+        val fromCulture = minOf(curCulture, remaining)
+        val nextCulture = (curCulture - fromCulture).coerceAtLeast(0.0)
+        culture = nextCulture
+        sciencePoints = nextCulture
+        remaining -= fromCulture
+        if (remaining > 0.0) {
+            genome = (genome - remaining).coerceAtLeast(0.0)
+        }
+    }
+
+    fun addUnifiedScience(amount: Double) {
+        if (amount <= 0.0) return
+        if (civRank >= 6) {
+            val next = (maxOf(culture, sciencePoints) + amount).coerceAtMost(1e12)
+            culture = next
+            sciencePoints = next
+        } else {
+            genome = (genome + amount).coerceAtMost(1e9)
+        }
+    }
+
     val avgTemp: Double
         get() = if (cells.isNotEmpty()) cells.sumOf { it.temp } / cells.size.toDouble() else 285.0
 
@@ -1058,6 +1155,13 @@ data class PlanetData(
         "planetary_energy_per_era" to max(SimConstants.safeDouble(planetaryEnergyPerEra, 0.0), 0.0),
         "system_id" to systemId,
         "vassal_of" to vassalOfPlanetId,
+        "active_research_id" to activeResearchId,
+        "active_research_progress" to activeResearchProgress.coerceAtLeast(0),
+        "active_research_total" to activeResearchTotal.coerceAtLeast(0),
+        "auto_manage" to autoManage,
+        "species_trait_id" to speciesTraitId,
+        "species_trait_name" to speciesTraitName,
+        "species_trait_bonus" to speciesTraitBonus,
         "facilities" to facilities.mapValues { it.value.coerceIn(0, 8) },
         "unlocked_techs" to unlockedTechs.toList(),
         "buildings" to buildings.toList(),
@@ -1163,6 +1267,13 @@ data class PlanetData(
                 planetaryEnergyPerEra = max(SimConstants.safeDouble(d["planetary_energy_per_era"], 3.5), 0.0),
                 systemId = d["system_id"]?.toString()?.takeIf { it.isNotBlank() } ?: "sys_1",
                 vassalOfPlanetId = d["vassal_of"]?.toString() ?: "",
+                activeResearchId = d["active_research_id"]?.toString() ?: "",
+                activeResearchProgress = SimConstants.safeDouble(d["active_research_progress"], 0.0).toInt().coerceAtLeast(0),
+                activeResearchTotal = SimConstants.safeDouble(d["active_research_total"], 0.0).toInt().coerceAtLeast(0),
+                autoManage = d["auto_manage"] as? Boolean ?: false,
+                speciesTraitId = d["species_trait_id"]?.toString() ?: "",
+                speciesTraitName = d["species_trait_name"]?.toString() ?: "",
+                speciesTraitBonus = d["species_trait_bonus"]?.toString() ?: "",
                 facilities = parsedFacilities,
                 unlockedTechs = SimConstants.safeStringList(d["unlocked_techs"]),
                 buildings = SimConstants.safeStringList(d["buildings"]),
@@ -1242,6 +1353,7 @@ data class WorldState(
     val starSystems: MutableList<StarSystemData> = mutableListOf(),
     val fleetOrders: MutableList<FleetOrder> = mutableListOf(),
     var activeSystemId: String = "sys_1",
+    var activeGalaxyId: String = "gal_1",
     val history: MutableList<EpochSnapshot> = mutableListOf()
 ) {
     fun toDict(): Map<String, Any?> = linkedMapOf(
@@ -1262,6 +1374,7 @@ data class WorldState(
         "star_systems" to starSystems.map { it.toDict() },
         "fleet_orders" to fleetOrders.map { it.toDict() },
         "active_system_id" to activeSystemId,
+        "active_galaxy_id" to activeGalaxyId,
         "history" to history.map { it.toDict() }
     )
 
@@ -1293,6 +1406,7 @@ data class WorldState(
                 starSystems = rawSystems.mapNotNull { (it as? Map<String, Any?>)?.let(StarSystemData::fromDict) }.toMutableList(),
                 fleetOrders = rawFleets.mapNotNull { (it as? Map<String, Any?>)?.let(FleetOrder::fromDict) }.toMutableList(),
                 activeSystemId = d["active_system_id"]?.toString()?.takeIf { it.isNotBlank() } ?: "sys_1",
+                activeGalaxyId = d["active_galaxy_id"]?.toString()?.takeIf { it.isNotBlank() } ?: "gal_1",
                 history = rawHistory.mapNotNull { (it as? Map<String, Any?>)?.let(EpochSnapshot::fromDict) }.toMutableList()
             )
         }

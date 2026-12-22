@@ -5,6 +5,7 @@ import com.example.core.ExoplanetPreset
 import com.example.core.GamePhase
 import com.example.core.MagneticPreset
 import com.example.core.PlanetSizePreset
+import com.example.core.ProgressionPhase
 import com.example.core.SimBiomeProfiles
 import com.example.core.SimCivilization
 import com.example.core.SimConstants
@@ -12,6 +13,7 @@ import com.example.core.SimDilemmas
 import com.example.core.SimEngine
 import com.example.core.SimFormat
 import com.example.core.SimLifeBranches
+import com.example.core.SimSpeciesTraits
 import com.example.core.SimTechTree
 import com.example.core.SimTestRunner
 import com.example.core.StarData
@@ -166,21 +168,21 @@ class SimEngineTest {
         assertEquals("Ciencia/era debe ser 0 antes de Etapa 6", 0.0, planet.sciencePerEra, 0.001)
         assertEquals("Ciencia acumulada debe ser 0 antes de Etapa 6", 0.0, planet.sciencePoints, 0.001)
 
-        planet.sciencePoints = 500.0
-        planet.culture = 500.0
-        planet.biomass = 400.0
+        planet.sciencePoints = 1200.0
+        planet.culture = 1200.0
+        planet.biomass = 1500.0
         assertFalse("Espejos Orbitales prohibidos en etapa microbiana", SimTechTree.canPurchase(planet, SimTechTree.getById("tech_orbital_mirrors")!!))
         assertFalse("Fuego prohibido antes de Paleolítica", SimTechTree.canPurchase(planet, SimTechTree.getById("tech_hearth")!!))
 
-        assertTrue(SimTechTree.purchase(world, planet, "bio_lipids").first)
-        assertTrue(SimTechTree.purchase(world, planet, "bio_rna_world").first)
-        assertTrue(SimTechTree.purchase(world, planet, "bio_dna_repair").first)
-        val (okBio1, _) = SimTechTree.purchase(world, planet, "bio_membranes")
+        assertTrue(SimTechTree.purchaseTech(world, planet, "bio_lipids").first)
+        assertTrue(SimTechTree.purchaseTech(world, planet, "bio_rna_world").first)
+        assertTrue(SimTechTree.purchaseTech(world, planet, "bio_dna_repair").first)
+        val (okBio1, _) = SimTechTree.purchaseTech(world, planet, "bio_membranes")
         assertTrue("Debe desbloquear Membranas Celulares tras sus nodos previos", okBio1)
         assertTrue(planet.unlockedTechs.contains("bio_membranes"))
 
         val prevO2 = planet.oxygenPct
-        val (okBio2, _) = SimTechTree.purchase(world, planet, "bio_photosynthesis")
+        val (okBio2, _) = SimTechTree.purchaseTech(world, planet, "bio_photosynthesis")
         assertTrue("Debe desbloquear Fotosíntesis Oxigénica en Etapa 2", okBio2)
         assertTrue("Fotosíntesis debe elevar O₂", planet.oxygenPct > prevO2)
 
@@ -191,12 +193,12 @@ class SimEngineTest {
         assertTrue("En Etapa 6+ debe generar Ciencia/era", planet.sciencePerEra > 0.0)
         assertTrue("En Etapa 6+ debe acumular Ciencia", planet.sciencePoints > 0.0)
 
-        planet.biomass = 60000.0
-        planet.sciencePoints = 200.0
-        planet.culture = 200.0
-        val (okHearth, _) = SimTechTree.purchase(world, planet, "tech_hearth")
+        planet.biomass = 120000.0
+        planet.sciencePoints = 800.0
+        planet.culture = 800.0
+        val (okHearth, _) = SimTechTree.purchaseTech(world, planet, "tech_hearth")
         assertTrue("En Paleolítica debe desbloquear Dominio del Fuego", okHearth)
-        assertTrue("Tras el fuego debe desbloquear Industria Lítica", SimTechTree.purchase(world, planet, "tech_lithic_tools").first)
+        assertTrue("Tras el fuego debe desbloquear Industria Lítica", SimTechTree.purchaseTech(world, planet, "tech_lithic_tools").first)
         assertFalse("Irrigación sigue bloqueada hasta Etapa Agrícola (7)", SimTechTree.canPurchase(planet, SimTechTree.getById("tech_irrigation")!!))
 
         val pickedIds = mutableListOf<String>()
@@ -397,12 +399,12 @@ class SimEngineTest {
 
         planet.civRank = 2
         planet.stageProgress = 100.0
-        planet.biomass = 1500.0
-        SimTechTree.purchase(world, planet, "bio_lipids")
-        SimTechTree.purchase(world, planet, "bio_rna_world")
-        SimTechTree.purchase(world, planet, "bio_dna_repair")
-        SimTechTree.purchase(world, planet, "bio_membranes")
-        SimTechTree.purchase(world, planet, "bio_photosynthesis")
+        planet.biomass = 4000.0
+        SimTechTree.purchaseTech(world, planet, "bio_lipids")
+        SimTechTree.purchaseTech(world, planet, "bio_rna_world")
+        SimTechTree.purchaseTech(world, planet, "bio_dna_repair")
+        SimTechTree.purchaseTech(world, planet, "bio_membranes")
+        SimTechTree.purchaseTech(world, planet, "bio_photosynthesis")
         val msBefore = SimEngine.milestoneForNextStage(star, planet)
         assertTrue("Hito 2→3 debe quedar listo", msBefore.canAscend)
         val (okAscend, _) = SimEngine.ascendStageByMilestone(world, planet)
@@ -446,7 +448,7 @@ class SimEngineTest {
             magneticPreset = MagneticPreset.WEAK,
             neighborCount = 4
         )
-        assertEquals("Debe crear 4 sistemas estelares en la galaxia", 4, world.starSystems.size)
+        assertEquals("Debe crear 7 sistemas estelares en la galaxia", 7, world.starSystems.size)
         assertEquals("En sys_1 debe haber 1 jugador + 4 vecinos IA", 5, world.planets.count { it.systemId == "sys_1" })
         val player = world.planets.first { it.isPlayerControlled }
         val ai = world.planets.first { !it.isPlayerControlled && it.systemId == "sys_1" }
@@ -463,10 +465,10 @@ class SimEngineTest {
         }
 
         val waterBefore = player.waterResources
-        val (okInfra, _) = SimTechTree.purchase(world, player, "infra_water_comets")
+        val (okInfra, _) = SimTechTree.purchaseTech(world, player, "infra_water_comets")
         assertTrue("Infraestructura inicial debe desbloquearse una vez", okInfra)
         assertTrue("Debe aumentar agua líquida", player.waterResources > waterBefore)
-        val (okDup, _) = SimTechTree.purchase(world, player, "infra_water_comets")
+        val (okDup, _) = SimTechTree.purchaseTech(world, player, "infra_water_comets")
         assertFalse("Proyecto único no puede comprarse dos veces", okDup)
 
         player.magneticField = 20.0
@@ -515,7 +517,7 @@ class SimEngineTest {
 
         val restored = WorldState.fromJson(world.toJson())
         assertEquals(world.planets.size, restored.planets.size)
-        assertEquals(4, restored.starSystems.size)
+        assertEquals(7, restored.starSystems.size)
         assertEquals(1, restored.dysonSegments)
         assertEquals("MERCANTILE", restored.planets[0].culturalDoctrine)
         assertEquals(player.cities.size, restored.planets[0].cities.size)
@@ -537,15 +539,16 @@ class SimEngineTest {
         assertFalse(player.planetFormed)
         assertEquals(GamePhase.PLANET_GENESIS, SimBiomeProfiles.phaseOf(player))
         assertTrue("Debe iniciar con Energía Planetaria real", player.planetaryEnergy >= 35.0)
-        assertEquals("En Fase 1 debe haber 4 sistemas solares", 4, world.starSystems.size)
+        assertEquals("En el sector Cúmulo Cero debe haber 7 sistemas solares", 7, world.starSystems.size)
 
         // Dilemas de Fase 1 jamás deben ser de sociedad
         val d1 = SimDilemmas.pickContextualDilemma(world.stars[0], player)
         assertNotNull(d1)
         assertFalse(d1!!.category.contains("Sociedad"))
 
-        // Moldear el núcleo estéril hacia Gigante Gaseoso habitable
-        val (okGas, _) = SimTechTree.purchase(world, player, "form_gas_giant")
+        // Moldear el núcleo estéril hacia Gigante Gaseoso habitable (costo con COST_MULT = 1.65)
+        player.planetaryEnergy = 120.0
+        val (okGas, _) = SimTechTree.purchaseTech(world, player, "form_gas_giant")
         assertTrue("Debe poder formar Gigante Gaseoso desde núcleo estéril", okGas)
         assertTrue(player.planetFormed)
         assertEquals(ExoplanetPreset.GAS_GIANT.id, player.exoplanetType)
@@ -566,12 +569,12 @@ class SimEngineTest {
         // Orden de flota interestelar y persistencia JSON
         val remoteTarget = world.planets.first { it.systemId != player.systemId }
         val (okFleet, _) = SimCivilization.dispatchFleetOrder(world, player, remoteTarget, "TRADE")
-        assertTrue("En Fase 4 debe poder despachar convoy interestelar", okFleet)
+        assertTrue("En Acto III debe poder despachar convoy interestelar", okFleet)
         assertEquals(1, world.fleetOrders.size)
 
         val restored = WorldState.fromJson(world.toJson())
         assertEquals(1, restored.fleetOrders.size)
-        assertEquals(4, restored.starSystems.size)
+        assertEquals(7, restored.starSystems.size)
         assertTrue(restored.planets[0].planetFormed)
     }
 
@@ -629,13 +632,14 @@ class SimEngineTest {
         assertTrue("La deriva térmica debe mantenerse finita", abs(player.tempDriftPerEra) < 100.0)
 
         // Desbloquear dinamo y comprobar que es posible capturar luna / forjar anillos en árbol planetario
+        player.planetaryEnergy = 500.0
         player.biomass = 1_000_000.0
         player.genome = 50_000.0
         player.culture = 50_000.0
         player.sciencePoints = 50_000.0
-        assertTrue(SimTechTree.purchase(world, player, "infra_water_comets").first)
-        assertTrue(SimTechTree.purchase(world, player, "infra_volcanic_outgas").first)
-        assertTrue(SimTechTree.purchase(world, player, "infra_magnetic_dynamo").first)
+        assertTrue(SimTechTree.purchaseTech(world, player, "infra_water_comets").first)
+        assertTrue(SimTechTree.purchaseTech(world, player, "infra_volcanic_outgas").first)
+        assertTrue(SimTechTree.purchaseTech(world, player, "infra_magnetic_dynamo").first)
         assertTrue("Dinamo debe reforzar el campo magnético", player.magneticField >= 68.0)
 
         player.civRank = 6
@@ -649,5 +653,84 @@ class SimEngineTest {
             assertNull(ai.pendingDilemmaId)
             assertTrue(ai.avgTemp.isFinite())
         }
+    }
+
+    @Test
+    fun unifiedOverhaulTurnResearchPruning7SystemsAndAutoManageWork() {
+        // 1. Cero colisiones de coordenadas (branchCol, gridRow) por fase del árbol HOI4
+        ProgressionPhase.entries.forEach { phase ->
+            val nodes = SimTechTree.all.filter { it.phase == phase }
+            val coords = nodes.map { it.branchCol to it.gridRow }
+            assertEquals(
+                "No debe haber colisiones de coordenadas en ${phase.name}",
+                coords.size,
+                coords.toSet().size
+            )
+        }
+
+        // 2. Formateadores canónicos consistentes
+        assertEquals("15°C", SimFormat.tempC(14.8))
+        assertEquals("1.25 bar", SimFormat.pressureBar(1.25))
+        assertEquals("75%", SimFormat.percent(75.2))
+        assertEquals("21.5%", SimFormat.percent1(21.5))
+
+        // 3. Galaxia de 7 sistemas en Cúmulo Cero con anomalías
+        val world = SimEngine.createGenesisWorld(
+            starPreset = StarPreset.YELLOW,
+            firstPlanetPreset = ExoplanetPreset.STERILE,
+            distanceAu = 1.0,
+            asMoon = false,
+            neighborCount = 3
+        )
+        assertEquals(7, world.starSystems.size)
+        assertTrue(world.starSystems.all { it.galaxyId == "gal_1" && it.galaxyName == "Cúmulo Cero" })
+        assertTrue("Debe haber anomalías explorables en el sector", world.starSystems.any { it.anomalyLabel.isNotBlank() })
+
+        val player = world.planets.first { it.isPlayerControlled }
+        player.planetaryEnergy = 200.0
+
+        // 4. Antes de elegir arquetipo se muestran las 7 ramas form_*
+        val beforeForm = SimTechTree.visibleNodesFor(player, ProgressionPhase.PLANETARY_FORCES)
+        assertEquals(7, beforeForm.count { it.id.startsWith("form_") })
+
+        // 5. Investigación por turnos con costo alto (COST_MULT = 1.65)
+        val energyStart = player.energy
+        val (started, _) = SimTechTree.purchase(world, player, "form_ocean")
+        assertTrue("Debe iniciar investigación por turnos", started)
+        assertEquals("form_ocean", player.activeResearchId)
+        assertEquals(0, player.activeResearchProgress)
+        val expectedCost = SimTechTree.unifiedEnergyCost(SimTechTree.getById("form_ocean")!!)
+        assertEquals(energyStart - expectedCost, player.energy, 0.01)
+
+        val totalEras = player.activeResearchTotal
+        assertTrue("Debe tardar varios turnos (6..28 eras)", totalEras in 6..28)
+        repeat(totalEras - 1) {
+            assertNull(SimTechTree.stepActiveResearch(world, player))
+        }
+        assertFalse("No debe completarse antes del último turno", player.unlockedTechs.contains("form_ocean"))
+        assertNotNull(SimTechTree.stepActiveResearch(world, player))
+        assertTrue("Debe completarse en el último turno", player.unlockedTechs.contains("form_ocean"))
+        assertEquals("", player.activeResearchId)
+
+        // 6. Poda real: las otras 6 ramas form_* quedan ocultas para siempre
+        val afterForm = SimTechTree.visibleNodesFor(player, ProgressionPhase.PLANETARY_FORCES)
+        assertEquals(listOf("form_ocean"), afterForm.filter { it.id.startsWith("form_") }.map { it.id })
+
+        // 7. Especie derivada automáticamente del bioma elegido
+        val expectedTrait = SimSpeciesTraits.forBiome(ExoplanetPreset.OCEAN.id)
+        assertNotNull("Debe existir rasgo de especie para el bioma oceánico", expectedTrait)
+        assertEquals(expectedTrait!!.name, player.speciesTraitName)
+
+        // 8. Recursos unificados y autogestión automática al entrar en Acto III (Cosmos)
+        player.civRank = 11
+        player.autoManage = false
+        SimEngine.advanceEpoch(world, 1.0)
+        assertTrue("Al entrar en Acto III debe activar autogestión automáticamente", player.autoManage)
+
+        val restored = WorldState.fromJson(world.toJson())
+        val rp = restored.planets.first { it.isPlayerControlled }
+        assertTrue(rp.autoManage)
+        assertEquals(expectedTrait.name, rp.speciesTraitName)
+        assertEquals(7, restored.starSystems.size)
     }
 }

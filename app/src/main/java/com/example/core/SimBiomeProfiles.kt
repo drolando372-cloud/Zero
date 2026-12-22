@@ -1,17 +1,22 @@
 package com.example.core
 
 /**
- * Fases lineales y revelación progresiva estricta de la interfaz:
- * - PLANET_GENESIS: solo ves Planeta y Árbol (formación desde núcleo estéril).
- * - BIOSPHERE: ves Vida, Árbol (Biológico) y Clima compacto; se retira la forma del núcleo.
- * - CIVILIZATION: ves Civilización, Árbol (Kardashev 0–II) e Imperio del sistema.
- * - GALACTIC: se desbloquea el mapa Galaxia (3–4 sistemas solares, flotas, vasallos y conquista).
+ * Estructura unificada en 3 Actos claros:
+ * - TERRAFORMING (Acto I): núcleo estéril → arquetipo único → clima y vida naciente.
+ * - CIVILIZATION (Acto II): especie derivada del bioma → desarrollo por eras en el árbol único.
+ * - COSMOS (Acto III): autogestión automática (con interruptor manual) y flotas visuales en 7 sistemas.
  */
+enum class GameAct(val number: Int, val label: String, val shortLabel: String) {
+    TERRAFORMING(1, "Acto I · Terraformación", "Planeta"),
+    CIVILIZATION(2, "Acto II · Civilización", "Civilización"),
+    COSMOS(3, "Acto III · Cosmos", "Galaxia")
+}
+
 enum class GamePhase(val rank: Int, val label: String, val shortLabel: String) {
-    PLANET_GENESIS(1, "Fase 1 · Formación Planetaria", "Planeta"),
-    BIOSPHERE(2, "Fase 2 · Biosfera y Fenotipos", "Vida"),
-    CIVILIZATION(3, "Fase 3 · Civilización Kardashev", "Civilización"),
-    GALACTIC(4, "Fase 4 · Imperio Galáctico", "Galaxia")
+    PLANET_GENESIS(1, "Acto I · Terraformación", "Planeta"),
+    BIOSPHERE(2, "Acto I · Biosfera", "Vida"),
+    CIVILIZATION(3, "Acto II · Civilización", "Civilización"),
+    GALACTIC(4, "Acto III · Cosmos", "Galaxia")
 }
 
 /**
@@ -240,6 +245,12 @@ object SimBiomeProfiles {
         planet.civRank >= 6 -> GamePhase.CIVILIZATION
         planet.civRank >= 1 || planet.lifeSeeded || planet.planetFormed -> GamePhase.BIOSPHERE
         else -> GamePhase.PLANET_GENESIS
+    }
+
+    fun actOf(planet: PlanetData): GameAct = when (phaseOf(planet)) {
+        GamePhase.GALACTIC -> GameAct.COSMOS
+        GamePhase.CIVILIZATION -> GameAct.CIVILIZATION
+        else -> GameAct.TERRAFORMING
     }
 
     fun kardashevTier(planet: PlanetData): Int = when {

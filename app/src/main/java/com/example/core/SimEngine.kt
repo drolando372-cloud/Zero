@@ -342,6 +342,7 @@ object SimEngine {
         val starPreset = StarPreset.fromId(star.starType)
 
         // Energía planetaria lenta y constante para Fase 1 (costes reales, sin acciones gratis)
+        val speciesTrait = SimSpeciesTraits.forBiome(planet.exoplanetType)
         val starEnergyMult = when (star.starType) {
             StarPreset.BLUE.id -> 1.22
             StarPreset.ORANGE.id -> 0.94
@@ -349,7 +350,7 @@ object SimEngine {
             StarPreset.OFF.id -> 0.80
             else -> 1.0
         }
-        planet.planetaryEnergyPerEra = 2.6 * starEnergyMult + (planet.tectonics / 80.0)
+        planet.planetaryEnergyPerEra = (2.6 * starEnergyMult + (planet.tectonics / 80.0)) * (speciesTrait?.energyMult ?: 1.0)
         if (logEvents) {
             planet.planetaryEnergy = (planet.planetaryEnergy + planet.planetaryEnergyPerEra).coerceAtMost(500.0)
         }
@@ -395,7 +396,7 @@ object SimEngine {
         }
 
         planet.stability = SimConstants.clampf(
-            planet.stability + atmBonus + moonStability - debtPenalty * 0.22 + radPenalty + polPenalty + greenBonus + cryoBonus + techStab + recovery,
+            planet.stability + atmBonus + moonStability - debtPenalty * 0.22 + radPenalty + polPenalty + greenBonus + cryoBonus + techStab + recovery + (speciesTrait?.stabilityBonus ?: 0.0),
             0.0,
             100.0
         )
@@ -422,19 +423,6 @@ object SimEngine {
             planet.waterResources >= 72.0 -> "Océano Global"
             planet.floraLevel >= 45.0 -> "Biosfera Verde"
             else -> "Templado"
-        }
-
-        if (isGasGiant) {
-            planet.civRank = 0
-            planet.civStage = "Escudo orbital"
-            planet.civSubtype = "${planet.moonCount} lunas"
-            planet.lifeArchetype = "Sin vida superficial"
-            planet.statusTag = "Escudo activo"
-            planet.currentGoalTitle = "Planeta protector"
-            planet.currentGoalHint = "Atenúa asteroides sobre los mundos interiores"
-            planet.currentGoalProgress = 1.0
-            updateCosmicClock(planet, state.epoch)
-            return null
         }
 
         val prevRank = planet.civRank
@@ -594,7 +582,26 @@ object SimEngine {
                 planet.sciencePoints = nextCulture
             }
             if (planet.civRank >= 10) {
-                planet.stellarEnergy = (planet.stellarEnergy + planet.stellarEnergyPerEra).coerceAtMost(1e12)
+                planet.stellarEnergy = (planet.stellarEnergy + planet.stellarEnergyPerEra * (speciesTrait?.energyMult ?: 1.0)).coerceAtMost(1e12)
+            }
+
+            // Avanzar proyecto activo por turnos (jugador)
+            if (planet.isPlayerControlled) {
+                val researchMsg = SimTechTree.stepActiveResearch(state, planet)
+                if (researchMsg != null) {
+                    eventPair = researchMsg to true
+                }
+                if (planet.civRank >= 11 && !planet.autoManage && !planet.activeTraits.contains("Autogestión Inicial")) {
+                    planet.autoManage = true
+                    planet.addTrait("Autogestión Inicial")
+                    val autoMsg = "Era $epoch: Acto III alcanzado · Autogestión activada en ${planet.name}."
+                    appendPlanetEvent(planet, autoMsg)
+                    appendGlobalEvent(state, autoMsg)
+                    eventPair = autoMsg to true
+                }
+                if (planet.autoManage) {
+                    SimCivilization.stepAutoGovernor(state, planet)
+                }
             }
 
             // Ritmo estratégico lento + HITO OBLIGATORIO: ninguna etapa 1..11 sube sola por esperar en 5x

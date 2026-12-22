@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.PlanetData
 import com.example.core.SimBiomeProfiles
+import com.example.core.SimFormat
 import com.example.ui.theme.BioEmerald
 import com.example.ui.theme.OrbitalCyan
 import com.example.ui.theme.SolarAmber
@@ -93,8 +94,8 @@ fun HabitabilitySummaryPanel(
     val gauges = listOf(
         VitalGaugeSpec(
             label = "Temperatura",
-            currentDisplay = "${tempC.toInt()}°C",
-            goalDisplay = "${profile.tempOptMinC.toInt()}..${profile.tempOptMaxC.toInt()}°C",
+            currentDisplay = SimFormat.tempC(tempC),
+            goalDisplay = "${SimFormat.tempC(profile.tempOptMinC)}..${SimFormat.tempC(profile.tempOptMaxC)}",
             normalizedPos = tempNorm,
             optimalStart = tempOptS,
             optimalEnd = tempOptE,
@@ -104,7 +105,7 @@ fun HabitabilitySummaryPanel(
         ),
         VitalGaugeSpec(
             label = profile.atmLabel,
-            currentDisplay = String.format(Locale.US, "%.2f bar", planet.atmosphere),
+            currentDisplay = SimFormat.pressureBar(planet.atmosphere),
             goalDisplay = String.format(Locale.US, "%.1f..%.1f", profile.atmOptMin, profile.atmOptMax),
             normalizedPos = atmNorm,
             optimalStart = atmOptS,
@@ -115,8 +116,8 @@ fun HabitabilitySummaryPanel(
         ),
         VitalGaugeSpec(
             label = profile.mediumLabel,
-            currentDisplay = "${mediumVal.toInt()}%",
-            goalDisplay = "${profile.mediumOptMin.toInt()}..${profile.mediumOptMax.toInt()}%",
+            currentDisplay = SimFormat.percent(mediumVal),
+            goalDisplay = "${SimFormat.percent(profile.mediumOptMin)}..${SimFormat.percent(profile.mediumOptMax)}",
             normalizedPos = medNorm,
             optimalStart = medOptS,
             optimalEnd = medOptE,
@@ -126,8 +127,8 @@ fun HabitabilitySummaryPanel(
         ),
         VitalGaugeSpec(
             label = profile.vitalGasLabel,
-            currentDisplay = String.format(Locale.US, "%.1f%%", gasVal),
-            goalDisplay = "${profile.vitalGasOptMin.toInt()}..${profile.vitalGasOptMax.toInt()}%",
+            currentDisplay = SimFormat.percent1(gasVal),
+            goalDisplay = "${SimFormat.percent(profile.vitalGasOptMin)}..${SimFormat.percent(profile.vitalGasOptMax)}",
             normalizedPos = gasNorm,
             optimalStart = gasOptS,
             optimalEnd = gasOptE,

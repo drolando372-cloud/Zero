@@ -90,7 +90,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.CodexMilestone
 import com.example.core.ExoplanetPreset
-import com.example.core.FacilityDef
+import com.example.core.GameAct
 import com.example.core.GamePhase
 import com.example.core.MagneticPreset
 import com.example.core.PlanetData
@@ -98,14 +98,12 @@ import com.example.core.PlanetSizePreset
 import com.example.core.SimBiomeProfiles
 import com.example.core.SimCivilization
 import com.example.core.SimEngine
-import com.example.core.SimFacilities
 import com.example.core.SimFormat
 import com.example.core.SimTechTree
 import com.example.core.StarData
 import com.example.core.StarPreset
 import com.example.core.VitalSummary
 import com.example.core.WeaponType
-import com.example.ui.AppTab
 import com.example.ui.InspectorTab
 import com.example.ui.SimSpeed
 import com.example.ui.ViewMode
@@ -122,7 +120,6 @@ import com.example.ui.components.PlanetFocusCanvas
 import com.example.ui.components.SolarSystemCanvas
 import com.example.ui.components.SpeciesIllustratedCard
 import com.example.ui.components.StatusPill
-import com.example.ui.components.TechTreeTab
 import com.example.ui.components.lifeBranchIcon
 import com.example.ui.theme.BioEmerald
 import com.example.ui.theme.CosmicBackground
@@ -190,6 +187,7 @@ fun SandboxScreen(
     onSelectSystem: (String) -> Unit = {},
     onDispatchFleet: (String, String) -> Unit = { _, _ -> },
     onDemandVassalage: (String) -> Unit = {},
+    onToggleAutoManage: (String) -> Unit = {},
     onOpenAddPlanet: () -> Unit,
     onDismissAddPlanet: () -> Unit,
     onAddPlanet: (ExoplanetPreset, PlanetSizePreset, Int, Boolean, MagneticPreset) -> Unit,
@@ -206,7 +204,10 @@ fun SandboxScreen(
     val planetPreset = ExoplanetPreset.fromId(planet.exoplanetType)
     val vital = SimEngine.evaluateVitalSummary(star, planet)
     val gamePhase = SimBiomeProfiles.phaseOf(planet)
-    val biomeProfile = SimBiomeProfiles.forType(planet.exoplanetType)
+    val gameAct = SimBiomeProfiles.actOf(planet)
+    val activeResearchNode = remember(uiState.revision, planet.activeResearchId) {
+        if (planet.activeResearchId.isNotBlank()) SimTechTree.getById(planet.activeResearchId) else null
+    }
     val isGalaxyMode = uiState.viewMode == ViewMode.GALAXY && gamePhase == GamePhase.GALACTIC
     // Planeta gigante anclado a la derecha (estilo TerraGenesis), dejando espacio limpio al centro/izquierda
     val canvasBias = when {
@@ -217,7 +218,7 @@ fun SandboxScreen(
     val isPaused = uiState.simSpeed == SimSpeed.PAUSE
 
     Box(modifier = modifier.fillMaxSize().background(CosmicVoid)) {
-        // === CAPA 0: ESCENA ESPACIAL A PANTALLA COMPLETA (Planeta, Sistema o Galaxia Fase 4) ===
+        // === CAPA 0: ESCENA ESPACIAL A PANTALLA COMPLETA (Planeta, Sistema o Galaxia Acto III) ===
         when {
             isGalaxyMode -> GalacticMapCanvas(
                 world = uiState.world,
@@ -225,7 +226,8 @@ fun SandboxScreen(
                 revision = uiState.revision,
                 onSelectSystem = onSelectSystem,
                 onDispatchFleet = onDispatchFleet,
-                onDemandVassalage = onDemandVassalage
+                onDemandVassalage = onDemandVassalage,
+                onToggleAutoManage = onToggleAutoManage
             )
             uiState.viewMode == ViewMode.SYSTEM -> SolarSystemCanvas(
                 epoch = uiState.world.epoch,
@@ -315,14 +317,17 @@ fun SandboxScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = if (gamePhase == GamePhase.PLANET_GENESIS) "FASE 1 · ESTÉRIL"
-                                        else if (gamePhase.rank >= GamePhase.CIVILIZATION.rank) SimBiomeProfiles.kardashevLabel(planet).uppercase()
-                                        else planetPreset.label.uppercase(),
+                                        text = when {
+                                            SimBiomeProfiles.isSterileArchetype(planet) -> "ACTO I · ESTÉRIL"
+                                            gameAct == GameAct.COSMOS -> SimBiomeProfiles.kardashevLabel(planet).uppercase()
+                                            gameAct == GameAct.CIVILIZATION -> "ACTO II · ${planetPreset.label.uppercase()}"
+                                            else -> "ACTO I · ${planetPreset.label.uppercase()}"
+                                        },
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.SemiBold,
                                             letterSpacing = 0.8.sp
                                         ),
-                                        color = if (gamePhase == GamePhase.PLANET_GENESIS) SolarAmber else BioEmerald,
+                                        color = if (SimBiomeProfiles.isSterileArchetype(planet)) SolarAmber else BioEmerald,
                                         maxLines = 1
                                     )
                                 }
@@ -362,14 +367,14 @@ fun SandboxScreen(
                         )
                         StatusPill(
                             text = when {
-                                gamePhase == GamePhase.PLANET_GENESIS -> "Ene.P ${SimFormat.compact(planet.planetaryEnergy)}"
-                                planet.civRank >= 6 -> "Pob. ${SimFormat.compact(planet.totalPopulation)}"
-                                else -> "Bio ${SimFormat.compact(planet.biomass)}"
+                                gamePhase == GamePhase.PLANET_GENESIS -> "Energía ${SimFormat.compact(planet.energy)}"
+                                planet.civRank >= 6 -> "Población ${SimFormat.compact(planet.totalPopulation)}"
+                                else -> "Biomasa ${SimFormat.compact(planet.biomass)}"
                             },
                             accent = if (gamePhase == GamePhase.PLANET_GENESIS) SolarAmber else BioEmerald
                         )
                         StatusPill(
-                            text = String.format(Locale.US, "%.0f°C", planet.avgTempC),
+                            text = SimFormat.tempC(planet.avgTempC),
                             accent = if (SimBiomeProfiles.isTempOptimal(planet)) BioEmerald else SolarAmber
                         )
                         if (uiState.world.dysonSegments > 0) {
@@ -618,11 +623,10 @@ fun SandboxScreen(
                             )
                             if (ms != null) {
                                 val costSummary = buildList {
-                                    if (ms.biomassCost > 0.0) add("${SimFormat.compact(ms.biomassCost)}B")
-                                    if (ms.genomeCost > 0.0) add("${SimFormat.compact(ms.genomeCost)}G")
-                                    if (ms.cultureCost > 0.0) add("${SimFormat.compact(ms.cultureCost)}C")
-                                    if (ms.energyCost > 0.0) add("${SimFormat.compact(ms.energyCost)}E")
-                                }.joinToString("+")
+                                    if (ms.biomassCost > 0.0) add("${SimFormat.compact(ms.biomassCost)} Biomasa")
+                                    if (ms.genomeCost + ms.cultureCost > 0.0) add("${SimFormat.compact(maxOf(ms.genomeCost, ms.cultureCost))} Ciencia")
+                                    if (ms.energyCost > 0.0) add("${SimFormat.compact(ms.energyCost)} Energía")
+                                }.joinToString(" · ")
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -803,28 +807,19 @@ fun SandboxScreen(
                             when (uiState.inspectorTab) {
                                 InspectorTab.CLIMATE -> StageActionsTab(
                                     planet = planet,
-                                    vital = vital,
+                                    gameAct = gameAct,
+                                    activeResearchName = activeResearchNode?.name,
                                     playerHomeId = playerHomeId,
-                                    revision = uiState.revision,
                                     onSelectBody = onSelectBody,
-                                    onAdjustFacility = onAdjustFacility,
                                     onSeedLife = onSeedLife,
-                                    onDiversifyNiche = onDiversifyNiche,
-                                    onCivicAccord = onCivicAccord,
-                                    onEcoTransition = onEcoTransition,
-                                    onOpenBioTree = onOpenBioTree,
-                                    onOpenCivHub = onOpenCivHub
+                                    onOpenTree = { if (gameAct == GameAct.TERRAFORMING) onOpenBioTree() else onOpenCivTree() },
+                                    onOpenCivHub = onOpenCivHub,
+                                    onToggleAutoManage = onToggleAutoManage
                                 )
-                                InspectorTab.EVOLUTION -> TechTreeTab(
+                                InspectorTab.EVOLUTION -> UnifiedResearchRedirectCard(
                                     planet = planet,
-                                    revision = uiState.revision,
-                                    onPurchaseTech = onPurchaseTech,
-                                    onDiversifyNiche = onDiversifyNiche,
-                                    onReinforceGenomes = onReinforceGenomes,
-                                    onEvolveSpecies = onEvolveSpecies,
-                                    onOpenFullTree = { isSociety ->
-                                        if (isSociety) onOpenCivTree() else onOpenBioTree()
-                                    }
+                                    activeResearchName = activeResearchNode?.name,
+                                    onOpenTree = { if (gameAct == GameAct.TERRAFORMING) onOpenBioTree() else onOpenCivTree() }
                                 )
                                 InspectorTab.CIVILIZATION -> CivilizationTab(
                                     world = uiState.world,
@@ -857,42 +852,41 @@ fun SandboxScreen(
                 }
             }
 
-            // --- BARRA INFERIOR DERECHA FLOTANTE: Recursos + Velocidad (II | 0.5x | 1x | 2x | 3x) + Sistema ---
+            // --- BARRA INFERIOR ÚNICA: Energía / Biomasa / Ciencia + Proyecto activo + Accesos + Velocidad ---
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(start = if (uiState.isInspectorCollapsed) 0.dp else 305.dp)
+                    .padding(start = if (uiState.isInspectorCollapsed || isGalaxyMode) 0.dp else 305.dp)
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val availCulture = maxOf(planet.culture, planet.sciencePoints)
+                // 3 Recursos Unificados con etiquetas claras
                 GlassPanel(
                     shape = RoundedCornerShape(50),
                     accentBorder = BioEmerald.copy(alpha = 0.45f)
                 ) {
                     Row(
                         modifier = Modifier
-                            .clickable { onSelectInspectorTab(InspectorTab.EVOLUTION) }
-                            .padding(horizontal = 11.dp, vertical = 7.dp),
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            .clickable { if (gameAct == GameAct.TERRAFORMING) onOpenBioTree() else onOpenCivTree() }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (gamePhase == GamePhase.PLANET_GENESIS) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.testTag("resource_pill_planetary_energy")
-                            ) {
-                                Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(14.dp))
-                                Text(
-                                    text = "${SimFormat.compact(planet.planetaryEnergy)} Ene.P (+${SimFormat.compact(planet.planetaryEnergyPerEra)})",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = SolarAmber,
-                                    maxLines = 1
-                                )
-                            }
-                        } else {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.testTag("resource_pill_energy")
+                        ) {
+                            Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(14.dp))
+                            Text(
+                                text = "Energía ${SimFormat.compact(planet.energy)} (+${SimFormat.compact(planet.energyPerEra)})",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = SolarAmber,
+                                maxLines = 1
+                            )
+                        }
+                        if (planet.planetFormed || planet.biomass > 0.0) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -905,40 +899,24 @@ fun SandboxScreen(
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = "${SimFormat.compact(planet.biomass)} Bio (+${SimFormat.compact(planet.biomassPerEra)})",
+                                    text = "Biomasa ${SimFormat.compact(planet.biomass)} (+${SimFormat.compact(planet.biomassPerEra)})",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = BioEmerald,
                                     maxLines = 1
                                 )
                             }
-                            if (planet.civRank >= 3 || planet.genome > 0.0) {
+                        }
+                        if (gameAct != GameAct.TERRAFORMING || planet.science > 0.0 || planet.civRank >= 3) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.testTag("resource_pill_science")
+                            ) {
+                                Icon(Icons.Filled.Science, contentDescription = null, tint = OrbitalCyan, modifier = Modifier.size(14.dp))
                                 Text(
-                                    text = "${SimFormat.compact(planet.genome)} Gen",
+                                    text = "Ciencia ${SimFormat.compact(planet.science)} (+${SimFormat.compact(planet.scienceRatePerEra)})",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = HydroTeal,
-                                    maxLines = 1
-                                )
-                            }
-                            if (gamePhase.rank >= GamePhase.CIVILIZATION.rank || availCulture > 0.0) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.testTag("resource_pill_science")
-                                ) {
-                                    Icon(Icons.Filled.Science, contentDescription = null, tint = OrbitalCyan, modifier = Modifier.size(14.dp))
-                                    Text(
-                                        text = "${SimFormat.compact(availCulture)} Cul",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = OrbitalCyan,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                            if (gamePhase == GamePhase.GALACTIC || planet.stellarEnergy > 0.0) {
-                                Text(
-                                    text = "${SimFormat.compact(planet.stellarEnergy)} Ene",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = SolarAmber,
+                                    color = OrbitalCyan,
                                     maxLines = 1
                                 )
                             }
@@ -946,7 +924,128 @@ fun SandboxScreen(
                     }
                 }
 
-                // Cápsula de tiempo: E000 · II | 0.5x | 1x | 2x | 3x (sin 5x)
+                // Proyecto activo por turnos (si hay uno en curso)
+                if (activeResearchNode != null && planet.activeResearchTotal > 0) {
+                    val progress = (planet.activeResearchProgress.toFloat() / planet.activeResearchTotal.toFloat()).coerceIn(0f, 1f)
+                    GlassPanel(
+                        shape = RoundedCornerShape(50),
+                        accentBorder = OrbitalCyan.copy(alpha = 0.65f)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable { if (gameAct == GameAct.TERRAFORMING) onOpenBioTree() else onOpenCivTree() }
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                                .testTag("hud_active_research_pill"),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.AccountTree, contentDescription = null, tint = OrbitalCyan, modifier = Modifier.size(12.dp))
+                                Text(
+                                    text = "${activeResearchNode.name} · ${planet.activeResearchProgress}/${planet.activeResearchTotal} eras",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = OrbitalCyan,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 175.dp)
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier
+                                    .width(120.dp)
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(2.dp)),
+                                color = OrbitalCyan,
+                                trackColor = CosmicBackground
+                            )
+                        }
+                    }
+                }
+
+                // Acceso rápido unificado al Árbol HOI4
+                GlassPanel(
+                    shape = RoundedCornerShape(50),
+                    accentBorder = OrbitalCyan.copy(alpha = 0.48f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable { if (gameAct == GameAct.TERRAFORMING) onOpenBioTree() else onOpenCivTree() }
+                            .padding(horizontal = 11.dp, vertical = 7.dp)
+                            .testTag("bottom_bar_tree_btn"),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.AccountTree, contentDescription = "Abrir árbol de investigación", tint = OrbitalCyan, modifier = Modifier.size(14.dp))
+                        Text(
+                            text = "Árbol",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = OrbitalCyan,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                // Acceso a Galaxia e interruptor Auto/Manual (solo Acto III · Cosmos)
+                if (gameAct == GameAct.COSMOS) {
+                    GlassPanel(
+                        shape = RoundedCornerShape(50),
+                        accentBorder = if (planet.autoManage) BioEmerald.copy(alpha = 0.65f) else SolarAmber.copy(alpha = 0.65f)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable { onToggleAutoManage(planet.id) }
+                                .padding(horizontal = 11.dp, vertical = 7.dp)
+                                .testTag("bottom_bar_automanage_btn"),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (planet.autoManage) Icons.Filled.CheckCircle else Icons.Filled.Tune,
+                                contentDescription = "Alternar autogestión planetaria",
+                                tint = if (planet.autoManage) BioEmerald else SolarAmber,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = if (planet.autoManage) "Auto" else "Manual",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (planet.autoManage) BioEmerald else SolarAmber,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    GlassPanel(
+                        shape = RoundedCornerShape(50),
+                        accentBorder = BioEmerald.copy(alpha = 0.58f)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable {
+                                    onSetViewMode(if (uiState.viewMode == ViewMode.GALAXY) ViewMode.PLANET else ViewMode.GALAXY)
+                                }
+                                .padding(horizontal = 11.dp, vertical = 7.dp)
+                                .testTag("bottom_bar_galaxy_btn"),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.Public, contentDescription = "Vista galáctica", tint = BioEmerald, modifier = Modifier.size(14.dp))
+                            Text(
+                                text = if (uiState.viewMode == ViewMode.GALAXY) "Planeta" else "Galaxia",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = BioEmerald,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                // Cápsula de tiempo: E000 · II | 0.5x | 1x | 2x | 3x
                 GlassPanel(
                     shape = RoundedCornerShape(50),
                     accentBorder = SolarAmber.copy(alpha = 0.42f)
@@ -1203,21 +1302,89 @@ private fun WorkspaceShortcutChip(
 }
 
 @Composable
+private fun UnifiedResearchRedirectCard(
+    planet: PlanetData,
+    activeResearchName: String?,
+    onOpenTree: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (activeResearchName != null && planet.activeResearchTotal > 0) {
+            val pct = (planet.activeResearchProgress.toFloat() / planet.activeResearchTotal.toFloat()).coerceIn(0f, 1f)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(OrbitalCyan.copy(alpha = 0.12f))
+                    .border(1.dp, OrbitalCyan.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "INVESTIGACIÓN ACTIVA",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = OrbitalCyan
+                )
+                Text(
+                    text = activeResearchName,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = TextPrimary
+                )
+                LinearProgressIndicator(
+                    progress = { pct },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = OrbitalCyan,
+                    trackColor = CosmicBackground
+                )
+                Text(
+                    text = "${planet.activeResearchProgress} / ${planet.activeResearchTotal} eras completadas",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary
+                )
+            }
+        } else {
+            Text(
+                text = "El árbol de investigación está unificado en una sola vista tipo foco para evitar menús duplicados.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+        }
+
+        Button(
+            onClick = onOpenTree,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("redirect_open_tree_btn"),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = OrbitalCyan, contentColor = Color(0xFF06101D))
+        ) {
+            Icon(Icons.Filled.AccountTree, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Abrir Árbol de Investigación", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+        }
+    }
+}
+
+@Composable
 private fun StageActionsTab(
     planet: PlanetData,
-    vital: VitalSummary,
+    gameAct: GameAct,
+    activeResearchName: String?,
     playerHomeId: String,
-    revision: Int,
     onSelectBody: (String) -> Unit,
-    onAdjustFacility: (String, Int) -> Unit,
     onSeedLife: () -> Unit,
-    onDiversifyNiche: () -> Unit,
-    onCivicAccord: () -> Unit,
-    onEcoTransition: () -> Unit,
-    onOpenBioTree: () -> Unit,
-    onOpenCivHub: () -> Unit
+    onOpenTree: () -> Unit,
+    onOpenCivHub: () -> Unit,
+    onToggleAutoManage: (String) -> Unit
 ) {
-    val nicheCost = SimEngine.nicheCostFor(planet)
     val branchIcon = lifeBranchIcon(planet.lifeBranchId, planet.exoplanetType)
 
     Column(
@@ -1226,7 +1393,7 @@ private fun StageActionsTab(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Barras diagnósticas Rojo -> Verde -> Rojo dentro del panel principal
+        // Barras diagnósticas Rojo -> Verde -> Rojo sincronizadas con SimFormat
         HabitabilitySummaryPanel(
             planet = planet,
             compact = true
@@ -1249,7 +1416,7 @@ private fun StageActionsTab(
                     color = VioletDebt
                 )
                 Text(
-                    text = "Los mundos controlados por la IA toman sus propias decisiones y no pueden modificarse directamente.",
+                    text = "Los mundos controlados por la IA investigan y evolucionan bajo las mismas reglas.",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary
                 )
@@ -1267,16 +1434,92 @@ private fun StageActionsTab(
             return@Column
         }
 
-        // Acción clave de la fase actual (sin texto "×5" ni "exponencial", estrictamente filtrada por fase)
+        // Tarjeta de especie derivada automáticamente del bioma
+        if (planet.speciesTraitName.isNotBlank()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(BioEmerald.copy(alpha = 0.10f))
+                    .border(1.dp, BioEmerald.copy(alpha = 0.45f), RoundedCornerShape(13.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "ESPECIE DEL BIOMA · ${planet.speciesTraitName.uppercase()}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = BioEmerald,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = planet.speciesTraitBonus,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary
+                )
+            }
+        }
+
+        // Tarjeta de proyecto de investigación activo (1 a la vez, por turnos)
+        if (activeResearchName != null && planet.activeResearchTotal > 0) {
+            val pct = (planet.activeResearchProgress.toFloat() / planet.activeResearchTotal.toFloat()).coerceIn(0f, 1f)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(OrbitalCyan.copy(alpha = 0.12f))
+                    .border(1.dp, OrbitalCyan.copy(alpha = 0.55f), RoundedCornerShape(13.dp))
+                    .clickable(onClick = onOpenTree)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .testTag("stage_active_research_card"),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = activeResearchName,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = OrbitalCyan,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "${planet.activeResearchProgress}/${planet.activeResearchTotal} eras",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = SolarAmber
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { pct },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = OrbitalCyan,
+                    trackColor = CosmicBackground
+                )
+            }
+        }
+
+        // Acción principal unificada por Acto (sin instalaciones sueltas)
         when {
             SimBiomeProfiles.isSterileArchetype(planet) -> {
                 Text(
-                    text = "FASE 1 · NÚCLEO ESTÉRIL (${SimFormat.compact(planet.planetaryEnergy)} Ene.P)",
+                    text = "ACTO I · NÚCLEO ESTÉRIL (${SimFormat.compact(planet.energy)} Energía)",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = SolarAmber
                 )
+                Text(
+                    text = "Elige el destino de tu planeta en una sola rama excluyente del Árbol.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary
+                )
                 Button(
-                    onClick = onOpenBioTree,
+                    onClick = onOpenTree,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -1289,14 +1532,14 @@ private fun StageActionsTab(
                 ) {
                     Icon(Icons.Filled.AccountTree, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Definir forma en el Árbol", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    Text("Abrir Árbol de Investigación", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                 }
             }
 
             planet.civRank == 0 -> {
                 val biome = SimBiomeProfiles.forType(planet.exoplanetType)
                 Text(
-                    text = "FASE 2 · ${biome.title.uppercase()}",
+                    text = "ACTO I · ${biome.title.uppercase()}",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = BioEmerald
                 )
@@ -1316,82 +1559,66 @@ private fun StageActionsTab(
                     Spacer(Modifier.width(6.dp))
                     Text(biome.lifeActionLabel, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                 }
-            }
-
-            planet.civRank in 1..5 -> {
-                val living = planet.species.count { !it.extinct }
-                val nicheLabel = SimFormat.compact(nicheCost.toDouble())
-                Text(
-                    text = "ERA BIOLÓGICA · DIVERSIFICACIÓN",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = BioEmerald
-                )
-                Button(
-                    onClick = onDiversifyNiche,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("action_diversify_niche"),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BioEmerald,
-                        contentColor = Color(0xFF06101D)
-                    )
-                ) {
-                    Icon(branchIcon, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (living < 4) "Diversificar Biomasa · $nicheLabel Bio" else "Reforzar Nichos · $nicheLabel Bio",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                    )
-                }
                 PlanetActionBtn(
-                    label = "Mapa Completo de Evolución",
-                    subtitle = "Explora las 32 adaptaciones biológicas y fuerzas planetarias",
+                    label = "Abrir Árbol de Investigación",
+                    subtitle = "Moldea el clima, la atmósfera y la vida desde un solo árbol",
                     icon = Icons.Filled.AccountTree,
                     accent = OrbitalCyan,
-                    onClick = onOpenBioTree,
+                    onClick = onOpenTree,
                     testTag = "open_evolution_tree_btn",
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            else -> {
-                val civicCost = SimFormat.compact(SimEngine.civicAccordCostFor(planet))
-                val (ecoBio, ecoCul) = SimEngine.ecoTransitionCostsFor(planet)
+            gameAct == GameAct.TERRAFORMING -> {
                 Text(
-                    text = "ERA CÍVICA · SOCIEDAD Y ECOSISTEMA",
+                    text = "ACTO I · BIOSFERA EN PROGRESO",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = OrbitalCyan
+                    color = BioEmerald
                 )
                 Button(
-                    onClick = onCivicAccord,
+                    onClick = onOpenTree,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
-                        .testTag("action_civic_accord"),
+                        .testTag("open_evolution_tree_btn"),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = OrbitalCyan,
                         contentColor = Color(0xFF06101D)
                     )
                 ) {
-                    Icon(Icons.Filled.Groups, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Filled.AccountTree, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Pacto Cívico · $civicCost Bio", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    Text("Abrir Árbol de Investigación", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                }
+            }
+
+            else -> {
+                Text(
+                    text = gameAct.label.uppercase(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (gameAct == GameAct.COSMOS) SolarAmber else OrbitalCyan
+                )
+                Button(
+                    onClick = onOpenTree,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("open_evolution_tree_btn"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = OrbitalCyan,
+                        contentColor = Color(0xFF06101D)
+                    )
+                ) {
+                    Icon(Icons.Filled.AccountTree, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Abrir Árbol de Investigación", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                 }
                 PlanetActionBtn(
-                    label = "Transición Ecológica · ${SimFormat.compact(ecoBio)}B + ${SimFormat.compact(ecoCul)}C",
-                    subtitle = "Reduce polución y mejora la estabilidad global",
-                    icon = branchIcon,
-                    accent = BioEmerald,
-                    onClick = onEcoTransition,
-                    testTag = "action_eco_transition",
-                    modifier = Modifier.fillMaxWidth()
-                )
-                PlanetActionBtn(
-                    label = "Panel Completo de Imperio",
-                    subtitle = "Ciudades, edificios orbitales, diplomacia y Anillo de Dyson",
+                    label = "Panel de Imperio",
+                    subtitle = "Ciudades, edificios orbitales, diplomacia y flotas",
                     icon = Icons.Filled.AccountBalance,
                     accent = HydroTeal,
                     onClick = onOpenCivHub,
@@ -1401,173 +1628,46 @@ private fun StageActionsTab(
             }
         }
 
-        // Instalaciones Climáticas Graduales (incluye Gigante Gaseoso con estratos aerostáticos)
-        Text(
-            text = if (planet.civRank == 0) "INFRAESTRUCTURA INICIAL (COSTO ENE.P)" else "INSTALACIONES CLIMÁTICAS GRADUALES",
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = OrbitalCyan,
-            modifier = Modifier.padding(top = 2.dp)
-        )
-        SimFacilities.all.forEach { def ->
-            val level = remember(revision, planet.facilities[def.id]) {
-                planet.facilities[def.id] ?: 0
-            }
-            FacilityControlCard(
-                def = def,
-                level = level,
-                biomass = planet.biomass,
-                planetaryEnergy = planet.planetaryEnergy,
-                isEraZero = planet.civRank == 0,
-                onDecrease = { onAdjustFacility(def.id, -1) },
-                onIncrease = { onAdjustFacility(def.id, 1) }
-            )
-        }
-    }
-}
-
-@Composable
-private fun FacilityControlCard(
-    def: FacilityDef,
-    level: Int,
-    biomass: Double,
-    planetaryEnergy: Double,
-    isEraZero: Boolean,
-    onDecrease: () -> Unit,
-    onIncrease: () -> Unit
-) {
-    val usePlanetaryEnergy = isEraZero && level == 0
-    val nextCost = when {
-        level >= def.maxLevel -> 0.0
-        usePlanetaryEnergy -> 10.0
-        else -> def.biomassCostForLevel(level + 1)
-    }
-    val canPayNext = level < def.maxLevel && if (usePlanetaryEnergy) {
-        planetaryEnergy + 0.001 >= nextCost
-    } else {
-        biomass + 0.001 >= nextCost
-    }
-    val accent = when (def.metricTarget) {
-        "Temperatura" -> SolarAmber
-        "Agua" -> HydroTeal
-        "Oxígeno" -> BioEmerald
-        "Escudo" -> VioletDebt
-        else -> OrbitalCyan
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (level > 0) accent.copy(alpha = 0.11f) else CosmicGlass)
-            .border(
-                1.dp,
-                if (level > 0) accent.copy(alpha = 0.55f) else CosmicGlassHairline,
-                RoundedCornerShape(12.dp)
-            )
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = def.name,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = if (level > 0) accent else TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${def.metricTarget} · ${def.rateSummary}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
+        // Interruptor de autogestión planetaria (Acto III · Cosmos)
+        if (gameAct == GameAct.COSMOS) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(if (planet.autoManage) BioEmerald.copy(alpha = 0.12f) else CosmicGlass)
+                    .border(
+                        1.dp,
+                        if (planet.autoManage) BioEmerald.copy(alpha = 0.55f) else CosmicGlassHairline,
+                        RoundedCornerShape(13.dp)
+                    )
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag("stage_automanage_row"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(CosmicVoid.copy(alpha = 0.7f))
-                        .border(1.dp, if (level > 0) accent.copy(alpha = 0.6f) else CosmicGlassHairline, RoundedCornerShape(8.dp))
-                        .clickable(enabled = level > 0, onClick = onDecrease)
-                        .testTag("facility_dec_${def.id}"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Remove,
-                        contentDescription = "Reducir ${def.name}",
-                        tint = if (level > 0) TextPrimary else TextMuted,
-                        modifier = Modifier.size(16.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (planet.autoManage) "Autogestión activa" else "Control manual",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = if (planet.autoManage) BioEmerald else SolarAmber
+                    )
+                    Text(
+                        text = "El planeta investiga y estabiliza su clima mientras mueves flotas",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                        maxLines = 2
                     )
                 }
-
-                Text(
-                    text = "Nv.$level",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = if (level > 0) accent else TextMuted,
-                    modifier = Modifier.width(34.dp),
-                    maxLines = 1
+                Switch(
+                    checked = planet.autoManage,
+                    onCheckedChange = { onToggleAutoManage(planet.id) },
+                    modifier = Modifier.testTag("stage_automanage_switch"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = BioEmerald,
+                        checkedTrackColor = BioEmerald.copy(alpha = 0.32f)
+                    )
                 )
-
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (canPayNext) accent.copy(alpha = 0.25f) else CosmicVoid.copy(alpha = 0.7f))
-                        .border(1.dp, if (canPayNext) accent else CosmicGlassHairline, RoundedCornerShape(8.dp))
-                        .clickable(enabled = canPayNext, onClick = onIncrease)
-                        .testTag("facility_inc_${def.id}"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = "Ampliar ${def.name}",
-                        tint = if (canPayNext) accent else TextMuted,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
             }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = def.description,
-                style = MaterialTheme.typography.labelSmall,
-                color = TextMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = when {
-                    level >= def.maxLevel -> "Nivel Máx"
-                    usePlanetaryEnergy -> "Costo: ${SimFormat.compact(nextCost)} Ene.P"
-                    else -> "Sig.: ${SimFormat.compact(nextCost)} Bio"
-                },
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = when {
-                    level >= def.maxLevel -> BioEmerald
-                    canPayNext -> accent
-                    else -> SolarAmber
-                }
-            )
         }
     }
 }

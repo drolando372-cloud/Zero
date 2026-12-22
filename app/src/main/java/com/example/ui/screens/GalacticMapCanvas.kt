@@ -31,7 +31,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Shield
@@ -54,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
@@ -84,13 +86,17 @@ import com.example.ui.theme.SolarCrimson
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletDebt
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
- * Mapa Galáctico interactivo (Fase 4 · Kardashev II–III):
- * muestra los 3–4 sistemas solares, sus flotas en tránsito, rutas comerciales,
- * vasallaje (con tributo por era) y órdenes de conquista interestelar.
+ * Mapa Galáctico interactivo (Acto III · Cosmos):
+ * - Cúmulo extensible (actualmente 7 sistemas estelares en "Cúmulo Cero").
+ * - Flotas con naves visuales animadas que se desplazan con estela por las hipervías.
+ * - Combate, vasallaje, comercio, exploración de anomalías e interruptor Auto / Manual por planeta propio.
  */
 @Composable
 fun GalacticMapCanvas(
@@ -100,6 +106,7 @@ fun GalacticMapCanvas(
     onSelectSystem: (String) -> Unit,
     onDispatchFleet: (targetPlanetId: String, mission: String) -> Unit,
     onDemandVassalage: (targetPlanetId: String) -> Unit,
+    onToggleAutoManage: (planetId: String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val systems = remember(revision, world.starSystems.size) {
@@ -109,7 +116,7 @@ fun GalacticMapCanvas(
                 id = "sys_1",
                 name = world.stars.firstOrNull()?.name ?: "Helios-I",
                 starType = world.stars.firstOrNull()?.starType ?: StarPreset.YELLOW.id,
-                galaxyX = 0.28f,
+                galaxyX = 0.20f,
                 galaxyY = 0.50f,
                 ownerPlanetId = playerPlanet.id,
                 isHomeSystem = true
@@ -132,7 +139,7 @@ fun GalacticMapCanvas(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(2800, easing = LinearEasing),
+            animation = tween(2400, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "pulse_t"
@@ -145,7 +152,7 @@ fun GalacticMapCanvas(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
-                .alpha(0.72f)
+                .alpha(0.76f)
         )
         Box(
             modifier = Modifier
@@ -160,7 +167,7 @@ fun GalacticMapCanvas(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = 62.dp, bottom = 58.dp, start = 12.dp, end = 12.dp)
+                .padding(top = 60.dp, bottom = 64.dp, start = 12.dp, end = 12.dp)
         ) {
             val mapW = maxWidth
             val mapH = maxHeight
@@ -168,54 +175,119 @@ fun GalacticMapCanvas(
             val mapWPx = with(density) { mapW.toPx() }
             val mapHPx = with(density) { mapH.toPx() }
 
-            // Líneas de hipervía y flotas en tránsito
+            // Hipervías y escuadras visuales de naves moviéndose en ruta
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val dash = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
+                val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 9f), 0f)
                 val posMap = systems.associate { sys ->
-                    sys.id to Offset(sys.galaxyX * size.width * 0.68f + size.width * 0.04f, sys.galaxyY * size.height)
+                    sys.id to Offset(sys.galaxyX * size.width * 0.66f + size.width * 0.04f, sys.galaxyY * size.height)
                 }
 
-                // Hipervías entre todos los sistemas cercanos
-                for (i in systems.indices) {
-                    for (j in i + 1 until systems.size) {
-                        val a = posMap[systems[i].id] ?: continue
-                        val b = posMap[systems[j].id] ?: continue
-                        drawLine(
-                            color = OrbitalCyan.copy(alpha = 0.28f),
-                            start = a,
-                            end = b,
-                            strokeWidth = 2.0f,
-                            pathEffect = dash
-                        )
+                // Hipervías tipo red de sector (conecta cada sistema a sus 2 vecinos más cercanos)
+                val drawnEdges = mutableSetOf<Pair<String, String>>()
+                systems.forEach { aSys ->
+                    val aPos = posMap[aSys.id] ?: return@forEach
+                    val neighbors = systems
+                        .filter { it.id != aSys.id }
+                        .sortedBy { bSys ->
+                            val bPos = posMap[bSys.id] ?: return@sortedBy Float.MAX_VALUE
+                            val dx = bPos.x - aPos.x
+                            val dy = bPos.y - aPos.y
+                            sqrt(dx * dx + dy * dy)
+                        }
+                        .take(2)
+                    neighbors.forEach { bSys ->
+                        val edgeKey = if (aSys.id < bSys.id) aSys.id to bSys.id else bSys.id to aSys.id
+                        if (drawnEdges.add(edgeKey)) {
+                            val bPos = posMap[bSys.id] ?: return@forEach
+                            drawLine(
+                                color = OrbitalCyan.copy(alpha = 0.28f),
+                                start = aPos,
+                                end = bPos,
+                                strokeWidth = 2.0f,
+                                pathEffect = dash
+                            )
+                        }
                     }
                 }
 
-                // Flotas en tránsito animadas
+                // Naves espaciales visuales en tránsito
                 world.fleetOrders.forEach { order ->
                     val from = posMap[order.fromSystemId] ?: return@forEach
                     val to = posMap[order.toSystemId] ?: return@forEach
                     val progress = (1f - order.ticksLeft.toFloat() / order.totalTicks.coerceAtLeast(1).toFloat())
-                        .coerceIn(0.05f, 0.95f)
+                        .coerceIn(0.08f, 0.92f)
                     val color = when (order.mission) {
                         "ATTACK" -> SolarCrimson
                         "TRADE" -> BioEmerald
+                        "EXPLORE" -> HydroTeal
                         else -> SolarAmber
                     }
+                    // Ruta activa iluminada
                     drawLine(
-                        color = color.copy(alpha = 0.72f),
+                        color = color.copy(alpha = 0.65f),
                         start = from,
                         end = to,
-                        strokeWidth = 3.2f,
+                        strokeWidth = 3.0f,
                         cap = StrokeCap.Round
                     )
                     val fx = from.x + (to.x - from.x) * progress
                     val fy = from.y + (to.y - from.y) * progress
-                    drawCircle(color = color.copy(alpha = 0.35f), radius = 12f + pulse * 6f, center = Offset(fx, fy))
-                    drawCircle(color = Color.White, radius = 5f, center = Offset(fx, fy))
+                    val angle = atan2(to.y - from.y, to.x - from.x)
+                    val cA = cos(angle)
+                    val sA = sin(angle)
+
+                    // Estela del motor
+                    val tailX = fx - cA * (26f + pulse * 10f)
+                    val tailY = fy - sA * (26f + pulse * 10f)
+                    drawLine(
+                        brush = Brush.linearGradient(
+                            colors = listOf(Color.Transparent, color.copy(alpha = 0.9f)),
+                            start = Offset(tailX, tailY),
+                            end = Offset(fx, fy)
+                        ),
+                        start = Offset(tailX, tailY),
+                        end = Offset(fx, fy),
+                        strokeWidth = 6f,
+                        cap = StrokeCap.Round
+                    )
+
+                    // Silueta de nave (punta hacia el destino)
+                    val nose = Offset(fx + cA * 12f, fy + sA * 12f)
+                    val leftWing = Offset(fx - cA * 8f - sA * 7f, fy - sA * 8f + cA * 7f)
+                    val rightWing = Offset(fx - cA * 8f + sA * 7f, fy - sA * 8f - cA * 7f)
+                    val hull = Path().apply {
+                        moveTo(nose.x, nose.y)
+                        lineTo(leftWing.x, leftWing.y)
+                        lineTo(fx - cA * 4f, fy - sA * 4f)
+                        lineTo(rightWing.x, rightWing.y)
+                        close()
+                    }
+                    drawPath(hull, color = Color.White)
+                    drawCircle(color = color.copy(alpha = 0.32f), radius = 14f + pulse * 5f, center = Offset(fx, fy))
                 }
             }
 
-            // Nodos de sistemas estelares
+            // Etiqueta del cúmulo galáctico
+            GlassPanel(
+                modifier = Modifier.align(Alignment.TopStart),
+                shape = RoundedCornerShape(50),
+                accentBorder = OrbitalCyan.copy(alpha = 0.45f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = OrbitalCyan, modifier = Modifier.size(14.dp))
+                    Text(
+                        text = "${systems.first().galaxyName} · ${systems.size} sistemas",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = TextPrimary
+                    )
+                }
+            }
+
+            // Nodos de los 7 sistemas estelares
             systems.forEach { sys ->
                 val starColor = when (sys.starType) {
                     StarPreset.BLUE.id -> Color(0xFF70C2FF)
@@ -226,48 +298,61 @@ fun GalacticMapCanvas(
                 }
                 val count = world.planets.count { it.systemId == sys.id }
                 val isSelected = sys.id == focusedSystem.id
+                val hasPlayer = world.planets.any { it.systemId == sys.id && it.isPlayerControlled }
                 val hasVassal = world.planets.any { it.systemId == sys.id && it.vassalOfPlanetId == playerPlanet.id }
+                val hasAnomaly = sys.anomalyLabel.isNotBlank() && !sys.anomalyExplored
                 val ringColor = when {
-                    sys.isHomeSystem -> BioEmerald
+                    hasPlayer -> BioEmerald
                     hasVassal -> OrbitalCyan
                     isSelected -> SolarAmber
-                    else -> starColor.copy(alpha = 0.65f)
+                    else -> starColor.copy(alpha = 0.7f)
                 }
 
-                val pxX = sys.galaxyX * mapWPx * 0.68f + mapWPx * 0.04f
+                val pxX = sys.galaxyX * mapWPx * 0.66f + mapWPx * 0.04f
                 val pxY = sys.galaxyY * mapHPx
 
                 Column(
                     modifier = Modifier
                         .offset {
-                            IntOffset((pxX - 58f).roundToInt(), (pxY - 46f).roundToInt())
+                            IntOffset((pxX - 54f).roundToInt(), (pxY - 40f).roundToInt())
                         }
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(16.dp))
                         .clickable { focusedSystemId = sys.id }
-                        .padding(6.dp)
+                        .padding(4.dp)
                         .testTag("galaxy_system_${sys.id}"),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(if (isSelected) 54.dp else 46.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(Color.White, starColor, starColor.copy(alpha = 0.16f))
+                    Box(contentAlignment = Alignment.TopEnd) {
+                        Box(
+                            modifier = Modifier
+                                .size(if (isSelected) 48.dp else 40.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.radialGradient(
+                                        listOf(Color.White, starColor, starColor.copy(alpha = 0.16f))
+                                    )
                                 )
+                                .border(if (isSelected) 2.5.dp else 1.5.dp, ringColor, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Star,
+                                contentDescription = sys.name,
+                                tint = Color(0xFF0A101D),
+                                modifier = Modifier.size(16.dp)
                             )
-                            .border(if (isSelected) 2.5.dp else 1.5.dp, ringColor, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Star,
-                            contentDescription = sys.name,
-                            tint = Color(0xFF0A101D),
-                            modifier = Modifier.size(18.dp)
-                        )
+                        }
+                        if (hasAnomaly) {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(HydroTeal)
+                                    .border(1.dp, Color.White, CircleShape)
+                            )
+                        }
                     }
                     Text(
                         text = sys.name,
@@ -275,18 +360,20 @@ fun GalacticMapCanvas(
                         color = if (isSelected) TextPrimary else TextSecondary,
                         maxLines = 1
                     )
-                    StatusPill(
-                        text = "$count mundos" + if (sys.isHomeSystem) " · Hogar" else "",
-                        accent = ringColor
+                    Text(
+                        text = "$count mundos",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ringColor,
+                        maxLines = 1
                     )
                 }
             }
 
-            // Panel lateral derecho: Mundos del sistema enfocado y órdenes de flota
+            // Panel lateral derecho: Mundos, Autogestión y Órdenes de Flota
             GlassPanel(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .widthIn(min = 264.dp, max = 330.dp)
+                    .widthIn(min = 264.dp, max = 326.dp)
                     .padding(vertical = 4.dp),
                 shape = RoundedCornerShape(18.dp),
                 accentBorder = OrbitalCyan.copy(alpha = 0.50f),
@@ -313,7 +400,7 @@ fun GalacticMapCanvas(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Flota propia: ${playerPlanet.combatFleet} naves · ${world.fleetOrders.size} en tránsito",
+                                text = "Flota: ${playerPlanet.combatFleet} naves · ${world.fleetOrders.size} en ruta",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = OrbitalCyan
                             )
@@ -322,7 +409,7 @@ fun GalacticMapCanvas(
                             onClick = { onSelectSystem(focusedSystem.id) },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .height(34.dp)
+                                .height(36.dp)
                                 .testTag("galaxy_focus_system_btn"),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = OrbitalCyan,
@@ -331,6 +418,27 @@ fun GalacticMapCanvas(
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
                         ) {
                             Text("Ver", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                        }
+                    }
+
+                    if (focusedSystem.anomalyLabel.isNotBlank() && !focusedSystem.anomalyExplored && systemPlanets.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(HydroTeal.copy(alpha = 0.14f))
+                                .border(1.dp, HydroTeal.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                .clickable { onDispatchFleet(systemPlanets.first().id, "EXPLORE") }
+                                .padding(horizontal = 9.dp, vertical = 7.dp)
+                                .testTag("explore_anomaly_${focusedSystem.id}"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.Explore, contentDescription = null, tint = HydroTeal, modifier = Modifier.size(16.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(focusedSystem.anomalyLabel, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = HydroTeal)
+                                Text("Enviar expedición", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                            }
                         }
                     }
 
@@ -365,14 +473,29 @@ fun GalacticMapCanvas(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
-                                StatusPill(
-                                    text = when {
-                                        isMine -> "Propio"
-                                        isVassal -> "Vasallo"
-                                        else -> "Etapa ${target.civRank}"
-                                    },
-                                    accent = accent
-                                )
+                                if (isMine) {
+                                    Box(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(50))
+                                            .background(if (target.autoManage) BioEmerald.copy(alpha = 0.22f) else SolarAmber.copy(alpha = 0.22f))
+                                            .border(1.dp, if (target.autoManage) BioEmerald else SolarAmber, RoundedCornerShape(50))
+                                            .clickable { onToggleAutoManage(target.id) }
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                            .testTag("toggle_auto_${target.id}")
+                                    ) {
+                                        Text(
+                                            text = if (target.autoManage) "Auto" else "Manual",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = if (target.autoManage) BioEmerald else SolarAmber
+                                        )
+                                    }
+                                } else {
+                                    StatusPill(
+                                        text = if (isVassal) "Vasallo" else "Etapa ${target.civRank}",
+                                        accent = accent
+                                    )
+                                }
                             }
                             Text(
                                 text = "${ExoplanetPreset.fromId(target.exoplanetType).label} · ${SimCivilization.aiPersonalityLabel(target.aiPersonality)} · Flota ${target.combatFleet}",
@@ -433,6 +556,12 @@ fun GalacticMapCanvas(
                         )
                         world.fleetOrders.forEach { order ->
                             val targetName = world.planets.firstOrNull { it.id == order.toPlanetId }?.name ?: order.toPlanetId
+                            val label = when (order.mission) {
+                                "ATTACK" -> "Asalto"
+                                "TRADE" -> "Comercio"
+                                "EXPLORE" -> "Exploración"
+                                else -> "Vasallaje"
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -443,7 +572,7 @@ fun GalacticMapCanvas(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "${order.mission} → $targetName",
+                                    text = "$label → $targetName",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TextPrimary,
                                     maxLines = 1,
