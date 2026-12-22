@@ -380,10 +380,298 @@ object SimDilemmas {
                 DilemmaChoice("reform", "Reforma educativa y pacto", "+26% Unidad, +12% Estab., +20 Ciencia", false),
                 DilemmaChoice("iron_hand", "Imponer autoridad central", "+12% Unidad, +14% Progreso, -18% Estab.", true)
             )
+        ),
+
+        // === FÍSICA PLANETARIA: LUNAS, ANILLOS, TAMAÑO Y MAGNETISMO ===
+        SimDilemma(
+            id = "no_moon_tilt",
+            category = "Física · Sin Lunas",
+            title = "Oscilación Caótica del Eje",
+            narrative = "Sin ninguna luna que estabilice su giro, el planeta cambia lentamente de inclinación estacional.",
+            choices = listOf(
+                DilemmaChoice("migratory", "Evolucionar vida migratoria", "Rasgo «Eje Errante», +26 Biomasa, +8% Estab.", false),
+                DilemmaChoice("deep_burrow", "Refugios subterráneos estacionales", "+12% Estab., +22 Ciencia", false)
+            )
+        ),
+        SimDilemma(
+            id = "no_moon_calm_seas",
+            category = "Física · Sin Lunas",
+            title = "Mares Silenciosos",
+            narrative = "Sin fuerzas de marea lunares, las costas apenas cambian y los nutrientes quedan en aguas profundas.",
+            choices = listOf(
+                DilemmaChoice("wind_mix", "Aprovechar corrientes eólicas", "+24 Biomasa, +10% Flora", false),
+                DilemmaChoice("abyssal_pump", "Impulsar vida abisal", "+28 Ciencia, +10% Progreso", false)
+            )
+        ),
+        SimDilemma(
+            id = "multi_moon_resonance",
+            category = "Física · Múltiples Lunas",
+            title = "Resonancia de Lunas",
+            narrative = "Tus múltiples satélites naturales se alinean, elevando mareas espectaculares y activando fallas tectónicas.",
+            choices = listOf(
+                DilemmaChoice("tidal_bloom", "Colonizar estuarios gigantes", "+32 Biomasa, +12% Flora, -6% Estab.", false),
+                DilemmaChoice("geo_warm", "Aprovechar fricción geotérmica", "+8°C, +24 Ciencia, +8% Tectónica", false)
+            )
+        ),
+        SimDilemma(
+            id = "multi_moon_eclipse",
+            category = "Física · Múltiples Lunas",
+            title = "Gran Eclipse Sincronizado",
+            narrative = "Dos lunas cruzan el sol simultáneamente y sumen los continentes en un crepúsculo violeta prolongado.",
+            choices = listOf(
+                DilemmaChoice("ritual_unity", "Inspirar mitos y unidad", "+16% Unidad, +22 Ciencia", false),
+                DilemmaChoice("nocturnal_flora", "Adaptar flora crepuscular", "+28 Biomasa, +10% Estab.", false)
+            )
+        ),
+        SimDilemma(
+            id = "ring_ice_rain",
+            category = "Física · Anillos",
+            title = "Lluvia Cristalina de los Anillos",
+            narrative = "Partículas de hielo del sistema de anillos entran en la atmósfera alta como meteoros azulados.",
+            choices = listOf(
+                DilemmaChoice("harvest_ice", "Recoger agua y minerales", "+12% Agua, +26 Biomasa", false),
+                DilemmaChoice("upper_clouds", "Reforzar nubes reflectantes", "-8°C, +10% Estab., +20 Ciencia", false)
+            )
+        ),
+        SimDilemma(
+            id = "ring_winter_shadow",
+            category = "Física · Anillos",
+            title = "Sombra Ecuatorial del Anillo",
+            narrative = "La banda de anillos proyecta un invierno permanente sobre el trópico durante medio año orbital.",
+            choices = listOf(
+                DilemmaChoice("shift_lat", "Expandir biomas templados", "+14% Estab., +22 Biomasa", false),
+                DilemmaChoice("study_optics", "Estudiar óptica y órbitas", "+34 Ciencia, +10% Progreso", false)
+            )
+        ),
+        SimDilemma(
+            id = "ring_orbital_harvest",
+            category = "Física · Anillos (Espacial)",
+            title = "Minería en los Anillos",
+            narrative = "Las plataformas orbitales alcanzan el anillo de silicatos y hielo para abastecer la industria sin contaminar.",
+            choices = listOf(
+                DilemmaChoice("clean_ore", "Trasladar minería a órbita", "-22% Polución, +40 Ciencia, +10% Estab.", false),
+                DilemmaChoice("shipyard", "Construir astilleros en el anillo", "+1 Nave, +18% Progreso, +25 Ciencia", false)
+            )
+        ),
+        SimDilemma(
+            id = "small_core_cooling",
+            category = "Física · Mundo Pequeño",
+            title = "Enfriamiento del Núcleo",
+            narrative = "Al ser un mundo compacto, el calor interno se disipa rápido y debilita lentamente el manto.",
+            choices = listOf(
+                DilemmaChoice("preserve_heat", "Aislamiento atmosférico denso", "+0.18 bar Atm., +8°C, +18 Biomasa", false),
+                DilemmaChoice("low_grav_adapt", "Aprovechar baja gravedad", "+26 Ciencia, +14% Progreso", false)
+            )
+        ),
+        SimDilemma(
+            id = "small_gas_escape",
+            category = "Física · Baja Gravedad",
+            title = "Fuga de Gases Ligeros",
+            narrative = "El viento estelar erosiona lentamente las capas altas de una atmósfera liviana.",
+            choices = listOf(
+                DilemmaChoice("nitrogen_fix", "Fijar gases en biomasa", "+0.16 bar Atm., +28 Biomasa", false),
+                DilemmaChoice("mag_boost", "Reforzar dínamo interna", "+16% Escudo Mag., +18 Ciencia", false)
+            )
+        ),
+        SimDilemma(
+            id = "giant_pressure_crush",
+            category = "Física · Mundo Gigante",
+            title = "Cielos de Alta Presión",
+            narrative = "La enorme gravedad comprime una atmósfera densa capaz de sostener organismos planeadores gigantes.",
+            choices = listOf(
+                DilemmaChoice("sky_floaters", "Evolucionar flora aérea", "+32 Biomasa, +14% Flora", false),
+                DilemmaChoice("pressure_shell", "Estructuras resistentes", "+14% Estab., +26 Ciencia", false)
+            )
+        ),
+        SimDilemma(
+            id = "giant_launch_barrier",
+            category = "Física · Alta Gravedad",
+            title = "El Muro Gravitacional",
+            narrative = "Los cohetes químicos luchan por escapar del pozo gravitatorio masivo.",
+            choices = listOf(
+                DilemmaChoice("skyhook", "Diseñar lanzadores electromagnéticos", "+42 Ciencia, +18% Progreso", false),
+                DilemmaChoice("bio_fuel", "Combustibles biológicos densos", "+28 Biomasa, +12% Estab.", false)
+            )
+        ),
+        SimDilemma(
+            id = "weak_mag_solar_strip",
+            category = "Física · Campo Débil",
+            title = "Tormenta del Viento Estelar",
+            narrative = "Sin una magnetosfera fuerte, ráfagas cargadas golpean la ionosfera e incrementan la radiación.",
+            choices = listOf(
+                DilemmaChoice("melanin_shield", "Pigmentos antirradiación en especies", "Rasgo «Melanina Cósmica», +24 Biomasa, +10% Estab.", false),
+                DilemmaChoice("core_pulse", "Estimular convección del núcleo", "+18% Escudo Mag., +20 Ciencia", false)
+            )
+        ),
+        SimDilemma(
+            id = "strong_mag_compass",
+            category = "Física · Campo Intenso",
+            title = "Sinfonía Magnetosférica",
+            narrative = "El potente campo magnético canaliza partículas en auroras perpetuas que guían migraciones globales.",
+            choices = listOf(
+                DilemmaChoice("bio_compass", "Navegación biológica perfecta", "+30 Biomasa, +12% Fauna", false),
+                DilemmaChoice("harvest_auroras", "Estudiar corrientes geomagnéticas", "+34 Ciencia, +10% Estab.", false)
+            )
+        ),
+
+        // === MÁS PLANETAS Y NICHOS DE ESPECIES ===
+        SimDilemma(
+            id = "rocky_mineral_vein",
+            category = "Planeta · Rocoso",
+            title = "Afloramiento de Metales Raros",
+            narrative = "La erosión expone vetas de titanio, fósforo y tierras raras esenciales para huesos o circuitos.",
+            choices = listOf(
+                DilemmaChoice("bio_phosphorus", "Enriquecer suelos fértiles", "+30 Biomasa, +12% Flora", false),
+                DilemmaChoice("mine_veins", "Reservar para metalurgia", "+36 Ciencia, +10% Progreso", false)
+            )
+        ),
+        SimDilemma(
+            id = "ocean_biolum_reef",
+            category = "Planeta · Mundo Océano",
+            title = "Gran Arrecife Bioluminiscente",
+            narrative = "Un cinturón coralino ecuatorial se extiende miles de kilómetros brillando bajo las olas nocturnas.",
+            choices = listOf(
+                DilemmaChoice("reef_boom", "Expandir biomasa marina", "+36 Biomasa, +4% O₂", false),
+                DilemmaChoice("reef_shelter", "Crear santuario marino", "+16% Estab., +22 Ciencia", false)
+            )
+        ),
+        SimDilemma(
+            id = "ice_cryovolcano",
+            category = "Planeta · Helado",
+            title = "Criovolcán de Amoníaco",
+            narrative = "Un penacho de agua cálida y sales rompe la coraza polar creando una laguna líquida temporal.",
+            choices = listOf(
+                DilemmaChoice("lagoon_life", "Sembrar oasis glacial", "+28 Biomasa, +10°C", false),
+                DilemmaChoice("vapor_atmo", "Capturar gases térmicos", "+0.18 bar Atm., +24 Ciencia", false)
+            )
+        ),
+        SimDilemma(
+            id = "volcanic_obsidian_shelf",
+            category = "Planeta · Volcánico",
+            title = "Mesetas de Obsidiana",
+            narrative = "Ríos de basalto solidifican formando tierras frescas ricas en minerales lejos de las calderas.",
+            choices = listOf(
+                DilemmaChoice("cool_soil", "Colonizar con líquenes y flora", "+16% Flora, +26 Biomasa, -8°C", false),
+                DilemmaChoice("geothermal_tap", "Aprovechar gradientes térmicos", "+30 Ciencia, +10% Estab.", false)
+            )
+        ),
+        SimDilemma(
+            id = "arid_oasis_bloom",
+            category = "Planeta · Super-Árido",
+            title = "Monzón del Cañón Rojo",
+            narrative = "Una anomalía húmeda transforma cañones secos en corredores verdes durante varias generaciones.",
+            choices = listOf(
+                DilemmaChoice("deep_roots", "Fijar raíces y acuíferos", "+14% Agua, +14% Flora, +24 Biomasa", false),
+                DilemmaChoice("canal_memory", "Cartografiar cauces antiguos", "+30 Ciencia, +12% Estab.", false)
+            )
+        ),
+        SimDilemma(
+            id = "niche_symbiosis",
+            category = "Ecología · Múltiples Especies",
+            title = "Alianza entre Especies",
+            narrative = "Dos nichos distintos comienzan a depender uno del otro para polinización, defensa y nutrientes.",
+            choices = listOf(
+                DilemmaChoice("mutualism", "Consolidar simbiosis estable", "+14% Estab., +34 Biomasa", false),
+                DilemmaChoice("coevolve", "Acelerar coevolución compleja", "+22% Progreso, +28 Ciencia", false)
+            )
+        ),
+        SimDilemma(
+            id = "niche_pollinators",
+            category = "Ecología · Múltiples Especies",
+            title = "Explosión de Polinizadores",
+            narrative = "Enjambres alados o corrientes simbióticas multiplican la reproducción vegetal por todo el planeta.",
+            choices = listOf(
+                DilemmaChoice("emerald_wave", "Reverdecer continentes", "+20% Flora, +32 Biomasa, +3% O₂", false),
+                DilemmaChoice("swarm_mind", "Evolución de inteligencia colectiva", "+30 Ciencia, +14% Progreso", false)
+            )
+        ),
+        SimDilemma(
+            id = "niche_extinction_scare",
+            category = "Ecología · Riesgo",
+            title = "Cuello de Botella Genético",
+            narrative = "Un cambio rápido de temperatura reduce la diversidad de uno de tus nichos activos.",
+            choices = listOf(
+                DilemmaChoice("rescue_niche", "Invertir biomasa en diversidad", "+16% Estab., +18 Biomasa", false),
+                DilemmaChoice("fast_select", "Selección natural extrema", "+20% Progreso, +24 Ciencia, -12% Estab.", true)
+            )
+        ),
+
+        // === MÁS DECISIONES HISTÓRICAS Y DE CIVILIZACIÓN ===
+        SimDilemma(
+            id = "paleo_cave_art",
+            category = "Sociedad · Paleolítica",
+            title = "Santuarios Pintados",
+            narrative = "En cuevas profundas aparecen murales de estrellas, presas y manos que transmiten memoria entre generaciones.",
+            choices = listOf(
+                DilemmaChoice("oral_myth", "Fortalecer memoria colectiva", "+18% Unidad, +12% Progreso", false),
+                DilemmaChoice("star_lore", "Registrar ciclos celestes", "+30 Ciencia, +10% Estab.", false)
+            )
+        ),
+        SimDilemma(
+            id = "agri_water_mills",
+            category = "Sociedad · Agrícola",
+            title = "Molinos y Terrazas Fluviales",
+            narrative = "Las comunidades dominan los ríos mediante presas escalonadas y norias de madera.",
+            choices = listOf(
+                DilemmaChoice("fertile_valleys", "Expandir valles fértiles", "+12% Agua, +32 Biomasa, +10% Unidad", false),
+                DilemmaChoice("engineering", "Impulsar mecánica temprana", "+34 Ciencia, +14% Progreso", false)
+            )
+        ),
+        SimDilemma(
+            id = "classical_seafaring",
+            category = "Sociedad · Clásica",
+            title = "Navegantes del Horizonte",
+            narrative = "Flotas con brújulas y cartas estelares conectan continentes separados durante milenios.",
+            choices = listOf(
+                DilemmaChoice("trade_peace", "Rutas comerciales pacíficas", "+16% Unidad, +32 Ciencia", false),
+                DilemmaChoice("botanical_exchange", "Intercambio global de cultivos", "+36 Biomasa, +14% Flora", false)
+            )
+        ),
+        SimDilemma(
+            id = "industrial_railways",
+            category = "Sociedad · Industrial",
+            title = "La Red de Acero",
+            narrative = "Ferrocarriles y telégrafos cruzan cordilleras uniendo ciudades en cuestión de días.",
+            choices = listOf(
+                DilemmaChoice("electrify", "Priorizar redes hidroeléctricas", "-10% Polución, +12% Estab., +28 Ciencia", false),
+                DilemmaChoice("heavy_rail", "Expansión industrial total", "+26% Progreso, +38 Ciencia, +16% Polución", true)
+            )
+        ),
+        SimDilemma(
+            id = "digital_bio_archive",
+            category = "Sociedad · Digital",
+            title = "Arca Genómica Mundial",
+            narrative = "Los científicos proponen secuenciar todas las especies del planeta para restaurar ecosistemas perdidos.",
+            choices = listOf(
+                DilemmaChoice("rewild", "Restaurar selvas y arrecifes", "+20% Flora, -16% Polución, +32 Biomasa", false),
+                DilemmaChoice("synth_bio", "Impulsar biotecnología avanzada", "+48 Ciencia, +16% Progreso", false)
+            )
+        ),
+        SimDilemma(
+            id = "space_lagrange_colony",
+            category = "Espacio · Orbital",
+            title = "Estación en Punto de Lagrange",
+            narrative = "La primera estación autosuficiente orbita entre tu planeta y su luna principal.",
+            choices = listOf(
+                DilemmaChoice("solar_power", "Enviar energía limpia al planeta", "-16% Polución, +14% Estab., +36 Ciencia", false),
+                DilemmaChoice("deep_yard", "Acelerar naves interplanetarias", "+22% Progreso, +1 Satélite, +40 Ciencia", false)
+            )
+        ),
+        SimDilemma(
+            id = "interstellar_probe_launch",
+            category = "Espacio · Interestelar",
+            title = "Velas Solares hacia Otros Soles",
+            narrative = "Tu civilización está lista para lanzar sondas de fusión hacia estrellas vecinas.",
+            choices = listOf(
+                DilemmaChoice("ark_fleet", "Enviar flota de arcas", "+1 Nave, +55 Ciencia, +14% Unidad", false),
+                DilemmaChoice("garden_world", "Convertir el mundo natal en paraíso", "+20% Flora, -24% Polución, +40 Biomasa", false)
+            )
         )
     ).associateBy { it.id }
 
     fun getById(id: String?): SimDilemma? = if (id == null) null else allDilemmas[id]
+
+    fun totalCount(): Int = allDilemmas.size
 
     fun pickContextualDilemma(star: StarData, planet: PlanetData): SimDilemma? {
         if (planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id) return null
@@ -397,7 +685,7 @@ object SimDilemmas {
             return allDilemmas["unity_revolt"]
         }
 
-        // 2. Pool amplio contextual (biología, planeta, estrella, cosmos, sociedad)
+        // 2. Pool amplio contextual (biología, física inicial, especies, planeta, estrella, sociedad)
         val candidates = mutableListOf<SimDilemma>()
 
         when (planet.civRank) {
@@ -406,12 +694,49 @@ object SimDilemmas {
             3 -> listOf("cambrian_spark", "continental_drift", "magnetic_reversal", "greenhouse_feedback").forEach { allDilemmas[it]?.let(candidates::add) }
             4 -> listOf("oxygen_crisis", "biolum_forests", "ancient_fungal_net", "continental_drift").forEach { allDilemmas[it]?.let(candidates::add) }
             5 -> listOf("apex_predator", "migration_wave", "ancient_fungal_net", "polar_aurora_storm").forEach { allDilemmas[it]?.let(candidates::add) }
-            6 -> listOf("paleo_fire", "cave_astronomy", "polar_aurora_storm").forEach { allDilemmas[it]?.let(candidates::add) }
-            7 -> listOf("agri_famine", "cave_astronomy", "rogue_moon_tides").forEach { allDilemmas[it]?.let(candidates::add) }
-            8 -> listOf("classical_war", "great_library", "magnetic_reversal").forEach { allDilemmas[it]?.let(candidates::add) }
-            9 -> listOf("industrial_energy", "great_library", "acid_rain_band").forEach { allDilemmas[it]?.let(candidates::add) }
-            10 -> listOf("digital_ai_choice", "greenhouse_feedback", "alien_signal").forEach { allDilemmas[it]?.let(candidates::add) }
-            11, 12 -> listOf("space_debris", "alien_signal", "cometary_shower").forEach { allDilemmas[it]?.let(candidates::add) }
+            6 -> listOf("paleo_fire", "paleo_cave_art", "cave_astronomy", "polar_aurora_storm").forEach { allDilemmas[it]?.let(candidates::add) }
+            7 -> listOf("agri_famine", "agri_water_mills", "cave_astronomy", "rogue_moon_tides").forEach { allDilemmas[it]?.let(candidates::add) }
+            8 -> listOf("classical_war", "classical_seafaring", "great_library", "magnetic_reversal").forEach { allDilemmas[it]?.let(candidates::add) }
+            9 -> listOf("industrial_energy", "industrial_railways", "great_library", "acid_rain_band").forEach { allDilemmas[it]?.let(candidates::add) }
+            10 -> listOf("digital_ai_choice", "digital_bio_archive", "greenhouse_feedback", "alien_signal").forEach { allDilemmas[it]?.let(candidates::add) }
+            11 -> listOf("space_debris", "space_lagrange_colony", "alien_signal", "cometary_shower").forEach { allDilemmas[it]?.let(candidates::add) }
+            12 -> listOf("interstellar_probe_launch", "space_lagrange_colony", "alien_signal").forEach { allDilemmas[it]?.let(candidates::add) }
+        }
+
+        // Eventos por rasgos físicos elegidos en Génesis
+        if (!planet.isMoon && planet.moonCount == 0) {
+            allDilemmas["no_moon_tilt"]?.let(candidates::add)
+            allDilemmas["no_moon_calm_seas"]?.let(candidates::add)
+        } else if (planet.moonCount >= 2) {
+            allDilemmas["multi_moon_resonance"]?.let(candidates::add)
+            allDilemmas["multi_moon_eclipse"]?.let(candidates::add)
+        }
+        if (planet.hasRings) {
+            allDilemmas["ring_ice_rain"]?.let(candidates::add)
+            allDilemmas["ring_winter_shadow"]?.let(candidates::add)
+            if (planet.civRank >= 11) allDilemmas["ring_orbital_harvest"]?.let(candidates::add)
+        }
+        if (planet.sizePreset == PlanetSizePreset.SMALL.id) {
+            allDilemmas["small_core_cooling"]?.let(candidates::add)
+            allDilemmas["small_gas_escape"]?.let(candidates::add)
+        } else if (planet.sizePreset == PlanetSizePreset.LARGE.id || planet.gravity >= 1.50) {
+            allDilemmas["giant_pressure_crush"]?.let(candidates::add)
+            if (planet.civRank >= 10) allDilemmas["giant_launch_barrier"]?.let(candidates::add)
+        }
+        if (planet.magneticField < 40.0 || planet.magneticPreset == MagneticPreset.WEAK.id) {
+            allDilemmas["weak_mag_solar_strip"]?.let(candidates::add)
+        } else if (planet.magneticField >= 82.0 || planet.magneticPreset == MagneticPreset.STRONG.id) {
+            allDilemmas["strong_mag_compass"]?.let(candidates::add)
+        }
+
+        // Eventos por múltiples especies / ecología
+        val livingSpecies = planet.species.count { !it.extinct }
+        if (livingSpecies >= 2 && planet.civRank >= 3) {
+            allDilemmas["niche_symbiosis"]?.let(candidates::add)
+            allDilemmas["niche_extinction_scare"]?.let(candidates::add)
+        }
+        if (planet.civRank >= 4) {
+            allDilemmas["niche_pollinators"]?.let(candidates::add)
         }
 
         when (star.starType) {
@@ -423,20 +748,34 @@ object SimDilemmas {
         }
 
         when (planet.exoplanetType) {
-            ExoplanetPreset.OCEAN.id -> allDilemmas["ocean_hypercyclone"]?.let(candidates::add)
-            ExoplanetPreset.ICE.id -> allDilemmas["ice_shell_rift"]?.let(candidates::add)
-            ExoplanetPreset.VOLCANIC.id -> allDilemmas["volcanic_caldera"]?.let(candidates::add)
-            ExoplanetPreset.ARID.id -> allDilemmas["arid_great_drought"]?.let(candidates::add)
+            ExoplanetPreset.OCEAN.id -> {
+                allDilemmas["ocean_hypercyclone"]?.let(candidates::add)
+                allDilemmas["ocean_biolum_reef"]?.let(candidates::add)
+            }
+            ExoplanetPreset.ICE.id -> {
+                allDilemmas["ice_shell_rift"]?.let(candidates::add)
+                allDilemmas["ice_cryovolcano"]?.let(candidates::add)
+            }
+            ExoplanetPreset.VOLCANIC.id -> {
+                allDilemmas["volcanic_caldera"]?.let(candidates::add)
+                allDilemmas["volcanic_obsidian_shelf"]?.let(candidates::add)
+            }
+            ExoplanetPreset.ARID.id -> {
+                allDilemmas["arid_great_drought"]?.let(candidates::add)
+                allDilemmas["arid_oasis_bloom"]?.let(candidates::add)
+            }
             else -> {
+                allDilemmas["rocky_mineral_vein"]?.let(candidates::add)
                 allDilemmas["continental_drift"]?.let(candidates::add)
-                allDilemmas["rogue_moon_tides"]?.let(candidates::add)
             }
         }
 
         val socIds = setOf(
-            "paleo_fire", "cave_astronomy", "agri_famine", "classical_war", "great_library",
-            "industrial_energy", "digital_ai_choice", "space_debris", "alien_signal",
-            "pollution_emergency", "unity_revolt"
+            "paleo_fire", "paleo_cave_art", "cave_astronomy", "agri_famine", "agri_water_mills",
+            "classical_war", "classical_seafaring", "great_library", "industrial_energy",
+            "industrial_railways", "digital_ai_choice", "digital_bio_archive", "space_debris",
+            "space_lagrange_colony", "alien_signal", "interstellar_probe_launch",
+            "ring_orbital_harvest", "giant_launch_barrier", "pollution_emergency", "unity_revolt"
         )
         val unseen = candidates.distinctBy { it.id }.filter { !planet.seenDilemmaIds.contains(it.id) }
         val pool = if (unseen.isNotEmpty()) {
@@ -450,7 +789,6 @@ object SimDilemmas {
             }
             if (globalUnseen.isNotEmpty()) globalUnseen
             else {
-                // Solo si ya vio los eventos de su era, limpiar historial salvo el último
                 val prevLast = planet.seenDilemmaIds.lastOrNull()
                 planet.seenDilemmaIds.clear()
                 if (prevLast != null) planet.seenDilemmaIds.add(prevLast)
@@ -820,6 +1158,247 @@ object SimDilemmas {
                 planet.stability = (planet.stability - 18.0).coerceAtLeast(0.0)
                 msg = "Autoridad impuesta con tensión social"; vfx = PlanetVfxType.WARM
             }
+            "no_moon_tilt" to "migratory" -> {
+                planet.addTrait("Eje Errante"); addBio(26.0)
+                planet.stability = (planet.stability + 8.0).coerceAtMost(100.0)
+                msg = "Especies migran siguiendo las estaciones"; vfx = PlanetVfxType.BIO_BLOOM
+            }
+            "no_moon_tilt" to "deep_burrow" -> {
+                planet.stability = (planet.stability + 12.0).coerceAtMost(100.0); addSci(22.0)
+                msg = "Madrigueras protegen del cambio axial"
+            }
+            "no_moon_calm_seas" to "wind_mix" -> {
+                addBio(24.0); planet.floraLevel = (planet.floraLevel + 10.0).coerceAtMost(100.0)
+                msg = "Corrientes eólicas oxigenan costas"; vfx = PlanetVfxType.BIO_BLOOM
+            }
+            "no_moon_calm_seas" to "abyssal_pump" -> {
+                addSci(28.0); planet.stageProgress = (planet.stageProgress + 10.0).coerceAtMost(99.0)
+                msg = "Ecosistema abisal fortalecido"; vfx = PlanetVfxType.WATER
+            }
+            "multi_moon_resonance" to "tidal_bloom" -> {
+                addBio(32.0); planet.floraLevel = (planet.floraLevel + 12.0).coerceAtMost(100.0)
+                planet.stability = (planet.stability - 6.0).coerceAtLeast(0.0)
+                msg = "Mareas gigantes nutren los estuarios"; vfx = PlanetVfxType.WATER
+            }
+            "multi_moon_resonance" to "geo_warm" -> {
+                shiftTemp(8.0); addSci(24.0); planet.tectonics = (planet.tectonics + 8.0).coerceAtMost(100.0)
+                msg = "Fricción lunar eleva calor interno"; vfx = PlanetVfxType.WARM
+            }
+            "multi_moon_eclipse" to "ritual_unity" -> {
+                planet.societyUnity = (planet.societyUnity + 16.0).coerceAtMost(100.0); addSci(22.0)
+                msg = "El eclipse múltiple une a las culturas"
+            }
+            "multi_moon_eclipse" to "nocturnal_flora" -> {
+                addBio(28.0); planet.stability = (planet.stability + 10.0).coerceAtMost(100.0)
+                msg = "Flora crepuscular prospera"; vfx = PlanetVfxType.BIO_BLOOM
+            }
+            "ring_ice_rain" to "harvest_ice" -> {
+                planet.waterResources = (planet.waterResources + 12.0).coerceAtMost(100.0); addBio(26.0)
+                msg = "Agua del anillo nutre los mares"; vfx = PlanetVfxType.WATER
+            }
+            "ring_ice_rain" to "upper_clouds" -> {
+                shiftTemp(-8.0); planet.stability = (planet.stability + 10.0).coerceAtMost(100.0); addSci(20.0)
+                msg = "Bruma de cristales modera el calor"; vfx = PlanetVfxType.COOL
+            }
+            "ring_winter_shadow" to "shift_lat" -> {
+                planet.stability = (planet.stability + 14.0).coerceAtMost(100.0); addBio(22.0)
+                msg = "Biomas templados dominan la superficie"; vfx = PlanetVfxType.BIO_BLOOM
+            }
+            "ring_winter_shadow" to "study_optics" -> {
+                addSci(34.0); planet.stageProgress = (planet.stageProgress + 10.0).coerceAtMost(99.0)
+                msg = "Geometría orbital dominada (+34 Ciencia)"
+            }
+            "ring_orbital_harvest" to "clean_ore" -> {
+                planet.pollution = (planet.pollution - 22.0).coerceAtLeast(0.0); addSci(40.0)
+                planet.stability = (planet.stability + 10.0).coerceAtMost(100.0)
+                msg = "Minería limpia en los anillos"
+            }
+            "ring_orbital_harvest" to "shipyard" -> {
+                planet.ships = (planet.ships + 1).coerceAtMost(8)
+                planet.stageProgress = (planet.stageProgress + 18.0).coerceAtMost(99.0); addSci(25.0)
+                msg = "Astilleros en el anillo (+1 Nave)"
+            }
+            "small_core_cooling" to "preserve_heat" -> {
+                planet.atmosphere = (planet.atmosphere + 0.18).coerceAtMost(2.8); shiftTemp(8.0); addBio(18.0)
+                msg = "Manto térmico preservado"; vfx = PlanetVfxType.WARM
+            }
+            "small_core_cooling" to "low_grav_adapt" -> {
+                addSci(26.0); planet.stageProgress = (planet.stageProgress + 14.0).coerceAtMost(99.0)
+                msg = "Baja gravedad acelera la exploración"
+            }
+            "small_gas_escape" to "nitrogen_fix" -> {
+                planet.atmosphere = (planet.atmosphere + 0.16).coerceAtMost(2.8); addBio(28.0)
+                msg = "Bacterias fijan el nitrógeno atmosférico"; vfx = PlanetVfxType.BIO_BLOOM
+            }
+            "small_gas_escape" to "mag_boost" -> {
+                planet.magneticField = (planet.magneticField + 16.0).coerceAtMost(100.0); addSci(18.0)
+                msg = "Campo magnético estabilizado"
+            }
+            "giant_pressure_crush" to "sky_floaters" -> {
+                addBio(32.0); planet.floraLevel = (planet.floraLevel + 14.0).coerceAtMost(100.0)
+                msg = "Organismos planeadores pueblan los cielos"; vfx = PlanetVfxType.BIO_BLOOM
+            }
+            "giant_pressure_crush" to "pressure_shell" -> {
+                planet.stability = (planet.stability + 14.0).coerceAtMost(100.0); addSci(26.0)
+                msg = "Estructuras de alta presión reforzadas"
+            }
+            "giant_launch_barrier" to "skyhook" -> {
+                addSci(42.0); planet.stageProgress = (planet.stageProgress + 18.0).coerceAtMost(99.0)
+                msg = "Lanzadores electromagnéticos vencen la gravedad"
+            }
+            "giant_launch_barrier" to "bio_fuel" -> {
+                addBio(28.0); planet.stability = (planet.stability + 12.0).coerceAtMost(100.0)
+                msg = "Biocombustibles densos optimizados"
+            }
+            "weak_mag_solar_strip" to "melanin_shield" -> {
+                planet.addTrait("Melanina Cósmica"); addBio(24.0)
+                planet.stability = (planet.stability + 10.0).coerceAtMost(100.0)
+                msg = "Rasgo adquirido: Melanina Cósmica"
+            }
+            "weak_mag_solar_strip" to "core_pulse" -> {
+                planet.magneticField = (planet.magneticField + 18.0).coerceAtMost(100.0); addSci(20.0)
+                msg = "Dínamo planetaria intensificada"
+            }
+            "strong_mag_compass" to "bio_compass" -> {
+                addBio(30.0); planet.faunaLevel = (planet.faunaLevel + 12.0).coerceAtMost(100.0)
+                msg = "Migraciones guiadas por magnetorrecepción"; vfx = PlanetVfxType.BIO_BLOOM
+            }
+            "strong_mag_compass" to "harvest_auroras" -> {
+                addSci(34.0); planet.stability = (planet.stability + 10.0).coerceAtMost(100.0)
+                msg = "Corrientes geomagnéticas cartografiadas"
+            }
+            "rocky_mineral_vein" to "bio_phosphorus" -> {
+                addBio(30.0); planet.floraLevel = (planet.floraLevel + 12.0).coerceAtMost(100.0)
+                msg = "Suelos ricos disparan la flora"; vfx = PlanetVfxType.BIO_BLOOM
+            }
+            "rocky_mineral_vein" to "mine_veins" -> {
+                addSci(36.0); planet.stageProgress = (planet.stageProgress + 10.0).coerceAtMost(99.0)
+                msg = "Metales raros impulsan la tecnología"
+            }
+            "ocean_biolum_reef" to "reef_boom" -> {
+                addBio(36.0); planet.oxygenPct = (planet.oxygenPct + 4.0).coerceAtMost(42.0)
+                msg = "Arrecifes luminosos multiplican la vida"; vfx = PlanetVfxType.BIO_BLOOM
+            }
+            "ocean_biolum_reef" to "reef_shelter" -> {
+                planet.stability = (planet.stability + 16.0).coerceAtMost(100.0); addSci(22.0)
+                msg = "Santuario oceánico establecido"; vfx = PlanetVfxType.WATER
+            }
+            "ice_cryovolcano" to "lagoon_life" -> {
+                addBio(28.0); shiftTemp(10.0)
+                msg = "Oasis líquido bajo la bóveda de hielo"; vfx = PlanetVfxType.WATER
+            }
+            "ice_cryovolcano" to "vapor_atmo" -> {
+                planet.atmosphere = (planet.atmosphere + 0.18).coerceAtMost(2.8); addSci(24.0)
+                msg = "Gases criovolcánicos densifican el aire"
+            }
+            "volcanic_obsidian_shelf" to "cool_soil" -> {
+                planet.floraLevel = (planet.floraLevel + 16.0).coerceAtMost(100.0); addBio(26.0); shiftTemp(-8.0)
+                msg = "Líquenes mineralizan las mesetas"; vfx = PlanetVfxType.BIO_BLOOM
+            }
+            "volcanic_obsidian_shelf" to "geothermal_tap" -> {
+                addSci(30.0); planet.stability = (planet.stability + 10.0).coerceAtMost(100.0)
+                msg = "Gradientes térmicos aprovechados"
+            }
+            "arid_oasis_bloom" to "deep_roots" -> {
+                planet.waterResources = (planet.waterResources + 14.0).coerceAtMost(100.0)
+                planet.floraLevel = (planet.floraLevel + 14.0).coerceAtMost(100.0); addBio(24.0)
+                msg = "Cañones reverdecen con raíces profundas"; vfx = PlanetVfxType.WATER
+            }
+            "arid_oasis_bloom" to "canal_memory" -> {
+                addSci(30.0); planet.stability = (planet.stability + 12.0).coerceAtMost(100.0)
+                msg = "Hidrología antigua documentada"
+            }
+            "niche_symbiosis" to "mutualism" -> {
+                planet.stability = (planet.stability + 14.0).coerceAtMost(100.0); addBio(34.0)
+                msg = "Simbiosis multiespecie consolidada"; vfx = PlanetVfxType.BIO_BLOOM
+            }
+            "niche_symbiosis" to "coevolve" -> {
+                planet.stageProgress = (planet.stageProgress + 22.0).coerceAtMost(99.0); addSci(28.0)
+                msg = "Coevolución acelerada entre nichos"
+            }
+            "niche_pollinators" to "emerald_wave" -> {
+                planet.floraLevel = (planet.floraLevel + 20.0).coerceAtMost(100.0)
+                addBio(32.0); planet.oxygenPct = (planet.oxygenPct + 3.0).coerceAtMost(42.0)
+                msg = "Polinización masiva cubre los continentes"; vfx = PlanetVfxType.BIO_BLOOM
+            }
+            "niche_pollinators" to "swarm_mind" -> {
+                addSci(30.0); planet.stageProgress = (planet.stageProgress + 14.0).coerceAtMost(99.0)
+                msg = "Inteligencia colectiva en ascenso"
+            }
+            "niche_extinction_scare" to "rescue_niche" -> {
+                planet.stability = (planet.stability + 16.0).coerceAtMost(100.0); addBio(18.0)
+                msg = "Diversidad genética rescatada"
+            }
+            "niche_extinction_scare" to "fast_select" -> {
+                planet.stageProgress = (planet.stageProgress + 20.0).coerceAtMost(99.0); addSci(24.0)
+                planet.stability = (planet.stability - 12.0).coerceAtLeast(0.0)
+                msg = "Selección extrema acelera adaptación"
+            }
+            "paleo_cave_art" to "oral_myth" -> {
+                planet.societyUnity = (planet.societyUnity + 18.0).coerceAtMost(100.0)
+                planet.stageProgress = (planet.stageProgress + 12.0).coerceAtMost(99.0)
+                msg = "Mitos y arte unen las tribus"
+            }
+            "paleo_cave_art" to "star_lore" -> {
+                addSci(30.0); planet.stability = (planet.stability + 10.0).coerceAtMost(100.0)
+                msg = "Sabiduría astronómica grabada en piedra"
+            }
+            "agri_water_mills" to "fertile_valleys" -> {
+                planet.waterResources = (planet.waterResources + 12.0).coerceAtMost(100.0)
+                addBio(32.0); planet.societyUnity = (planet.societyUnity + 10.0).coerceAtMost(100.0)
+                msg = "Terrazas fluviales multiplican cosechas"; vfx = PlanetVfxType.WATER
+            }
+            "agri_water_mills" to "engineering" -> {
+                addSci(34.0); planet.stageProgress = (planet.stageProgress + 14.0).coerceAtMost(99.0)
+                msg = "Ingeniería hidráulica temprana (+34 Ciencia)"
+            }
+            "classical_seafaring" to "trade_peace" -> {
+                planet.societyUnity = (planet.societyUnity + 16.0).coerceAtMost(100.0); addSci(32.0)
+                msg = "Comercio marítimo pacífico"
+            }
+            "classical_seafaring" to "botanical_exchange" -> {
+                addBio(36.0); planet.floraLevel = (planet.floraLevel + 14.0).coerceAtMost(100.0)
+                msg = "Intercambio global de bosques y cultivos"; vfx = PlanetVfxType.BIO_BLOOM
+            }
+            "industrial_railways" to "electrify" -> {
+                planet.pollution = (planet.pollution - 10.0).coerceAtLeast(0.0)
+                planet.stability = (planet.stability + 12.0).coerceAtMost(100.0); addSci(28.0)
+                msg = "Red limpia modera el impacto industrial"
+            }
+            "industrial_railways" to "heavy_rail" -> {
+                planet.stageProgress = (planet.stageProgress + 26.0).coerceAtMost(99.0); addSci(38.0)
+                planet.pollution = (planet.pollution + 16.0).coerceAtMost(100.0)
+                msg = "Expansión industrial vertiginosa"; vfx = PlanetVfxType.WARM
+            }
+            "digital_bio_archive" to "rewild" -> {
+                planet.floraLevel = (planet.floraLevel + 20.0).coerceAtMost(100.0)
+                planet.pollution = (planet.pollution - 16.0).coerceAtLeast(0.0); addBio(32.0)
+                msg = "Reforestación planetaria exitosa"; vfx = PlanetVfxType.BIO_BLOOM
+            }
+            "digital_bio_archive" to "synth_bio" -> {
+                addSci(48.0); planet.stageProgress = (planet.stageProgress + 16.0).coerceAtMost(99.0)
+                msg = "Biotecnología avanzada (+48 Ciencia)"
+            }
+            "space_lagrange_colony" to "solar_power" -> {
+                planet.pollution = (planet.pollution - 16.0).coerceAtLeast(0.0)
+                planet.stability = (planet.stability + 14.0).coerceAtMost(100.0); addSci(36.0)
+                msg = "Energía solar orbital limpia al planeta"
+            }
+            "space_lagrange_colony" to "deep_yard" -> {
+                planet.stageProgress = (planet.stageProgress + 22.0).coerceAtMost(99.0)
+                planet.satellites = (planet.satellites + 1).coerceAtMost(12); addSci(40.0)
+                msg = "Astilleros en punto de Lagrange (+1 Satélite)"
+            }
+            "interstellar_probe_launch" to "ark_fleet" -> {
+                planet.ships = (planet.ships + 1).coerceAtMost(8); addSci(55.0)
+                planet.societyUnity = (planet.societyUnity + 14.0).coerceAtMost(100.0)
+                msg = "¡Sondas interestelares parten hacia otros soles!"
+            }
+            "interstellar_probe_launch" to "garden_world" -> {
+                planet.floraLevel = (planet.floraLevel + 20.0).coerceAtMost(100.0)
+                planet.pollution = (planet.pollution - 24.0).coerceAtLeast(0.0); addBio(40.0)
+                msg = "Planeta natal convertido en jardín cósmico"; vfx = PlanetVfxType.BIO_BLOOM
+            }
         }
 
         if (!planet.seenDilemmaIds.contains(dilemmaId)) {
@@ -827,7 +1406,7 @@ object SimDilemmas {
         }
         planet.pendingDilemmaId = null
         planet.decisionsMade += 1
-        planet.dilemmaCooldown = 14
+        planet.dilemmaCooldown = 18
         val logEntry = "Era ${state.epoch} [Decisión]: $msg"
         SimEngine.appendPlanetEvent(planet, logEntry)
         SimEngine.appendGlobalEvent(state, logEntry)

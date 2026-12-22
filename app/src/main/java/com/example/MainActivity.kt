@@ -101,6 +101,10 @@ private fun ZeroEpochApp(viewModel: ZeroEpochViewModel) {
                 onSelectPlanet = { viewModel.selectGenesisPlanet(it) },
                 onDistanceChange = { viewModel.setGenesisDistance(it) },
                 onToggleAsMoon = { viewModel.setGenesisAsMoon(it) },
+                onSelectSize = { viewModel.setGenesisSize(it) },
+                onSelectMoons = { viewModel.setGenesisMoons(it) },
+                onToggleRings = { viewModel.setGenesisHasRings(it) },
+                onSelectMagnetic = { viewModel.setGenesisMagnetic(it) },
                 onStartEraZero = { viewModel.confirmGenesis() },
                 onLoadSaved = { viewModel.loadWorldJson(context) }
             )
@@ -161,10 +165,21 @@ private fun TabContent(
                 onSeedLife = { viewModel.seedLifeSelectedPlanet() },
                 onConfirmSeedLife = { viewModel.confirmSeedLife(it) },
                 onDismissBranchPicker = { viewModel.dismissBranchPicker() },
+                onDiversifyNiche = { viewModel.diversifyNicheSelectedPlanet() },
+                onReinforceGenomes = { viewModel.reinforceGenomesSelectedPlanet() },
+                onBoostMutation = { viewModel.boostMutationSelectedPlanet() },
+                onBioBalance = { viewModel.bioBalanceSelectedPlanet() },
+                onFertilizeBiosphere = { viewModel.fertilizeSelectedPlanet() },
+                onCivicAccord = { viewModel.civicAccordSelectedPlanet() },
+                onEcoTransition = { viewModel.ecoTransitionSelectedPlanet() },
+                onSymposium = { viewModel.symposiumSelectedPlanet() },
+                onOrbitalClimate = { viewModel.orbitalClimateSelectedPlanet() },
                 onPurchaseTech = { viewModel.purchaseTech(it) },
                 onOpenAddPlanet = { viewModel.openAddPlanetPicker() },
                 onDismissAddPlanet = { viewModel.dismissAddPlanetPicker() },
-                onAddPlanet = { viewModel.addPlanet(it) },
+                onAddPlanet = { preset, size, moons, rings, mag ->
+                    viewModel.addPlanet(preset, size, moons, rings, mag)
+                },
                 onMeteor = { viewModel.strikeMeteorSelectedPlanet() },
                 onSave = { viewModel.saveWorldJson(context) },
                 onLoad = { viewModel.loadWorldJson(context) }

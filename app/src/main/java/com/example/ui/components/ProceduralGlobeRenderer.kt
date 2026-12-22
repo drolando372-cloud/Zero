@@ -25,7 +25,7 @@ import kotlin.math.sqrt
  * Diseñado para ejecutarse en Dispatchers.Default con doble buffer sin jank.
  */
 object ProceduralGlobeRenderer {
-    const val SIZE = 240
+    const val SIZE = 216
 
     // Vector de luz solar desde arriba-izquierda-frente (terminador dramático tipo TerraGenesis)
     private const val LX = -0.72f
@@ -107,7 +107,6 @@ object ProceduralGlobeRenderer {
         var wz = cwz
         var spiralBoost = 0f
 
-        // Deformación espiral orgánica integrada directamente en las nubes (sin círculos planos)
         for (i in 0 until cycloneCount) {
             val eye = cycloneEyes[i]
             val dx = cwx - eye[0]
@@ -124,12 +123,10 @@ object ProceduralGlobeRenderer {
                 val twist = falloff * 3.8f * dir + swirlPhase * 0.25f * dir * falloff
                 val ct = cos(twist)
                 val st = sin(twist)
-                // Rotación tangencial local alrededor del eje Y/Z aproximado del ojo
                 wx += (dx * (ct - 1f) - dy * st) * 0.65f
                 wy += (dx * st + dy * (ct - 1f)) * 0.65f
                 wz += dz * (ct - 1f) * 0.25f
 
-                // Brazos espirales orgánicos suaves y ojo semi-despejado
                 val ang = atan2(dy, dx) * dir
                 val arm = sin(ang * 2.0f + normD * 9.5f - swirlPhase * 1.15f) * 0.5f + 0.5f
                 val eyeClear = (normD / 0.16f).coerceIn(0f, 1f)
@@ -137,7 +134,6 @@ object ProceduralGlobeRenderer {
             }
         }
 
-        // Domain warping leve para contornos de nubes realistas tipo satélite
         val warp = noise3(wx * 1.9f + 2.3f, wy * 2.1f, wz * 1.9f) - 0.5f
         val cn = fbm3(wx * 2.95f + 5.1f + warp * 0.55f, wy * 3.7f + warp * 0.32f, wz * 2.95f, 3)
         val combined = cn + spiralBoost
@@ -159,7 +155,19 @@ object ProceduralGlobeRenderer {
 
         val avgT = planet.avgTemp.toFloat()
         val water = (planet.waterResources / 100.0).toFloat().coerceIn(0f, 1f)
-        val flora = (planet.floraLevel / 100.0).toFloat().coerceIn(0f, 1f)
+        val unlocked = planet.unlockedTechs
+        val hasPhoto = unlocked.contains("bio_photosynthesis")
+        val hasStromatolites = unlocked.contains("bio_stromatolites")
+        val hasVascular = unlocked.contains("bio_vascular_flora")
+        val hasSymbiosis = unlocked.contains("bio_symbiosis")
+        val hasHearth = unlocked.contains("tech_hearth")
+        val hasIrrigation = unlocked.contains("tech_irrigation")
+        val hasSteam = unlocked.contains("tech_steam_engines")
+        val hasDigitalGrid = unlocked.contains("tech_planetary_grid")
+        val hasCleanGeo = unlocked.contains("tech_clean_geo")
+
+        val floraBoost = (if (hasVascular) 0.12f else 0f) + (if (hasIrrigation) 0.08f else 0f)
+        val flora = ((planet.floraLevel / 100.0).toFloat() + floraBoost).coerceIn(0f, 1f)
         val atm = (planet.atmosphere / 1.4).toFloat().coerceIn(0.04f, 1.25f)
         val pol = weather.smogDensity
         val frozen = ((268f - avgT) / 52f).coerceIn(0f, 1f)
@@ -190,7 +198,7 @@ object ProceduralGlobeRenderer {
             else -> Triple(0.14f, 0.60f, 0.24f)
         }
 
-        // Tinte de atmósfera Fresnel (borde Rayleigh nítido estilo TerraGenesis)
+        // Tinte de atmósfera Fresnel
         val (ar, ag, ab) = when {
             pol > 0.42f -> Triple(mix(0.24f, 0.85f, pol), mix(0.70f, 0.54f, pol), mix(0.98f, 0.28f, pol))
             isVolcanic -> Triple(0.96f, 0.44f, 0.22f)
@@ -199,13 +207,32 @@ object ProceduralGlobeRenderer {
             else -> Triple(0.20f, 0.60f, 0.88f)
         }
 
-        // Tinte de luces urbanas priorizando la rama evolutiva
-        val (cr, cg, cb) = branch?.cityRgb ?: when (planet.civSubtype) {
+        // Tinte de luces urbanas según época y tecnología
+        val baseCity = branch?.cityRgb ?: when (planet.civSubtype) {
             "Subglacial/Criogénica" -> Triple(0.45f, 0.85f, 1.0f)
             "Oceánica/Abisal" -> Triple(0.25f, 0.95f, 0.72f)
             "Geotérmica/Volcánica" -> Triple(1.0f, 0.58f, 0.22f)
             else -> Triple(1.0f, 0.84f, 0.46f)
         }
+        val (cr, cg, cb) = when {
+            hasDigitalGrid || planet.civRank >= 10 -> Triple(
+                mix(baseCity.first, 0.42f, 0.55f),
+                mix(baseCity.second, 0.92f, 0.55f),
+                mix(baseCity.third, 1.0f, 0.65f)
+            )
+            hasSteam || planet.civRank == 9 -> Triple(1.0f, 0.66f, 0.24f)
+            planet.civRank == 6 -> Triple(1.0f, 0.52f, 0.16f)
+            else -> baseCity
+        }
+
+        // Oscilación axial sutil en mundos sin lunas
+        val tiltAngle = if (!planet.isMoon && planet.moonCount == 0) {
+            0.14f + 0.08f * sin(pulsePhase * 0.45f)
+        } else {
+            0.09f
+        }
+        val cosTilt = cos(tiltAngle)
+        val sinTilt = sin(tiltAngle)
 
         val cosS = cos(spinRad)
         val sinS = sin(spinRad)
@@ -218,7 +245,6 @@ object ProceduralGlobeRenderer {
         val hasClouds = !isGas && atm > 0.08f && weather.cloudDensity > 0.08f
         val allowLavaCracks = isVolcanic || avgT > 388f
 
-        // Precalcular 1–3 ojos de ciclones en el espacio 3D rotado de nubes
         val cycloneCount = if (hasClouds) weather.cycloneCount.coerceIn(0, 3) else 0
         val cycloneEyes = Array(3) { i ->
             val lat = when (i) {
@@ -232,13 +258,11 @@ object ProceduralGlobeRenderer {
                 cl * sin(lon),
                 sin(lat),
                 cl * cos(lon),
-                // radio² en espacio 3D
                 (0.34f + weather.stormIntensity * 0.10f).pow(2),
                 if (i % 2 == 0) 1f else -1f
             )
         }
 
-        // Precalcular posiciones 3D de cráteres
         val craters = planet.craters.map { cm ->
             val cl = cm.lon.toFloat()
             val ca = cm.lat.toFloat()
@@ -264,12 +288,13 @@ object ProceduralGlobeRenderer {
                 }
 
                 val nz = sqrt(max(0f, 1f - r2))
-                // Rotación del planeta alrededor del eje Y
-                val wx = nx * cosS + nz * sinS
-                val wy = ny
-                val wz = -nx * sinS + nz * cosS
+                // Inclinación axial sutil antes de rotar en Y
+                val ty = ny * cosTilt - nz * sinTilt
+                val tz = ny * sinTilt + nz * cosTilt
+                val wx = nx * cosS + tz * sinS
+                val wy = ty
+                val wz = -nx * sinS + tz * cosS
 
-                // Iluminación base (se refina con bump-mapping en tierra firme)
                 val baseNdotL = nx * LX + ny * LY + nz * LZ
                 var shadeNdotL = baseNdotL
 
@@ -279,11 +304,11 @@ object ProceduralGlobeRenderer {
                 var isOcean = false
                 var isLand = false
                 var elevation = 0f
+                var floraMask = 0f
                 var lavaEmissiveR = 0f
                 var lavaEmissiveG = 0f
 
                 if (isGas) {
-                    // Bandas turbulentas más definidas con cizalla zonal y remolinos
                     val shear = noise3(wx * 2.4f + seedShift, wy * 8.5f, wz * 2.4f) - 0.5f
                     val warp = fbm3(wx * 2.3f + seedShift + shear * 0.65f, wy * 4.4f, wz * 2.3f, 3)
                     val band = sin(wy * 13.8f + warp * 3.1f) * 0.5f + 0.5f
@@ -294,7 +319,6 @@ object ProceduralGlobeRenderer {
                     gg = mix(0.28f, 0.78f, mixB)
                     bb = mix(0.18f, 0.58f, mixB)
 
-                    // Gran tormenta oval ámbar-carmín con halo crema
                     val dx = wx - 0.30f
                     val dy = wy - 0.22f
                     val stormD = (dx * dx) / 0.058f + (dy * dy) / 0.015f
@@ -311,7 +335,6 @@ object ProceduralGlobeRenderer {
                             bb = mix(bb, 0.18f * swirl, st * 0.82f)
                         }
                     }
-                    // Pequeño óvalo crema en hemisferio norte
                     val dx2 = wx + 0.42f
                     val dy2 = wy + 0.32f
                     val storm2 = (dx2 * dx2) / 0.020f + (dy2 * dy2) / 0.006f
@@ -322,7 +345,6 @@ object ProceduralGlobeRenderer {
                         bb = mix(bb, 0.74f, st2 * 0.65f)
                     }
                 } else {
-                    // Elevación continental fractal con costas nítidas (domain-warped fBM)
                     val cWarp = noise3(wx * 1.4f + seedShift, wy * 1.4f, wz * 1.4f) - 0.5f
                     elevation = fbm3(wx * 2.25f + seedShift + cWarp * 0.36f, wy * 2.25f, wz * 2.25f, 4)
                     val detail = noise3(wx * 8.6f + seedShift, wy * 8.6f, wz * 8.6f)
@@ -331,10 +353,18 @@ object ProceduralGlobeRenderer {
                     if (elevation < seaLevel && water > 0.08f && !isVolcanic) {
                         isOcean = true
                         val depth = ((seaLevel - elevation) / seaLevel.coerceAtLeast(0.05f)).coerceIn(0f, 1f)
-                        // Gradiente marino realista: arrecife turquesa -> azul profundo abisal
                         rr = mix(0.11f, 0.012f, depth)
                         gg = mix(0.60f, 0.12f, depth)
                         bb = mix(0.76f, 0.36f, depth)
+
+                        // Evolución visible: Fotosíntesis y Estromatolitos colorean arrecifes costeros vivos
+                        if ((hasPhoto || hasStromatolites) && depth < 0.22f && frozen < 0.75f) {
+                            val reefStrength = (1f - depth / 0.22f) * (if (hasStromatolites) 0.58f else 0.32f) * (0.55f + detail * 0.45f)
+                            rr = mix(rr, fr * 0.90f + 0.05f, reefStrength)
+                            gg = mix(gg, fg * 1.15f + 0.12f, reefStrength)
+                            bb = mix(bb, fb * 0.95f + 0.14f, reefStrength)
+                        }
+
                         if (depth < 0.08f) {
                             val foam = (1f - depth / 0.08f) * 0.34f
                             rr = mix(rr, 0.76f, foam)
@@ -349,7 +379,6 @@ object ProceduralGlobeRenderer {
                         isLand = true
                         val hLand = ((elevation - seaLevel) / (1f - seaLevel).coerceAtLeast(0.1f)).coerceIn(0f, 1f)
 
-                        // Micro-relieve bump mapping (derivadas finitas de elevación)
                         val eps = 0.020f
                         val eX = noise3((wx + eps) * 2.25f + seedShift + cWarp * 0.36f, wy * 2.25f, wz * 2.25f)
                         val eY = noise3(wx * 2.25f + seedShift + cWarp * 0.36f, (wy + eps) * 2.25f, wz * 2.25f)
@@ -378,7 +407,6 @@ object ProceduralGlobeRenderer {
                             else -> mix(0.38f, 0.27f, hLand.coerceAtMost(0.72f))
                         }
 
-                        // Playa arenosa junto a la costa
                         if (water > 0.15f && hLand < 0.075f && !isVolcanic && !isIce) {
                             val sand = hLand / 0.075f
                             lr = mix(0.80f, lr, sand)
@@ -386,16 +414,23 @@ object ProceduralGlobeRenderer {
                             lb = mix(0.50f, lb, sand)
                         }
 
-                        // Vegetación fractal según floraLevel y rama evolutiva
-                        val floraMask = (flora * 1.18f * (1f - hLand * 0.82f) * (1f - frozen * 0.75f)).coerceIn(0f, 0.95f)
+                        // Vegetación fractal según floraLevel, rama evolutiva y tecnología agrícola
+                        floraMask = (flora * 1.22f * (1f - hLand * 0.80f) * (1f - frozen * 0.75f)).coerceIn(0f, 0.96f)
                         if (floraMask > 0.04f) {
-                            val canopy = 0.74f + detail * 0.36f
+                            val canopy = 0.74f + detail * 0.38f
                             lr = mix(lr, fr * canopy, floraMask)
                             lg = mix(lg, fg * canopy, floraMask)
                             lb = mix(lb, fb * canopy, floraMask)
                         }
 
-                        // Cumbres montañosas nevadas o tierra árida/terracota por calor (sin lava artificial)
+                        // Campos irrigados visibles cuando tech_irrigation está activa
+                        if (hasIrrigation && hLand in 0.05f..0.40f && detail > 0.56f && frozen < 0.65f) {
+                            val patch = ((detail - 0.56f) * 2.2f).coerceIn(0f, 0.55f)
+                            lr = mix(lr, 0.38f, patch)
+                            lg = mix(lg, 0.78f, patch)
+                            lb = mix(lb, 0.26f, patch)
+                        }
+
                         val snowMask = ((hLand - 0.58f) * 3.8f + polarMask).coerceIn(0f, 1f)
                         val snowWeight = (0.45f + frozen * 0.55f) * (1f - heatTint * 0.7f)
                         lr = mix(lr, 0.92f, snowMask * snowWeight)
@@ -406,7 +441,6 @@ object ProceduralGlobeRenderer {
                         gg = mix(lg, 0.34f, heatTint * 0.52f)
                         bb = mix(lb, 0.20f, heatTint * 0.52f)
 
-                        // Vetas de lava sutiles y realistas SOLO en mundos volcánicos o > 388 K (115°C)
                         if (allowLavaCracks) {
                             val crack = abs(noise3(wx * 6.4f + seedShift, wy * 6.4f, wz * 6.4f) - 0.5f)
                             val threshold = if (isVolcanic) 0.032f else 0.020f
@@ -419,7 +453,6 @@ object ProceduralGlobeRenderer {
                         }
                     }
 
-                    // Cráteres persistentes grabados con sombra interna, borde iluminado y lava fresca
                     for (cr in craters) {
                         val dx = wx - cr[0]
                         val dy = wy - cr[1]
@@ -448,10 +481,9 @@ object ProceduralGlobeRenderer {
                     }
                 }
 
-                // Iluminación Lambert (con relieve bump) + terminador dramático
                 val diffuse = max(0f, shadeNdotL)
                 val baseDiffuse = max(0f, baseNdotL)
-                val ambient = 0.042f + (if (star.starType == StarPreset.OFF.id) 0.05f else 0.0f)
+                val ambient = 0.045f + (if (star.starType == StarPreset.OFF.id) 0.05f else 0.0f)
                 val light = ambient + diffuse * 0.98f * sunIntensity
                 val terminatorGlow = (1f - abs(baseNdotL) * 4.5f).coerceIn(0f, 1f) * atm * 0.32f
 
@@ -459,7 +491,6 @@ object ProceduralGlobeRenderer {
                 var outG = gg * light * sg + terminatorGlow * ag * 0.78f + lavaEmissiveG
                 var outB = bb * light * sb + terminatorGlow * ab
 
-                // Reflejo especular solar sobre océanos líquidos
                 if (isOcean && frozen < 0.7f && star.starType != StarPreset.OFF.id) {
                     val hx = LX
                     val hy = LY
@@ -471,28 +502,49 @@ object ProceduralGlobeRenderer {
                     outB += spec * sb
                 }
 
-                // Luces urbanas en el lado nocturno (ancladas a tierra firme real)
-                if (isLand && planet.civRank >= 7 && baseNdotL < 0.16f) {
+                // Bioluminiscencia simbiótica sutil en bosques nocturnos (bio_symbiosis)
+                if (isLand && hasSymbiosis && floraMask > 0.38f && baseNdotL < 0.10f) {
+                    val bioField = noise3(wx * 22.0f + seedShift, wy * 22.0f, wz * 22.0f)
+                    if (bioField > 0.74f) {
+                        val nightF = ((0.10f - baseNdotL) / 0.45f).coerceIn(0f, 1f)
+                        val glow = ((bioField - 0.74f) * 3.5f).coerceIn(0f, 0.55f) * nightF
+                        outR = max(outR, 0.14f * glow)
+                        outG = max(outG, 0.95f * glow)
+                        outB = max(outB, 0.68f * glow)
+                    }
+                }
+
+                // Luces progresivas en el lado nocturno: hogueras (Etapa 6 / Fuego) -> aldeas -> metrópolis -> redes digitales + biodomos
+                val showNightCivilization = planet.civRank >= 7 || (planet.civRank >= 6 && hasHearth)
+                if (isLand && showNightCivilization && baseNdotL < 0.16f) {
                     val nightFactor = ((0.16f - baseNdotL) / 0.48f).coerceIn(0f, 1f)
                     val urbanThreshold = when {
-                        planet.civRank >= 12 -> 0.54f
-                        planet.civRank >= 11 -> 0.59f
-                        planet.civRank >= 10 -> 0.64f
-                        planet.civRank >= 9 -> 0.69f
-                        planet.civRank >= 8 -> 0.75f
-                        else -> 0.81f
+                        planet.civRank >= 12 -> 0.53f
+                        planet.civRank >= 11 -> 0.58f
+                        planet.civRank >= 10 || hasDigitalGrid -> 0.63f
+                        planet.civRank >= 9 || hasSteam -> 0.68f
+                        planet.civRank >= 8 -> 0.74f
+                        planet.civRank == 7 || hasIrrigation -> 0.79f
+                        else -> 0.84f
                     }
                     val cityField = noise3(wx * 15.0f + seedShift, wy * 15.0f, wz * 15.0f)
                     val cityPin = noise3(wx * 36f + seedShift, wy * 36f, wz * 36f)
-                    if (cityField > urbanThreshold && cityPin > 0.50f && elevation < 0.78f) {
+                    if (cityField > urbanThreshold && cityPin > 0.48f && elevation < 0.78f) {
                         val intensity = ((cityField - urbanThreshold) * 7.2f).coerceIn(0f, 1f) * nightFactor * (0.72f + cityPin * 0.48f)
                         outR = max(outR, cr * intensity)
                         outG = max(outG, cg * intensity)
                         outB = max(outB, cb * intensity)
                     }
+                    // Biodomos geotérmicos turquesa (tech_clean_geo)
+                    if (hasCleanGeo && cityPin > 0.78f && cityField > 0.66f) {
+                        val domeGlow = ((cityPin - 0.78f) * 4.5f).coerceIn(0f, 1f) * nightFactor
+                        outR = max(outR, 0.22f * domeGlow)
+                        outG = max(outG, 0.96f * domeGlow)
+                        outB = max(outB, 0.88f * domeGlow)
+                    }
                 }
 
-                // Capa de nubes volumétricas CON ciclones espirales orgánicos y sombra proyectada
+                // Capa de nubes volumétricas
                 if (hasClouds) {
                     val shNx = nx + LX * 0.030f
                     val shNy = ny + LY * 0.030f
@@ -525,7 +577,6 @@ object ProceduralGlobeRenderer {
                     }
                 }
 
-                // Bruma de smog sobre todo el planeta si la polución es alta
                 if (pol > 0.25f) {
                     val smogVeil = ((pol - 0.25f) * 0.34f) * (0.35f + baseDiffuse * 0.65f)
                     outR = mix(outR, 0.68f * sunIntensity, smogVeil)
@@ -533,7 +584,6 @@ object ProceduralGlobeRenderer {
                     outB = mix(outB, 0.30f * sunIntensity, smogVeil)
                 }
 
-                // Dispersión atmosférica Fresnel nítida en el borde de la esfera (efecto TerraGenesis)
                 val fresnel = (1f - nz).pow(2.85f) * atm * (0.38f + baseDiffuse * 0.82f).coerceAtMost(1.08f)
                 outR += ar * fresnel * 0.92f
                 outG += ag * fresnel * 0.92f

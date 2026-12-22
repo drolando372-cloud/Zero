@@ -450,15 +450,16 @@ fun SolarSystemCanvas(
                     style = Stroke(width = 1.1f)
                 )
 
-                // Lunas orbitales visibles
-                for (m in 0 until planet.moonCount.coerceIn(0, 3)) {
-                    val mAng = simTimeSec * (0.95 + m * 0.35) + m * (2.0 * PI / 3.0)
-                    val mDist = actualR + (7f + m * 4.5f).dp.toPx()
+                // Lunas orbitales visibles (0 a 4)
+                val mTotal = planet.moonCount.coerceIn(0, 4)
+                for (m in 0 until mTotal) {
+                    val mAng = simTimeSec * (0.95 + m * 0.35) + m * (2.0 * PI / mTotal.coerceAtLeast(1))
+                    val mDist = actualR + (7f + m * 4.0f).dp.toPx()
                     val mx = px + cos(mAng).toFloat() * mDist
                     val my = py + sin(mAng).toFloat() * mDist
                     drawCircle(
                         color = Color(0xFFCBD5E1).copy(alpha = 0.85f),
-                        radius = 2.2.dp.toPx(),
+                        radius = 2.1.dp.toPx(),
                         center = Offset(mx, my)
                     )
                 }

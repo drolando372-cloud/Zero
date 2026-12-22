@@ -2,6 +2,8 @@ package com.example
 
 import com.example.core.BiomeCell
 import com.example.core.ExoplanetPreset
+import com.example.core.MagneticPreset
+import com.example.core.PlanetSizePreset
 import com.example.core.SimConstants
 import com.example.core.SimDilemmas
 import com.example.core.SimEngine
@@ -207,5 +209,84 @@ class SimEngineTest {
         assertEquals(planet.seenDilemmaIds.toSet(), rp.seenDilemmaIds.toSet())
         assertEquals(planet.biomass, rp.biomass, 0.01)
         assertEquals(planet.sciencePoints, rp.sciencePoints, 0.01)
+    }
+
+    @Test
+    fun phase9PhysicalCustomizationClockVitalSummaryAndBiomassSinksWork() {
+        val worldSmall = SimEngine.createGenesisWorld(
+            starPreset = StarPreset.YELLOW,
+            firstPlanetPreset = ExoplanetPreset.ROCKY,
+            distanceAu = 1.0,
+            asMoon = false,
+            sizePreset = PlanetSizePreset.SMALL,
+            moonCount = 0,
+            hasRings = true,
+            magneticPreset = MagneticPreset.WEAK
+        )
+        val pSmall = worldSmall.planets[0]
+        assertEquals(PlanetSizePreset.SMALL.id, pSmall.sizePreset)
+        assertEquals(0, pSmall.moonCount)
+        assertTrue(pSmall.hasRings)
+        assertEquals(MagneticPreset.WEAK.id, pSmall.magneticPreset)
+        assertTrue(pSmall.activeTraits.contains("Anillos Orbitales"))
+        assertTrue(pSmall.activeTraits.contains("Sin Lunas"))
+        assertTrue(pSmall.activeTraits.contains("Núcleo Débil"))
+
+        val worldLarge = SimEngine.createGenesisWorld(
+            starPreset = StarPreset.YELLOW,
+            firstPlanetPreset = ExoplanetPreset.ROCKY,
+            distanceAu = 1.0,
+            asMoon = false,
+            sizePreset = PlanetSizePreset.LARGE,
+            moonCount = 4,
+            hasRings = false,
+            magneticPreset = MagneticPreset.STRONG
+        )
+        val pLarge = worldLarge.planets[0]
+        assertTrue("Gigante debe tener mayor gravedad que Pequeño", pLarge.gravity > pSmall.gravity)
+        assertTrue("Magnetosfera intensa debe superar a débil", pLarge.magneticField > pSmall.magneticField)
+        assertEquals(4, pLarge.moonCount)
+        assertFalse(pLarge.hasRings)
+        assertTrue(pLarge.activeTraits.contains("Mareas Múltiples (4)"))
+        assertTrue(pLarge.activeTraits.contains("Magnetosfera Férrea"))
+
+        // Estado Vital y Reloj Cósmico en Etapa 0
+        val star = worldLarge.stars[0]
+        val readySummary = SimEngine.evaluateVitalSummary(star, pLarge)
+        assertEquals("Lista para Vida", readySummary.badge)
+        assertTrue(readySummary.clockEon.contains("Hádico"))
+
+        val barrenSummary = SimEngine.evaluateVitalSummary(star, pSmall.copy(waterResources = 0.0))
+        assertEquals("Inerte", barrenSummary.badge)
+        assertTrue(barrenSummary.bottleneck.contains("Agua"))
+
+        // Sembrar vida y comprobar que el ritmo ultra lento NO llega a civilización en 25 eras
+        SimEngine.seedLifeOnPlanet(worldLarge, pLarge)
+        repeat(25) { SimEngine.advanceEpoch(worldLarge, 1.0) }
+        assertTrue("Ritmo ultra lento: en 25 eras sigue en evolución biológica (<6), actual=${pLarge.civRank}", pLarge.civRank < 6)
+
+        // Sumideros de Biomasa: diversificar nichos hasta 4 especies vivas + reforzar genomas + bio-clima
+        pLarge.biomass = 600.0
+        val startSpecies = pLarge.species.count { !it.extinct }
+        val (okNiche, _) = SimEngine.diversifySpeciesNiche(worldLarge, pLarge)
+        assertTrue("Debe permitir diversificar nicho ecológico con Biomasa", okNiche)
+        assertEquals(startSpecies + 1, pLarge.species.count { !it.extinct })
+        val (okGenomes, _) = SimEngine.reinforceGenomes(worldLarge, pLarge)
+        assertTrue(okGenomes)
+        val (okMut, _) = SimEngine.boostMutation(worldLarge, pLarge)
+        assertTrue(okMut)
+
+        // Catálogo ampliado: 26 nodos y 55+ dilemas únicos
+        assertEquals("Debe haber 26 nodos en el árbol evolutivo y tecnológico", 26, SimTechTree.all.size)
+        assertTrue("Debe haber al menos 55 dilemas únicos (actual=${SimDilemmas.totalCount()})", SimDilemmas.totalCount() >= 55)
+
+        // Serialización round-trip preserva personalización física y reloj cósmico
+        val restored = WorldState.fromJson(worldLarge.toJson())
+        val rp = restored.planets[0]
+        assertEquals(PlanetSizePreset.LARGE.id, rp.sizePreset)
+        assertEquals(MagneticPreset.STRONG.id, rp.magneticPreset)
+        assertEquals(4, rp.moonCount)
+        assertTrue(rp.clockEon.isNotEmpty())
+        assertTrue(rp.clockDate.isNotEmpty())
     }
 }

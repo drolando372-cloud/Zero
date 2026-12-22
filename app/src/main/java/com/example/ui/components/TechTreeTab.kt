@@ -58,10 +58,14 @@ import java.util.Locale
 fun TechTreeTab(
     planet: PlanetData,
     onPurchaseTech: (String) -> Unit,
+    onDiversifyNiche: () -> Unit,
+    onReinforceGenomes: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val bioUnlocked = SimTechTree.biologyNodes.count { planet.unlockedTechs.contains(it.id) }
     val techUnlocked = SimTechTree.techNodes.count { planet.unlockedTechs.contains(it.id) }
+    val livingSpecies = planet.species.filter { !it.extinct }
+    val nicheCost = SimEngine.nicheCostFor(planet)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -90,6 +94,91 @@ fun TechTreeTab(
                     locked = planet.civRank < 6,
                     modifier = Modifier.weight(1f)
                 )
+            }
+        }
+
+        if (planet.civRank >= 1) {
+            item(key = "ecosystem_niches_card") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(HydroTeal.copy(alpha = 0.09f))
+                        .border(1.dp, HydroTeal.copy(alpha = 0.42f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Ecosistema y Nichos (${livingSpecies.size}/4 activos)",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = HydroTeal
+                        )
+                        StatusPill(text = "+14% Bio/nicho", accent = BioEmerald)
+                    }
+                    if (livingSpecies.isNotEmpty()) {
+                        Text(
+                            text = livingSpecies.joinToString(" · ") { "${it.name} (${it.population.toInt()})" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Button(
+                            onClick = onDiversifyNiche,
+                            enabled = planet.biomass + 0.001 >= nicheCost,
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .height(36.dp)
+                                .testTag("niche_diversify_button"),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BioEmerald,
+                                contentColor = Color(0xFF06101D),
+                                disabledContainerColor = CosmicOutline.copy(alpha = 0.30f),
+                                disabledContentColor = TextMuted
+                            ),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text(
+                                text = if (livingSpecies.size < 4) "Nuevo Nicho · $nicheCost Bio" else "Expandir · $nicheCost Bio",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1
+                            )
+                        }
+                        Button(
+                            onClick = onReinforceGenomes,
+                            enabled = planet.biomass + 0.001 >= 35,
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .height(36.dp)
+                                .testTag("niche_reinforce_button"),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = HydroTeal,
+                                contentColor = Color(0xFF06101D),
+                                disabledContainerColor = CosmicOutline.copy(alpha = 0.30f),
+                                disabledContentColor = TextMuted
+                            ),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text(
+                                text = "Genomas · 35 Bio",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -317,6 +406,14 @@ private fun EvolutionNodeCard(
             text = tech.effectSummary,
             style = MaterialTheme.typography.labelSmall,
             color = if (stageMet) TextSecondary else TextMuted
+        )
+
+        Text(
+            text = "Cambio visual: ${tech.visualImpact}",
+            style = MaterialTheme.typography.labelSmall,
+            color = accent.copy(alpha = if (stageMet) 0.90f else 0.55f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
 
         Row(

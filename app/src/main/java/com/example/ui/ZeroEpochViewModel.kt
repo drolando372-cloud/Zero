@@ -7,8 +7,10 @@ import com.example.core.AudioEnvironment
 import com.example.core.CodexMilestone
 import com.example.core.ExoplanetPreset
 import com.example.core.LifeBranch
+import com.example.core.MagneticPreset
 import com.example.core.PlanetAudioEngine
 import com.example.core.PlanetData
+import com.example.core.PlanetSizePreset
 import com.example.core.PlanetSfx
 import com.example.core.SimDilemma
 import com.example.core.SimDilemmas
@@ -43,10 +45,10 @@ enum class AppTab {
 
 enum class SimSpeed(val label: String, val multiplier: Float, val intervalMs: Long) {
     PAUSE("II", 0f, 0L),
-    ONE_X("1x", 1f, 1800L),
-    TWO_X("2x", 2f, 1050L),
-    THREE_X("3x", 3f, 650L),
-    FIVE_X("5x", 5f, 320L)
+    ONE_X("1x", 1f, 1450L),
+    TWO_X("2x", 2f, 820L),
+    THREE_X("3x", 3f, 420L),
+    FIVE_X("5x", 5f, 180L)
 }
 
 enum class ViewMode(val label: String) {
@@ -55,7 +57,7 @@ enum class ViewMode(val label: String) {
 }
 
 enum class InspectorTab(val label: String) {
-    CLIMATE("Clima"),
+    CLIMATE("Acciones"),
     EVOLUTION("Evolución"),
     WORLD("Mundo")
 }
@@ -67,6 +69,10 @@ data class ZeroEpochUiState(
     val genesisPlanet: ExoplanetPreset = ExoplanetPreset.ROCKY,
     val genesisDistanceAu: Double = ExoplanetPreset.ROCKY.defaultDistanceAu,
     val genesisAsMoon: Boolean = false,
+    val genesisSize: PlanetSizePreset = PlanetSizePreset.MEDIUM,
+    val genesisMoons: Int = ExoplanetPreset.ROCKY.moonCount,
+    val genesisHasRings: Boolean = ExoplanetPreset.ROCKY.hasRings,
+    val genesisMagnetic: MagneticPreset = MagneticPreset.MODERATE,
     val currentTab: AppTab = AppTab.SANDBOX,
     val viewMode: ViewMode = ViewMode.PLANET,
     val planetZoom: Float = 1.04f,
@@ -202,10 +208,18 @@ class ZeroEpochViewModel : ViewModel() {
 
     fun selectGenesisPlanet(preset: ExoplanetPreset) {
         audioEngine.playSfx(PlanetSfx.CHOICE)
+        val defaultMag = when (preset) {
+            ExoplanetPreset.GAS_GIANT, ExoplanetPreset.SUPER_EARTH -> MagneticPreset.STRONG
+            ExoplanetPreset.ARID, ExoplanetPreset.ICE -> MagneticPreset.WEAK
+            else -> MagneticPreset.MODERATE
+        }
         _uiState.update {
             it.copy(
                 genesisPlanet = preset,
-                genesisDistanceAu = preset.defaultDistanceAu
+                genesisDistanceAu = preset.defaultDistanceAu,
+                genesisMoons = if (it.genesisAsMoon) 0 else preset.moonCount,
+                genesisHasRings = preset.hasRings,
+                genesisMagnetic = defaultMag
             )
         }
     }
@@ -216,7 +230,32 @@ class ZeroEpochViewModel : ViewModel() {
 
     fun setGenesisAsMoon(asMoon: Boolean) {
         audioEngine.playSfx(PlanetSfx.CHOICE)
-        _uiState.update { it.copy(genesisAsMoon = asMoon) }
+        _uiState.update {
+            it.copy(
+                genesisAsMoon = asMoon,
+                genesisMoons = if (asMoon) 0 else it.genesisMoons
+            )
+        }
+    }
+
+    fun setGenesisSize(size: PlanetSizePreset) {
+        audioEngine.playSfx(PlanetSfx.CHOICE)
+        _uiState.update { it.copy(genesisSize = size) }
+    }
+
+    fun setGenesisMoons(count: Int) {
+        audioEngine.playSfx(PlanetSfx.CHOICE)
+        _uiState.update { it.copy(genesisMoons = if (it.genesisAsMoon) 0 else count.coerceIn(0, 4)) }
+    }
+
+    fun setGenesisHasRings(hasRings: Boolean) {
+        audioEngine.playSfx(PlanetSfx.CHOICE)
+        _uiState.update { it.copy(genesisHasRings = hasRings) }
+    }
+
+    fun setGenesisMagnetic(magnetic: MagneticPreset) {
+        audioEngine.playSfx(PlanetSfx.CHOICE)
+        _uiState.update { it.copy(genesisMagnetic = magnetic) }
     }
 
     fun confirmGenesis() {
@@ -225,7 +264,11 @@ class ZeroEpochViewModel : ViewModel() {
             starPreset = st.genesisStar,
             firstPlanetPreset = st.genesisPlanet,
             distanceAu = st.genesisDistanceAu,
-            asMoon = st.genesisAsMoon
+            asMoon = st.genesisAsMoon,
+            sizePreset = st.genesisSize,
+            moonCount = if (st.genesisAsMoon) 0 else st.genesisMoons,
+            hasRings = st.genesisHasRings,
+            magneticPreset = st.genesisMagnetic
         )
         val firstPlanet = world.planets.firstOrNull() ?: PlanetData()
         val codex = SimEngine.evaluateCodex(world)
@@ -503,6 +546,90 @@ class ZeroEpochViewModel : ViewModel() {
         _uiState.update { it.copy(showLifeBranchPicker = false) }
     }
 
+    fun diversifyNicheSelectedPlanet() {
+        val st = _uiState.value
+        val target = st.selectedPlanet ?: return
+        val (ok, msg) = SimEngine.diversifySpeciesNiche(st.world, target)
+        audioEngine.playSfx(if (ok) PlanetSfx.SEED_LIFE else PlanetSfx.CHOICE)
+        if (ok) {
+            _uiState.update { it.copy(codex = SimEngine.evaluateCodex(it.world)) }
+            triggerVfx(PlanetVfxType.BIO_BLOOM, target)
+        }
+        showEventBanner(msg)
+    }
+
+    fun reinforceGenomesSelectedPlanet() {
+        val st = _uiState.value
+        val target = st.selectedPlanet ?: return
+        val (ok, msg) = SimEngine.reinforceGenomes(st.world, target)
+        audioEngine.playSfx(if (ok) PlanetSfx.STABILIZE else PlanetSfx.CHOICE)
+        if (ok) triggerVfx(PlanetVfxType.SHIELD, target)
+        showEventBanner(msg)
+    }
+
+    fun boostMutationSelectedPlanet() {
+        val st = _uiState.value
+        val target = st.selectedPlanet ?: return
+        val (ok, msg) = SimEngine.boostMutation(st.world, target)
+        audioEngine.playSfx(if (ok) PlanetSfx.BRANCH_CHOSEN else PlanetSfx.CHOICE)
+        if (ok) triggerVfx(PlanetVfxType.BIO_BLOOM, target)
+        showEventBanner(msg)
+    }
+
+    fun bioBalanceSelectedPlanet() {
+        val st = _uiState.value
+        val target = st.selectedPlanet ?: return
+        val (ok, msg) = SimEngine.bioClimaticBalance(st.world, target)
+        audioEngine.playSfx(if (ok) PlanetSfx.STABILIZE else PlanetSfx.CHOICE)
+        if (ok) triggerVfx(PlanetVfxType.WATER, target)
+        showEventBanner(msg)
+    }
+
+    fun fertilizeSelectedPlanet() {
+        val st = _uiState.value
+        val target = st.selectedPlanet ?: return
+        val (ok, msg) = SimEngine.fertilizeBiosphere(st.world, target)
+        audioEngine.playSfx(if (ok) PlanetSfx.SEED_LIFE else PlanetSfx.CHOICE)
+        if (ok) triggerVfx(PlanetVfxType.BIO_BLOOM, target)
+        showEventBanner(msg)
+    }
+
+    fun civicAccordSelectedPlanet() {
+        val st = _uiState.value
+        val target = st.selectedPlanet ?: return
+        val (ok, msg) = SimEngine.civicAccord(st.world, target)
+        audioEngine.playSfx(if (ok) PlanetSfx.CHOICE else PlanetSfx.STABILIZE)
+        if (ok) triggerVfx(PlanetVfxType.SHIELD, target)
+        showEventBanner(msg)
+    }
+
+    fun ecoTransitionSelectedPlanet() {
+        val st = _uiState.value
+        val target = st.selectedPlanet ?: return
+        val (ok, msg) = SimEngine.ecologicalTransition(st.world, target)
+        audioEngine.playSfx(if (ok) PlanetSfx.TECH_UNLOCK else PlanetSfx.CHOICE)
+        if (ok) triggerVfx(PlanetVfxType.BIO_BLOOM, target)
+        showEventBanner(msg)
+    }
+
+    fun symposiumSelectedPlanet() {
+        val st = _uiState.value
+        val target = st.selectedPlanet ?: return
+        val (ok, msg) = SimEngine.scientificSymposium(st.world, target)
+        audioEngine.playSfx(if (ok) PlanetSfx.TECH_UNLOCK else PlanetSfx.CHOICE)
+        if (ok) triggerVfx(PlanetVfxType.SHIELD, target)
+        showEventBanner(msg)
+    }
+
+    fun orbitalClimateSelectedPlanet() {
+        val st = _uiState.value
+        val target = st.selectedPlanet ?: return
+        val (ok, msg) = SimEngine.orbitalClimateCorrection(st.world, target)
+        audioEngine.playSfx(if (ok) PlanetSfx.STABILIZE else PlanetSfx.CHOICE)
+        if (ok) triggerVfx(PlanetVfxType.WATER, target)
+        showEventBanner(msg)
+    }
+
     fun purchaseTech(techId: String) {
         val st = _uiState.value
         val target = st.selectedPlanet ?: return
@@ -530,9 +657,22 @@ class ZeroEpochViewModel : ViewModel() {
         _uiState.update { it.copy(showAddPlanetPicker = false) }
     }
 
-    fun addPlanet(preset: ExoplanetPreset) {
+    fun addPlanet(
+        preset: ExoplanetPreset,
+        sizePreset: PlanetSizePreset = PlanetSizePreset.MEDIUM,
+        moonCount: Int = preset.moonCount,
+        hasRings: Boolean = preset.hasRings,
+        magneticPreset: MagneticPreset = MagneticPreset.MODERATE
+    ) {
         val st = _uiState.value
-        val added = SimEngine.addExoplanet(st.world, preset)
+        val added = SimEngine.addExoplanet(
+            state = st.world,
+            preset = preset,
+            sizePreset = sizePreset,
+            moonCount = moonCount,
+            hasRings = hasRings,
+            magneticPreset = magneticPreset
+        )
         if (added == null) {
             showEventBanner("El sistema alcanzó el máximo de 8 cuerpos")
             _uiState.update { it.copy(showAddPlanetPicker = false) }
@@ -549,7 +689,7 @@ class ZeroEpochViewModel : ViewModel() {
                 revision = it.revision + 1
             )
         }
-        showEventBanner("Añadido ${added.name} (${preset.label}) en órbita ${String.format(Locale.US, "%.2f", added.distanceAu)} AU")
+        showEventBanner("Añadido ${added.name} (${preset.label} · ${sizePreset.label})")
     }
 
     fun strikeMeteorSelectedPlanet() {

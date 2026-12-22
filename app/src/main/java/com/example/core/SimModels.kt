@@ -36,6 +36,48 @@ object SimConstants {
     }
 }
 
+enum class PlanetSizePreset(
+    val id: String,
+    val label: String,
+    val radiusMult: Double,
+    val gravityMult: Double,
+    val thermalInertiaMult: Double,
+    val atmRetention: Double
+) {
+    SMALL("SMALL", "Pequeño", 0.80, 0.72, 0.82, 0.80),
+    MEDIUM("MEDIUM", "Mediano", 1.00, 1.00, 1.00, 1.00),
+    LARGE("LARGE", "Gigante", 1.24, 1.38, 1.28, 1.24);
+
+    companion object {
+        fun fromId(id: String?): PlanetSizePreset =
+            entries.firstOrNull { it.id == id } ?: MEDIUM
+    }
+}
+
+enum class MagneticPreset(
+    val id: String,
+    val label: String,
+    val baseField: Double,
+    val summary: String
+) {
+    WEAK("WEAK", "Débil", 24.0, "Tormentas solares y fuga atmosférica"),
+    MODERATE("MODERATE", "Moderado", 68.0, "Escudo equilibrado contra radiación"),
+    STRONG("STRONG", "Intenso", 92.0, "Auroras intensas y coraza magnética");
+
+    companion object {
+        fun fromId(id: String?): MagneticPreset =
+            entries.firstOrNull { it.id == id } ?: MODERATE
+    }
+}
+
+data class VitalSummary(
+    val badge: String,
+    val level: Int, // 0=Próspero, 1=Estable, 2=En Riesgo, 3=Crítico, 4=Inerte
+    val bottleneck: String,
+    val clockEon: String,
+    val clockDate: String
+)
+
 enum class StarPreset(
     val id: String,
     val label: String,
@@ -489,6 +531,8 @@ data class PlanetData(
     var greenhouse: Double = 0.85,
     var thermalInertia: Double = 1.1,
     var exoplanetType: String = "ROCKY",
+    var sizePreset: String = PlanetSizePreset.MEDIUM.id,
+    var magneticPreset: String = MagneticPreset.MODERATE.id,
     var isMoon: Boolean = false,
     var hasRings: Boolean = false,
     var moonCount: Int = 0,
@@ -502,7 +546,7 @@ data class PlanetData(
     var lifeArchetype: String = "Sin vida",
     var civStage: String = "Estéril",
     var civSubtype: String = "Ninguno",
-    // Fase 5: Escalera evolutiva profunda de 13 etapas (0..12)
+    // Escalera evolutiva profunda de 13 etapas (0..12)
     // 0=Estéril, 1=Química Prebiótica, 2=Microbiana, 3=Multicelular, 4=Flora,
     // 5=Fauna, 6=Paleolítica, 7=Agrícola, 8=Clásica, 9=Industrial,
     // 10=Digital, 11=Espacial, 12=Interplanetaria
@@ -510,6 +554,8 @@ data class PlanetData(
     var peakCivRank: Int = 0,
     var stageProgress: Double = 0.0,     // 0..100 para el próximo escalón
     var geologicalAgeMya: Double = 0.0,  // Millones de años acumulados
+    var clockEon: String = "Eón Hádico",
+    var clockDate: String = "4,500 M.a.",
     var statusTag: String = "Inerte",
     var lastCause: String = "",
     var prevPopulation: Double = 0.0,
@@ -526,7 +572,7 @@ data class PlanetData(
     var satellites: Int = 0,
     var ships: Int = 0,
     var lifeSeeded: Boolean = false,
-    var dilemmaCooldown: Int = 10,
+    var dilemmaCooldown: Int = 12,
     var pendingDilemmaId: String? = null,
     var decisionsMade: Int = 0,
     var biomass: Double = 0.0,
@@ -570,12 +616,14 @@ data class PlanetData(
         "greenhouse" to SimConstants.clampf(SimConstants.safeDouble(greenhouse, 0.0), 0.0, 5.0),
         "thermal_inertia" to SimConstants.clampf(SimConstants.safeDouble(thermalInertia, 1.0), 0.05, 5.0),
         "exoplanet_type" to exoplanetType,
+        "size_preset" to sizePreset,
+        "magnetic_preset" to magneticPreset,
         "is_moon" to isMoon,
         "has_rings" to hasRings,
         "moon_count" to moonCount.coerceIn(0, 4),
         "orbit_angle" to SimConstants.safeDouble(orbitAngle, 0.0),
         "radius_rel" to SimConstants.clampf(SimConstants.safeDouble(radiusRel, 1.0), 0.6, 1.65),
-        "gravity" to SimConstants.clampf(SimConstants.safeDouble(gravity, 1.0), 0.2, 3.5),
+        "gravity" to SimConstants.clampf(SimConstants.safeDouble(gravity, 1.0), 0.2, 3.8),
         "atmosphere" to SimConstants.clampf(SimConstants.safeDouble(atmosphere, 1.0), 0.0, 3.0),
         "water_resources" to SimConstants.clampf(SimConstants.safeDouble(waterResources, 50.0), 0.0, 100.0),
         "stability" to SimConstants.clampf(SimConstants.safeDouble(stability, 80.0), 0.0, 100.0),
@@ -587,6 +635,8 @@ data class PlanetData(
         "peak_civ_rank" to peakCivRank,
         "stage_progress" to SimConstants.clampf(stageProgress, 0.0, 100.0),
         "geological_age_mya" to max(geologicalAgeMya, 0.0),
+        "clock_eon" to clockEon,
+        "clock_date" to clockDate,
         "status_tag" to statusTag,
         "last_cause" to lastCause,
         "oxygen_pct" to SimConstants.clampf(oxygenPct, 0.0, 45.0),
@@ -634,12 +684,14 @@ data class PlanetData(
                 greenhouse = SimConstants.clampf(SimConstants.safeDouble(d["greenhouse"], 0.0), 0.0, 5.0),
                 thermalInertia = SimConstants.clampf(SimConstants.safeDouble(d["thermal_inertia"], 1.0), 0.05, 5.0),
                 exoplanetType = d["exoplanet_type"]?.toString() ?: "ROCKY",
+                sizePreset = d["size_preset"]?.toString() ?: PlanetSizePreset.MEDIUM.id,
+                magneticPreset = d["magnetic_preset"]?.toString() ?: MagneticPreset.MODERATE.id,
                 isMoon = d["is_moon"] as? Boolean ?: false,
                 hasRings = d["has_rings"] as? Boolean ?: false,
                 moonCount = SimConstants.safeDouble(d["moon_count"], 0.0).toInt().coerceIn(0, 4),
                 orbitAngle = SimConstants.safeDouble(d["orbit_angle"], 0.0),
                 radiusRel = SimConstants.clampf(SimConstants.safeDouble(d["radius_rel"], 1.0), 0.6, 1.65),
-                gravity = SimConstants.clampf(SimConstants.safeDouble(d["gravity"], 1.0), 0.2, 3.5),
+                gravity = SimConstants.clampf(SimConstants.safeDouble(d["gravity"], 1.0), 0.2, 3.8),
                 atmosphere = SimConstants.clampf(SimConstants.safeDouble(d["atmosphere"], 1.0), 0.0, 3.0),
                 waterResources = SimConstants.clampf(SimConstants.safeDouble(d["water_resources"], 50.0), 0.0, 100.0),
                 stability = SimConstants.clampf(SimConstants.safeDouble(d["stability"], 80.0), 0.0, 100.0),
@@ -651,6 +703,8 @@ data class PlanetData(
                 peakCivRank = SimConstants.safeDouble(d["peak_civ_rank"], 0.0).toInt().coerceIn(0, SimConstants.MAX_STAGE_RANK),
                 stageProgress = SimConstants.clampf(SimConstants.safeDouble(d["stage_progress"], 0.0), 0.0, 100.0),
                 geologicalAgeMya = max(SimConstants.safeDouble(d["geological_age_mya"], 0.0), 0.0),
+                clockEon = d["clock_eon"]?.toString() ?: "Eón Hádico",
+                clockDate = d["clock_date"]?.toString() ?: "4,500 M.a.",
                 statusTag = d["status_tag"]?.toString() ?: "Inerte",
                 lastCause = d["last_cause"]?.toString() ?: "",
                 oxygenPct = SimConstants.clampf(SimConstants.safeDouble(d["oxygen_pct"], 1.0), 0.0, 45.0),
