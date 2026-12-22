@@ -35,6 +35,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Air
@@ -98,17 +100,20 @@ import com.example.core.ExoplanetPreset
 import com.example.core.MagneticPreset
 import com.example.core.PlanetData
 import com.example.core.PlanetSizePreset
+import com.example.core.SimCivilization
 import com.example.core.SimEngine
 import com.example.core.SimFormat
 import com.example.core.SimTechTree
 import com.example.core.StarData
 import com.example.core.StarPreset
 import com.example.core.VitalSummary
+import com.example.core.WeaponType
 import com.example.ui.AppTab
 import com.example.ui.InspectorTab
 import com.example.ui.SimSpeed
 import com.example.ui.ViewMode
 import com.example.ui.ZeroEpochUiState
+import com.example.ui.components.CivilizationTab
 import com.example.ui.components.DilemmaOverlay
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassSegmentPill
@@ -177,6 +182,15 @@ fun SandboxScreen(
     onPurchaseTech: (String) -> Unit,
     onAscendMilestone: () -> Unit = {},
     onEvolveSpecies: (String) -> Unit = {},
+    onAdoptDoctrine: (String) -> Unit = {},
+    onFoundCity: () -> Unit = {},
+    onConstructBuilding: (String) -> Unit = {},
+    onContactNeighbor: (String) -> Unit = {},
+    onTradeNeighbor: (String) -> Unit = {},
+    onExchangeTechNeighbor: (String) -> Unit = {},
+    onAllianceNeighbor: (String) -> Unit = {},
+    onDeclareWarNeighbor: (String) -> Unit = {},
+    onLaunchWeapon: (String, WeaponType) -> Unit = { _, _ -> },
     onOpenAddPlanet: () -> Unit,
     onDismissAddPlanet: () -> Unit,
     onAddPlanet: (ExoplanetPreset, PlanetSizePreset, Int, Boolean, MagneticPreset) -> Unit,
@@ -222,6 +236,8 @@ fun SandboxScreen(
                 meteorTick = uiState.meteorTick,
                 eclipseFlashTick = uiState.eclipseFlashTick,
                 onSelectBody = onSelectBody,
+                dysonSegments = uiState.world.dysonSegments,
+                activeStrikes = uiState.world.activeStrikes,
                 horizontalBias = canvasBias
             )
         }
@@ -327,6 +343,18 @@ fun SandboxScreen(
                             StatusPill(
                                 text = "Sist. ${uiState.world.systemIndex}",
                                 accent = HydroTeal
+                            )
+                        }
+                        if (uiState.world.dysonSegments > 0) {
+                            StatusPill(
+                                text = "Dyson ${uiState.world.dysonSegments}/12",
+                                accent = SolarAmber
+                            )
+                        }
+                        if (!planet.isPlayerControlled) {
+                            StatusPill(
+                                text = "IA · ${SimCivilization.aiPersonalityLabel(planet.aiPersonality)}",
+                                accent = VioletDebt
                             )
                         }
                         if (isPaused && uiState.activeDilemma == null) {
@@ -632,7 +660,7 @@ fun SandboxScreen(
                             }
                         }
 
-                        // 3 pestañas amplias tipo cápsula: Clima · Evolución · Mundo
+                        // 4 pestañas tipo cápsula: Acciones · Evolución · Civilización · Mundo
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -640,13 +668,14 @@ fun SandboxScreen(
                                 .background(CosmicVoid.copy(alpha = 0.55f))
                                 .border(1.dp, CosmicGlassHairline, RoundedCornerShape(50))
                                 .padding(3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             InspectorTab.entries.forEach { tab ->
                                 val active = uiState.inspectorTab == tab
                                 val tabAccent = when (tab) {
                                     InspectorTab.CLIMATE -> OrbitalCyan
                                     InspectorTab.EVOLUTION -> BioEmerald
+                                    InspectorTab.CIVILIZATION -> HydroTeal
                                     InspectorTab.WORLD -> SolarAmber
                                 }
                                 GlassSegmentPill(
@@ -654,7 +683,7 @@ fun SandboxScreen(
                                     selected = active,
                                     accent = tabAccent,
                                     onClick = { onSelectInspectorTab(tab) },
-                                    horizontalPadding = 6.dp,
+                                    horizontalPadding = 4.dp,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("inspector_tab_${tab.name.lowercase()}")
@@ -668,26 +697,20 @@ fun SandboxScreen(
                                 .fillMaxWidth()
                                 .weight(1f)
                         ) {
+                            val playerHomeId = uiState.world.planets.firstOrNull { it.isPlayerControlled }?.id ?: "planet_1"
                             when (uiState.inspectorTab) {
                                 InspectorTab.CLIMATE -> StageActionsTab(
                                     planet = planet,
                                     vital = vital,
+                                    playerHomeId = playerHomeId,
+                                    onSelectBody = onSelectBody,
                                     onThermalCalibrate = onThermalCalibrate,
-                                    onTectonicFault = onTectonicFault,
-                                    onMagneticPulse = onMagneticPulse,
-                                    onAddWater = onAddWater,
-                                    onEnrichAtmosphere = onEnrichAtmosphere,
-                                    onStabilize = onStabilize,
                                     onSeedLife = onSeedLife,
                                     onDiversifyNiche = onDiversifyNiche,
-                                    onReinforceGenomes = onReinforceGenomes,
-                                    onBoostMutation = onBoostMutation,
-                                    onBioBalance = onBioBalance,
-                                    onFertilizeBiosphere = onFertilizeBiosphere,
                                     onCivicAccord = onCivicAccord,
                                     onEcoTransition = onEcoTransition,
-                                    onSymposium = onSymposium,
-                                    onOrbitalClimate = onOrbitalClimate
+                                    onOpenEvolutionTab = { onSelectInspectorTab(InspectorTab.EVOLUTION) },
+                                    onOpenCivilizationTab = { onSelectInspectorTab(InspectorTab.CIVILIZATION) }
                                 )
                                 InspectorTab.EVOLUTION -> TechTreeTab(
                                     planet = planet,
@@ -695,6 +718,20 @@ fun SandboxScreen(
                                     onDiversifyNiche = onDiversifyNiche,
                                     onReinforceGenomes = onReinforceGenomes,
                                     onEvolveSpecies = onEvolveSpecies
+                                )
+                                InspectorTab.CIVILIZATION -> CivilizationTab(
+                                    world = uiState.world,
+                                    planet = planet,
+                                    onAdoptDoctrine = onAdoptDoctrine,
+                                    onFoundCity = onFoundCity,
+                                    onConstructBuilding = onConstructBuilding,
+                                    onContactNeighbor = onContactNeighbor,
+                                    onTradeNeighbor = onTradeNeighbor,
+                                    onExchangeTechNeighbor = onExchangeTechNeighbor,
+                                    onAllianceNeighbor = onAllianceNeighbor,
+                                    onDeclareWarNeighbor = onDeclareWarNeighbor,
+                                    onLaunchWeapon = onLaunchWeapon,
+                                    onSelectPlanetBody = onSelectBody
                                 )
                                 InspectorTab.WORLD -> WorldOverviewTab(
                                     star = star,
@@ -954,22 +991,15 @@ fun SandboxScreen(
 private fun StageActionsTab(
     planet: PlanetData,
     vital: VitalSummary,
+    playerHomeId: String,
+    onSelectBody: (String) -> Unit,
     onThermalCalibrate: () -> Unit,
-    onTectonicFault: () -> Unit,
-    onMagneticPulse: () -> Unit,
-    onAddWater: () -> Unit,
-    onEnrichAtmosphere: () -> Unit,
-    onStabilize: () -> Unit,
     onSeedLife: () -> Unit,
     onDiversifyNiche: () -> Unit,
-    onReinforceGenomes: () -> Unit,
-    onBoostMutation: () -> Unit,
-    onBioBalance: () -> Unit,
-    onFertilizeBiosphere: () -> Unit,
     onCivicAccord: () -> Unit,
     onEcoTransition: () -> Unit,
-    onSymposium: () -> Unit,
-    onOrbitalClimate: () -> Unit
+    onOpenEvolutionTab: () -> Unit,
+    onOpenCivilizationTab: () -> Unit
 ) {
     val vitalAccent = when (vital.level) {
         0 -> BioEmerald
@@ -1052,11 +1082,45 @@ private fun StageActionsTab(
             }
         }
 
-        // Proyectos guiados según la etapa actual del planeta
+        if (!planet.isPlayerControlled) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(VioletDebt.copy(alpha = 0.14f))
+                    .border(1.dp, VioletDebt.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "Mundo controlado por IA (${SimCivilization.aiPersonalityLabel(planet.aiPersonality)})",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = VioletDebt
+                )
+                Text(
+                    text = "Usa la pestaña Civilización → Diplomacia para comerciar, aliarte o lanzar ataques orbitales.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary
+                )
+                Button(
+                    onClick = { onSelectBody(playerHomeId) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("return_to_player_planet_btn"),
+                    colors = ButtonDefaults.buttonColors(containerColor = BioEmerald, contentColor = Color(0xFF06101D))
+                ) {
+                    Text("Volver a mi planeta", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            return@Column
+        }
+
+        // Proyectos guiados según la etapa actual del planeta (sin botones gratuitos repetibles)
         when {
             planet.civRank == 0 -> {
                 Text(
-                    text = "PROYECTOS GEOLÓGICOS · PREPARAR HABITABILIDAD",
+                    text = "PREPARAR HABITABILIDAD · ERA 0",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = SolarAmber
                 )
@@ -1076,64 +1140,31 @@ private fun StageActionsTab(
                     Spacer(Modifier.width(6.dp))
                     Text("Chispa Prebiótica (Elegir Linaje)", style = MaterialTheme.typography.labelLarge)
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn(
-                        label = "Equilibrio Termal",
-                        subtitle = "Ajusta T° hacia 15°C",
-                        icon = Icons.Filled.Whatshot,
-                        accent = SolarAmber,
-                        onClick = onThermalCalibrate,
-                        testTag = "action_thermal_calibrate",
-                        modifier = Modifier.weight(1f)
-                    )
-                    PlanetActionBtn(
-                        label = "Falla Tectónica",
-                        subtitle = "Grieta y desgasificación",
-                        icon = Icons.Filled.Layers,
-                        accent = SolarCrimson,
-                        onClick = onTectonicFault,
-                        testTag = "action_tectonic_fault",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn(
-                        label = "Condensar Océanos",
-                        subtitle = "+14% agua líquida",
-                        icon = Icons.Filled.WaterDrop,
-                        accent = OrbitalCyan,
-                        onClick = onAddWater,
-                        testTag = "action_water",
-                        modifier = Modifier.weight(1f)
-                    )
-                    PlanetActionBtn(
-                        label = "Siembra Atmosférica",
-                        subtitle = "+0.20 bar y +O₂",
-                        icon = Icons.Filled.Air,
-                        accent = HydroTeal,
-                        onClick = onEnrichAtmosphere,
-                        testTag = "action_atmosphere",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
                 PlanetActionBtn(
-                    label = "Escudo Magnético",
-                    subtitle = "+14% campo protector y -radiación solar",
-                    icon = Icons.Filled.Shield,
-                    accent = BioEmerald,
-                    onClick = onMagneticPulse,
-                    testTag = "action_magnetic_pulse",
+                    label = "Equilibrio Termal (±12°C)",
+                    subtitle = "Ajusta la temperatura global hacia 15°C",
+                    icon = Icons.Filled.Whatshot,
+                    accent = SolarAmber,
+                    onClick = onThermalCalibrate,
+                    testTag = "action_thermal_calibrate",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                PlanetActionBtn(
+                    label = "Infraestructura en Árbol (Agua · Atm. · Dínamo)",
+                    subtitle = "Desbloquea proyectos geológicos únicos en Evolución",
+                    icon = Icons.Filled.AccountTree,
+                    accent = OrbitalCyan,
+                    onClick = onOpenEvolutionTab,
+                    testTag = "open_infrastructure_tree_btn",
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
             planet.civRank in 1..5 -> {
-                val mutCost = SimFormat.compact(SimEngine.mutationCostFor(planet))
-                val genCost = SimFormat.compact(SimEngine.genomesCostFor(planet))
-                val balCost = SimFormat.compact(SimEngine.bioBalanceCostFor(planet))
-                val fertCost = SimFormat.compact(SimEngine.fertilizeCostFor(planet))
+                val living = planet.species.count { !it.extinct }
+                val nicheLabel = SimFormat.compact(nicheCost.toDouble())
                 Text(
-                    text = "ERA BIOLÓGICA · GESTIÓN DE BIOSFERA",
+                    text = "ERA BIOLÓGICA · ECOSISTEMA EXPONENCIAL",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = BioEmerald
                 )
@@ -1151,35 +1182,36 @@ private fun StageActionsTab(
                 ) {
                     Icon(branchIcon, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    val living = planet.species.count { !it.extinct }
-                    val nicheLabel = SimFormat.compact(nicheCost.toDouble())
                     Text(
-                        text = if (living < 4) "Diversificar Nicho · ${nicheLabel}B" else "Expandir Nichos · ${nicheLabel}B",
+                        text = if (living < 4) "Diversificar Nicho (×5) · ${nicheLabel}B" else "Reforzar Nichos (×5) · ${nicheLabel}B",
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn("Mutación · ${mutCost}B", "+9% madurez y Genoma", Icons.Filled.AutoAwesome, OrbitalCyan, onBoostMutation, "action_mutation", Modifier.weight(1f))
-                    PlanetActionBtn("Genomas · ${genCost}B", "+Refugio y tolerancia", Icons.Filled.Shield, HydroTeal, onReinforceGenomes, "action_genomes", Modifier.weight(1f))
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn("Bio-Clima · ${balCost}B", "Termorregulación viva", Icons.Filled.Whatshot, SolarAmber, onBioBalance, "action_bio_balance", Modifier.weight(1f))
-                    PlanetActionBtn("Fertilizar · ${fertCost}B", "+10% bioma y +O₂", branchIcon, BioEmerald, onFertilizeBiosphere, "action_fertilize", Modifier.weight(1f))
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn("Nutrir Vida", "Impulsa colonia actual", Icons.Filled.WaterDrop, OrbitalCyan, onSeedLife, "action_seed_life", Modifier.weight(1f))
-                    PlanetActionBtn("Escudo Magnético", "-Radiación cósmica", Icons.Filled.Shield, HydroTeal, onMagneticPulse, "action_magnetic_pulse", Modifier.weight(1f))
-                }
+                PlanetActionBtn(
+                    label = "Equilibrio Termal (±12°C)",
+                    subtitle = "Protege la biosfera de olas de frío o calor",
+                    icon = Icons.Filled.Whatshot,
+                    accent = SolarAmber,
+                    onClick = onThermalCalibrate,
+                    testTag = "action_thermal_calibrate",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                PlanetActionBtn(
+                    label = "Evolución e Infraestructura (Árbol)",
+                    subtitle = "Sube adaptaciones, especies y nodos de hito",
+                    icon = Icons.Filled.AccountTree,
+                    accent = OrbitalCyan,
+                    onClick = onOpenEvolutionTab,
+                    testTag = "open_evolution_tree_btn",
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             else -> {
                 val civicCost = SimFormat.compact(SimEngine.civicAccordCostFor(planet))
                 val (ecoBio, ecoCul) = SimEngine.ecoTransitionCostsFor(planet)
-                val symCost = SimFormat.compact(SimEngine.symposiumCostFor(planet))
-                val orbCost = SimFormat.compact(SimEngine.orbitalClimateCostFor(planet))
-                val nicheLabel = SimFormat.compact(nicheCost.toDouble())
                 Text(
-                    text = "CIVILIZACIÓN · SOCIEDAD Y ÓRBITA",
+                    text = "ERA CÍVICA · SOCIEDAD Y ECOSISTEMA",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = OrbitalCyan
                 )
@@ -1197,20 +1229,26 @@ private fun StageActionsTab(
                 ) {
                     Icon(Icons.Filled.Groups, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Pacto Cívico (+Unidad) · ${civicCost}B", style = MaterialTheme.typography.labelLarge)
+                    Text("Pacto Cívico (×5) · ${civicCost}B", style = MaterialTheme.typography.labelLarge)
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn("Eco · ${SimFormat.compact(ecoBio)}B+${SimFormat.compact(ecoCul)}C", "-22% Polución global", branchIcon, BioEmerald, onEcoTransition, "action_eco_transition", Modifier.weight(1f))
-                    PlanetActionBtn("Simposio · ${symCost}B", "Genera Cultura", Icons.Filled.Psychology, SolarAmber, onSymposium, "action_symposium", Modifier.weight(1f))
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn("Órbita Clima · ${orbCost}C", "Corrige T° desde órbita", Icons.Filled.Public, HydroTeal, onOrbitalClimate, "action_orbital_climate", Modifier.weight(1f))
-                    PlanetActionBtn("Nicho · ${nicheLabel}B", "Sostiene ecosistemas", branchIcon, BioEmerald, onDiversifyNiche, "action_diversify_niche", Modifier.weight(1f))
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn("Estabilizar", "-Polución y +Estab.", Icons.Filled.Shield, OrbitalCyan, onStabilize, "action_stabilize", Modifier.weight(1f))
-                    PlanetActionBtn("Escudo Magnético", "Defensa solar orbital", Icons.Filled.AutoAwesome, SolarAmber, onMagneticPulse, "action_magnetic_pulse", Modifier.weight(1f))
-                }
+                PlanetActionBtn(
+                    label = "Transición Ecológica · ${SimFormat.compact(ecoBio)}B+${SimFormat.compact(ecoCul)}C",
+                    subtitle = "-22% Polución y +10% Estabilidad planetaria",
+                    icon = branchIcon,
+                    accent = BioEmerald,
+                    onClick = onEcoTransition,
+                    testTag = "action_eco_transition",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                PlanetActionBtn(
+                    label = "Gestión de Civilización (Cultura, Edificios y Guerra)",
+                    subtitle = "Funda ciudades, estaciones, flotas y Anillo de Dyson",
+                    icon = Icons.Filled.AccountBalance,
+                    accent = HydroTeal,
+                    onClick = onOpenCivilizationTab,
+                    testTag = "open_civilization_tab_btn",
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }

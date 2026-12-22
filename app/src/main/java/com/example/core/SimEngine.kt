@@ -97,15 +97,21 @@ object SimEngine {
         val atmAtten = 1.0 - (SimConstants.clampf(planet.atmosphere, 0.0, 2.0) / 4.2)
         planet.radiation = SimConstants.clampf(baseRad * shieldAtten * atmAtten.coerceAtLeast(0.25), 0.0, 100.0)
 
-        // Física real de tamaño, lunas y anillos:
-        // - Planetas pequeños sin escudo magnético pierden atmósfera gradualmente
-        if (sizePreset == PlanetSizePreset.SMALL && planet.magneticField < 38.0 && planet.atmosphere > 0.25) {
-            planet.atmosphere = SimConstants.clampf(planet.atmosphere - 0.008 * dt, 0.15, 2.8)
+        // Física real y degradación ambiental desafiante:
+        // - Sin magnetosfera sólida o dinamo, el viento solar erosiona lentamente la atmósfera
+        val hasDynamo = planet.unlockedTechs.contains("infra_magnetic_dynamo") ||
+            planet.unlockedTechs.contains("tech_magneto_elevator")
+        if (!hasDynamo && planet.magneticField < 48.0 && planet.atmosphere > 0.14) {
+            val erosion = if (sizePreset == PlanetSizePreset.SMALL || planet.magneticField < 30.0) 0.018 else 0.011
+            planet.atmosphere = SimConstants.clampf(planet.atmosphere - erosion * dt, 0.10, 2.8)
         }
         // - Sin lunas: leve oscilación axial; múltiples lunas: calor de marea leve
-        val axialWobble = if (planet.moonCount == 0 && !planet.isMoon) sin(epochHint * 0.28) * 4.0 else 0.0
+        val axialWobble = if (planet.moonCount == 0 && !planet.isMoon) sin(epochHint * 0.28) * 4.5 else 0.0
         val tidalHeat = if (planet.moonCount >= 2) (planet.moonCount - 1) * 2.2 else 0.0
         val ringShadeAlbedo = if (planet.hasRings) 0.045 else 0.0
+        val hasThermalShield = planet.unlockedTechs.contains("infra_bioclimate") ||
+            planet.unlockedTechs.contains("tech_orbital_mirrors") ||
+            planet.unlockedTechs.contains("tech_clean_geo")
 
         for (cell in planet.cells) {
             val cosLat = max(cos(SimConstants.safeDouble(cell.latitude, 0.0)), 0.0)
@@ -119,6 +125,10 @@ object SimEngine {
             var tempEqRaw = tempGeo + tidalHeat + axialWobble + radTerm + C_GHG * ghg * atmFactor
             if (planet.unlockedTechs.contains("tech_orbital_mirrors")) {
                 tempEqRaw += (288.0 - tempEqRaw) * 0.28
+            } else if (planet.unlockedTechs.contains("infra_bioclimate")) {
+                tempEqRaw += (288.0 - tempEqRaw) * 0.14
+            } else if (planet.civRank >= 1 && !hasThermalShield) {
+                tempEqRaw += sin(epochHint * 0.19) * 2.8
             }
             val tempEq = SimConstants.clampf(
                 if (tempEqRaw.isFinite()) tempEqRaw else tempGeo,
@@ -140,10 +150,16 @@ object SimEngine {
         }
 
         val avgT = planet.avgTemp
+        val hasOceanCycle = planet.unlockedTechs.contains("infra_ocean_cycle")
         if (avgT > 365.0) {
-            planet.waterResources = SimConstants.clampf(planet.waterResources - 1.2 * dt, 0.0, 100.0)
-        } else if (planet.atmosphere >= 0.7 && avgT in 260.0..320.0 && planet.tectonics > 40.0) {
-            planet.waterResources = SimConstants.clampf(planet.waterResources + 0.2 * dt, 0.0, 100.0)
+            val loss = if (hasOceanCycle) 0.65 else 1.25
+            planet.waterResources = SimConstants.clampf(planet.waterResources - loss * dt, 0.0, 100.0)
+        } else if (avgT > 322.0) {
+            val loss = if (hasOceanCycle) 0.18 else 0.42
+            planet.waterResources = SimConstants.clampf(planet.waterResources - loss * dt, 0.0, 100.0)
+        } else if (planet.atmosphere >= 0.7 && avgT in 260.0..320.0 && (planet.tectonics > 40.0 || hasOceanCycle)) {
+            val gain = if (hasOceanCycle) 0.35 else 0.20
+            planet.waterResources = SimConstants.clampf(planet.waterResources + gain * dt, 0.0, 100.0)
         }
 
         if (planet.craters.isNotEmpty()) {
@@ -308,14 +324,19 @@ object SimEngine {
         }
         val radPenalty = if (planet.radiation > 48.0) -((planet.radiation - 48.0) * 0.06).coerceAtMost(2.5) else 0.0
         val polPenalty = if (planet.pollution > 40.0) -((planet.pollution - 40.0) * 0.065) else 0.0
-        val greenBonus = if (planet.activeTraits.contains("Industria Verde")) 0.7 else 0.0
+        val greenBonus = (if (planet.activeTraits.contains("Industria Verde")) 0.7 else 0.0) +
+            (if (planet.culturalDoctrine == "ECOLOGY") 0.45 else 0.0) +
+            (if (planet.culturalDoctrine == "DEFENSE") 0.35 else 0.0)
         val cryoBonus = if (planet.activeTraits.contains("Criosueño") && planet.avgTemp < 255.0) 0.8 else 0.0
-        val techStab = (if (planet.unlockedTechs.contains("bio_membranes")) 0.25 else 0.0) +
-            (if (planet.unlockedTechs.contains("bio_stromatolites")) 0.25 else 0.0) +
-            (if (planet.unlockedTechs.contains("bio_symbiosis")) 0.30 else 0.0) +
-            (if (planet.unlockedTechs.contains("tech_orbital_mirrors")) 0.55 else 0.0) +
-            (if (planet.unlockedTechs.contains("tech_clean_geo")) 0.45 else 0.0)
-        val recovery = if (planet.stability < 74.0 && planet.pollution < 45.0 && planet.radiation < 48.0) 0.55 else 0.12
+        val techStab = (if (planet.unlockedTechs.contains("bio_membranes")) 0.22 else 0.0) +
+            (if (planet.unlockedTechs.contains("bio_stromatolites")) 0.22 else 0.0) +
+            (if (planet.unlockedTechs.contains("bio_symbiosis")) 0.28 else 0.0) +
+            (if (planet.unlockedTechs.contains("infra_genome_vault")) 0.35 else 0.0) +
+            (if (planet.unlockedTechs.contains("tech_orbital_mirrors")) 0.50 else 0.0) +
+            (if (planet.unlockedTechs.contains("tech_clean_geo")) 0.45 else 0.0) +
+            (if (planet.buildings.contains("bld_granary")) 0.35 else 0.0) +
+            (if (planet.buildings.contains("bld_reactor")) 0.35 else 0.0)
+        val recovery = if (planet.stability < 70.0 && planet.pollution < 45.0 && planet.radiation < 48.0) 0.35 else 0.05
 
         if (planet.unlockedTechs.contains("bio_lungs")) {
             planet.pollution = SimConstants.clampf(planet.pollution - 0.55, 0.0, 100.0)
@@ -326,9 +347,15 @@ object SimEngine {
         if (planet.unlockedTechs.contains("tech_clean_geo")) {
             planet.pollution = SimConstants.clampf(planet.pollution - 1.15, 0.0, 100.0)
         }
+        if (planet.buildings.contains("bld_reactor")) {
+            planet.pollution = SimConstants.clampf(planet.pollution - 0.70, 0.0, 100.0)
+        }
+        if (planet.culturalDoctrine == "ECOLOGY") {
+            planet.pollution = SimConstants.clampf(planet.pollution - 0.55, 0.0, 100.0)
+        }
 
         planet.stability = SimConstants.clampf(
-            planet.stability + atmBonus + moonStability - debtPenalty * 0.2 + radPenalty + polPenalty + greenBonus + cryoBonus + techStab + recovery,
+            planet.stability + atmBonus + moonStability - debtPenalty * 0.22 + radPenalty + polPenalty + greenBonus + cryoBonus + techStab + recovery,
             0.0,
             100.0
         )
@@ -410,13 +437,21 @@ object SimEngine {
             val speciesExpoSum = if (livingSpecies.isEmpty()) 1.0 else livingSpecies.sumOf { sp ->
                 when (sp.tierLevel) {
                     1 -> 1.0
-                    2 -> 4.2
-                    3 -> 18.0
-                    4 -> 95.0
-                    else -> 420.0
+                    2 -> 3.0
+                    3 -> 10.0
+                    4 -> 42.0
+                    else -> 160.0
                 }
             }.coerceAtLeast(1.0)
-            val nicheBonus = 1.0 + ((livingSpeciesCount - 1) * 0.25)
+            val nicheBonus = 1.0 + ((livingSpeciesCount - 1) * 0.22)
+            val infraBioMult = if (planet.unlockedTechs.contains("infra_fertilize")) 1.40 else 1.0
+            val docBioMult = if (planet.culturalDoctrine == "ECOLOGY") 1.25 else 1.0
+            val docCulMult = if (planet.culturalDoctrine == "SCIENTIFIC") 1.35 else 1.0
+            val docEneMult = if (planet.culturalDoctrine == "SCIENTIFIC") 1.20 else 1.0
+            val bldBioMult = if (planet.buildings.contains("bld_granary")) 1.45 else 1.0
+            val bldCulMult = (if (planet.buildings.contains("bld_academy")) 1.45 else 1.0) *
+                (1.0 + planet.orbitalStations * 0.35) *
+                (1.0 + planet.cities.size * 0.12)
             val techBio = (if (planet.unlockedTechs.contains("bio_chemosynthesis")) 1.45 else 1.0) *
                 (if (planet.unlockedTechs.contains("bio_photosynthesis")) 1.65 else 1.0) *
                 (if (planet.unlockedTechs.contains("bio_vascular_flora")) 2.10 else 1.0) *
@@ -431,72 +466,76 @@ object SimEngine {
 
             val stageBioMult = when (planet.civRank) {
                 0 -> 0.0
-                1 -> 1.2
-                2 -> 3.4
-                3 -> 11.5
-                4 -> 42.0
-                5 -> 195.0
-                6 -> 640.0
-                7 -> 1850.0
-                8 -> 4900.0
-                9 -> 13000.0
-                10 -> 36000.0
-                11 -> 105000.0
-                else -> 280000.0
+                1 -> 0.28
+                2 -> 0.95
+                3 -> 3.6
+                4 -> 14.5
+                5 -> 58.0
+                6 -> 210.0
+                7 -> 680.0
+                8 -> 2100.0
+                9 -> 6400.0
+                10 -> 19500.0
+                11 -> 58000.0
+                else -> 165000.0
             }
             val stageGenomeMult = when (planet.civRank) {
                 in 0..2 -> 0.0
-                3 -> 1.9
-                4 -> 9.0
-                5 -> 52.0
-                6 -> 165.0
-                7 -> 440.0
-                8 -> 1200.0
-                9 -> 3100.0
-                10 -> 8200.0
-                11 -> 22000.0
-                else -> 58000.0
+                3 -> 0.85
+                4 -> 4.2
+                5 -> 22.0
+                6 -> 85.0
+                7 -> 260.0
+                8 -> 780.0
+                9 -> 2200.0
+                10 -> 6200.0
+                11 -> 17000.0
+                else -> 46000.0
             }
             val stageCultureMult = when (planet.civRank) {
                 in 0..5 -> 0.0
-                6 -> 3.0
-                7 -> 13.0
-                8 -> 58.0
-                9 -> 255.0
-                10 -> 1220.0
-                11 -> 5100.0
-                else -> 20500.0
+                6 -> 1.4
+                7 -> 6.5
+                8 -> 30.0
+                9 -> 135.0
+                10 -> 650.0
+                11 -> 2900.0
+                else -> 12000.0
             }
             val stageEnergyMult = when (planet.civRank) {
                 in 0..9 -> 0.0
-                10 -> 14.0
-                11 -> 88.0
-                else -> 480.0
+                10 -> 6.5
+                11 -> 42.0
+                else -> 240.0
             }
 
-            val envQuality = (planet.stability / 78.0).coerceIn(0.30, 1.40)
+            val envQuality = (planet.stability / 80.0).coerceIn(0.25, 1.35)
             val bioRaw = if (planet.civRank >= 1) {
-                (1.4 + planet.floraLevel * 0.024 + planet.waterResources * 0.010 + speciesExpoSum * 0.12) *
-                    stageBioMult * envQuality * branchBio * techBio * sizeBioMult * moonTideBio * nicheBonus
+                (0.55 + planet.floraLevel * 0.012 + planet.waterResources * 0.005 + speciesExpoSum * 0.04) *
+                    stageBioMult * envQuality * branchBio * techBio * sizeBioMult * moonTideBio *
+                    nicheBonus * infraBioMult * docBioMult * bldBioMult
             } else 0.0
 
             val genomeRaw = if (planet.civRank >= 3) {
                 val dinoBonus = if (planet.unlockedTechs.contains("bio_predation")) 1.55 else 1.0
-                stageGenomeMult * (1.0 + livingSpeciesCount * 0.22 + speciesExpoSum * 0.02) *
-                    branchSci * dinoBonus * envQuality
+                stageGenomeMult * (0.85 + livingSpeciesCount * 0.18 + speciesExpoSum * 0.015) *
+                    branchSci * dinoBonus * envQuality * docBioMult
             } else 0.0
 
             val cultureRaw = if (planet.civRank >= 6) {
-                val decisionBonus = 1.0 + (planet.decisionsMade.coerceAtMost(12) * 0.06)
-                stageCultureMult * (0.75 + planet.societyUnity * 0.006) * decisionBonus *
-                    starPreset.evolutionFactor * branchSci * techSci * (planet.stability / 75.0).coerceIn(0.45, 1.30)
+                val decisionBonus = 1.0 + (planet.decisionsMade.coerceAtMost(12) * 0.05)
+                stageCultureMult * (0.65 + planet.societyUnity * 0.005) * decisionBonus *
+                    starPreset.evolutionFactor * branchSci * techSci * docCulMult * bldCulMult *
+                    (planet.stability / 78.0).coerceIn(0.40, 1.30)
             } else 0.0
 
             val energyRaw = if (planet.civRank >= 10) {
-                val gridBonus = (if (planet.unlockedTechs.contains("tech_planetary_grid")) 1.65 else 1.0) *
-                    (if (planet.unlockedTechs.contains("tech_orbital_mirrors")) 2.10 else 1.0) *
-                    (if (planet.unlockedTechs.contains("tech_fusion_ark")) 2.80 else 1.0)
-                stageEnergyMult * gridBonus * (planet.stability / 78.0).coerceIn(0.40, 1.35)
+                val gridBonus = (if (planet.unlockedTechs.contains("tech_planetary_grid")) 1.55 else 1.0) *
+                    (if (planet.unlockedTechs.contains("tech_orbital_mirrors")) 2.00 else 1.0) *
+                    (if (planet.unlockedTechs.contains("tech_fusion_ark")) 2.50 else 1.0) *
+                    (1.0 + planet.orbitalStations * 0.25) *
+                    (1.0 + state.dysonSegments * 0.65)
+                stageEnergyMult * gridBonus * docEneMult * (planet.stability / 78.0).coerceIn(0.40, 1.35)
             } else 0.0
 
             planet.biomassPerEra = SimConstants.clampf(bioRaw, 0.0, 1e10)
@@ -993,6 +1032,9 @@ object SimEngine {
                 val initCul = maxOf(planet.culture, 30.0)
                 planet.culture = initCul
                 planet.sciencePoints = initCul
+                if (planet.cities.isEmpty()) {
+                    planet.cities.add(CityData("city_${planet.id}_cap", "Cuna Primera", 0.35, 0.16, 1))
+                }
                 val sub = determineCivSubtype(star, planet)
                 "Era $epoch: ¡Despertar Cognitivo en ${planet.name}! Paleolítica ($sub)"
             }
@@ -1121,6 +1163,19 @@ object SimEngine {
             }
         }
 
+        // Progreso autónomo de civilizaciones vecinas IA y estelas orbitales
+        val playerWorld = state.planets.firstOrNull { it.isPlayerControlled } ?: state.planets.firstOrNull()
+        if (playerWorld != null) {
+            SimCivilization.stepAiNeighbors(state, playerWorld, state.epoch)
+            // Incidentes cósmicos súbitos o hallazgos raros (desastres reales o sorpresas con recursos)
+            if (state.epoch >= 12 && state.epoch % 15 == 11 && playerWorld.civRank >= 1 && playerWorld.exoplanetType != ExoplanetPreset.GAS_GIANT.id) {
+                val incidentMsg = SimDilemmas.applyCosmicIncident(state, playerWorld)
+                if (incidentMsg != null && bannerMsg == null) {
+                    bannerMsg = incidentMsg
+                }
+            }
+        }
+
         val beforeCodex = state.codexUnlocked.toSet()
         val codex = evaluateCodex(state)
         val newlyUnlocked = codex.firstOrNull { it.unlocked && !beforeCodex.contains(it.id) }
@@ -1165,7 +1220,8 @@ object SimEngine {
         sizePreset: PlanetSizePreset = PlanetSizePreset.MEDIUM,
         moonCount: Int? = null,
         hasRings: Boolean? = null,
-        magneticPreset: MagneticPreset = MagneticPreset.MODERATE
+        magneticPreset: MagneticPreset = MagneticPreset.MODERATE,
+        neighborCount: Int = 0
     ): WorldState {
         val star = StarData(
             id = "star_sol0",
@@ -1185,6 +1241,7 @@ object SimEngine {
             previousStarType = if (starPreset == StarPreset.OFF) StarPreset.YELLOW.id else starPreset.id,
             starLocked = true,
             boomBustCycles = 0,
+            neighborCount = neighborCount.coerceIn(0, 5),
             globalLog = mutableListOf("Era 0: Sistema creado con ${starPreset.label} (fija)"),
             stars = mutableListOf(star),
             planets = mutableListOf(),
@@ -1204,9 +1261,13 @@ object SimEngine {
             customRings = hasRings,
             magneticPreset = magneticPreset
         )
+        firstPlanet.isPlayerControlled = true
         firstPlanet.addTrait(starPreset.startingTrait)
         firstPlanet.addTrait(firstPlanetPreset.planetTrait)
         state.planets.add(firstPlanet)
+        if (neighborCount > 0) {
+            SimCivilization.spawnNeighborWorlds(state, star, firstPlanet, neighborCount)
+        }
         updateArchetypeAndCivilization(state, star, firstPlanet, logEvents = false)
         appendPlanetEvent(firstPlanet, "Era 0: Nace ${firstPlanet.name} (${firstPlanetPreset.label} · ${sizePreset.label}) bajo ${starPreset.label}.")
         evaluateCodex(state)
@@ -1521,16 +1582,7 @@ object SimEngine {
     // === NUEVOS SUMIDEROS DE BIOMASA Y ACCIONES CONTEXTUALES POR ETAPA ===
 
     fun nicheCostFor(planet: PlanetData): Int {
-        val living = planet.species.count { !it.extinct }
-        val rankScale = when (planet.civRank) {
-            in 0..2 -> 1
-            3 -> 4
-            4 -> 14
-            5 -> 60
-            in 6..8 -> 240
-            else -> 950
-        }
-        return if (living >= 4) 45 * rankScale else (45 + living * 35) * rankScale
+        return (75.0 * 5.0.pow(planet.nichePurchases.toDouble())).coerceAtMost(1e11).toInt()
     }
 
     fun evolveSpeciesTierCost(sp: SpeciesData): Pair<Double, Double> {
@@ -1594,6 +1646,7 @@ object SimEngine {
             return false to "Necesitas ${SimFormat.compact(cost.toDouble())} Biomasa"
         }
         planet.biomass = (planet.biomass - cost).coerceAtLeast(0.0)
+        planet.nichePurchases += 1
 
         if (living >= 4) {
             planet.species.forEach { sp ->
@@ -1737,12 +1790,14 @@ object SimEngine {
         return true to msg
     }
 
-    fun civicAccordCostFor(planet: PlanetData): Double = if (planet.civRank >= 8) 2800.0 else 420.0
+    fun civicAccordCostFor(planet: PlanetData): Double =
+        (600.0 * 5.0.pow(planet.civicPurchases.toDouble())).coerceAtMost(1e11)
 
     fun civicAccord(state: WorldState, planet: PlanetData): Pair<Boolean, String> {
         val bioCost = civicAccordCostFor(planet)
         if (planet.biomass + 0.001 < bioCost) return false to "Necesitas ${SimFormat.compact(bioCost)} Biomasa"
         planet.biomass = (planet.biomass - bioCost).coerceAtLeast(0.0)
+        planet.civicPurchases += 1
         planet.societyUnity = SimConstants.clampf(planet.societyUnity + 14.0, 0.0, 100.0)
         planet.stability = SimConstants.clampf(planet.stability + 8.0, 0.0, 100.0)
         planet.stageProgress = (planet.stageProgress + 6.0).coerceAtMost(100.0)

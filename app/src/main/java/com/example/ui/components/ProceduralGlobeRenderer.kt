@@ -274,6 +274,17 @@ object ProceduralGlobeRenderer {
             }
         }
 
+        val cities = planet.cities.map { ct ->
+            val cl = ct.lon.toFloat()
+            val ca = ct.lat.toFloat()
+            val cx = cos(ca) * sin(cl)
+            val cy = sin(ca)
+            val cz = cos(ca) * cos(cl)
+            FloatArray(4).also {
+                it[0] = cx; it[1] = cy; it[2] = cz; it[3] = ct.level.toFloat()
+            }
+        }
+
         // Precomputar fallas tectónicas/fisuras volcánicas en coordenadas 3D de la esfera
         val scars = planet.tectonicScars.map { sc ->
             val sl = sc.lon.toFloat()
@@ -598,6 +609,26 @@ object ProceduralGlobeRenderer {
                         outR = max(outR, 0.22f * domeGlow)
                         outG = max(outG, 0.96f * domeGlow)
                         outB = max(outB, 0.88f * domeGlow)
+                    }
+                }
+
+                // Metrópolis fundadas explícitamente (siempre visibles como núcleos urbanos luminosos)
+                if (!isGas && cities.isNotEmpty()) {
+                    val nightWeight = ((0.28f - baseNdotL) / 0.55f).coerceIn(0.32f, 1f)
+                    for (ct in cities) {
+                        val dx = wx - ct[0]
+                        val dy = wy - ct[1]
+                        val dz = wz - ct[2]
+                        val d2 = dx * dx + dy * dy + dz * dz
+                        val rad = 0.052f + ct[3] * 0.012f
+                        if (d2 < rad * rad) {
+                            val d = sqrt(d2)
+                            val urbanPin = noise3(wx * 52f + seedShift, wy * 52f, wz * 52f)
+                            val halo = (1f - d / rad).pow(1.4f) * nightWeight * (0.45f + urbanPin * 0.75f)
+                            outR = max(outR, cr * halo * 1.05f)
+                            outG = max(outG, cg * halo * 1.05f)
+                            outB = max(outB, cb * halo * 1.05f)
+                        }
                     }
                 }
 

@@ -4,6 +4,7 @@ import com.example.core.BiomeCell
 import com.example.core.ExoplanetPreset
 import com.example.core.MagneticPreset
 import com.example.core.PlanetSizePreset
+import com.example.core.SimCivilization
 import com.example.core.SimConstants
 import com.example.core.SimDilemmas
 import com.example.core.SimEngine
@@ -13,6 +14,7 @@ import com.example.core.SimTechTree
 import com.example.core.SimTestRunner
 import com.example.core.StarData
 import com.example.core.StarPreset
+import com.example.core.WeaponType
 import com.example.core.WeatherState
 import com.example.core.WorldState
 import org.junit.Assert.assertEquals
@@ -281,9 +283,9 @@ class SimEngineTest {
         val (okMut, _) = SimEngine.boostMutation(worldLarge, pLarge)
         assertTrue(okMut)
 
-        // Catálogo ampliado: 26 nodos y 55+ dilemas únicos
-        assertEquals("Debe haber 26 nodos en el árbol evolutivo y tecnológico", 26, SimTechTree.all.size)
-        assertTrue("Debe haber al menos 55 dilemas únicos (actual=${SimDilemmas.totalCount()})", SimDilemmas.totalCount() >= 55)
+        // Catálogo ampliado: 33 nodos (incluye Infraestructura) y 75+ dilemas únicos
+        assertEquals("Debe haber 33 nodos en el árbol evolutivo, infraestructura y tecnológico", 33, SimTechTree.all.size)
+        assertTrue("Debe haber al menos 75 dilemas únicos (actual=${SimDilemmas.totalCount()})", SimDilemmas.totalCount() >= 75)
 
         // Serialización round-trip preserva personalización física y reloj cósmico
         val restored = WorldState.fromJson(worldLarge.toJson())
@@ -418,5 +420,86 @@ class SimEngineTest {
         assertNotNull(d)
         assertTrue(d!!.targetCondition.isNotBlank())
         assertTrue(d.affectedLifeHint.isNotBlank())
+    }
+
+    @Test
+    fun phase12NeighborsInfrastructureDisastersAndDysonWork() {
+        // 1. Génesis con 4 planetas vecinos IA
+        val world = SimEngine.createGenesisWorld(
+            starPreset = StarPreset.YELLOW,
+            firstPlanetPreset = ExoplanetPreset.ROCKY,
+            distanceAu = 1.0,
+            asMoon = false,
+            neighborCount = 4
+        )
+        assertEquals("Debe crear 1 planeta jugador + 4 vecinos IA", 5, world.planets.size)
+        val player = world.planets.first { it.isPlayerControlled }
+        val ai = world.planets.first { !it.isPlayerControlled }
+        assertTrue("Vecino IA debe tener personalidad asignada", ai.aiPersonality.isNotBlank())
+
+        // 2. Infraestructura única reemplazando botones gratuitos/repetibles
+        val waterBefore = player.waterResources
+        val (okInfra, _) = SimTechTree.purchase(world, player, "infra_water_comets")
+        assertTrue("Infraestructura inicial debe desbloquearse una vez", okInfra)
+        assertTrue("Debe aumentar agua líquida", player.waterResources > waterBefore)
+        val (okDup, _) = SimTechTree.purchase(world, player, "infra_water_comets")
+        assertFalse("Proyecto único no puede comprarse dos veces", okDup)
+
+        // 3. Degradación ambiental desafiante si el campo magnético es débil
+        player.magneticField = 20.0
+        val atmBefore = player.atmosphere
+        repeat(6) { SimEngine.stepClimate(world.stars[0], player, 1.0) }
+        assertTrue("Sin dínamo y con campo débil la atmósfera debe erosionarse", player.atmosphere < atmBefore)
+
+        // 4. Costo exponencial x5 en nichos y pactos cívicos
+        SimEngine.seedLifeOnPlanet(world, player)
+        val cost0 = SimEngine.nicheCostFor(player)
+        player.biomass = cost0 + 10.0
+        assertTrue(SimEngine.diversifySpeciesNiche(world, player).first)
+        val cost1 = SimEngine.nicheCostFor(player)
+        assertEquals("Cada nicho debe multiplicar su costo por 5", cost0 * 5, cost1)
+
+        // 5. Dilemas tempranos (< Etapa 6) NO mencionan Ciencia ni cultura humana
+        repeat(10) {
+            val earlyDilemma = SimDilemmas.pickContextualDilemma(world.stars[0], player)!!
+            val combinedText = earlyDilemma.title + " " + earlyDilemma.narrative + " " + earlyDilemma.choices.joinToString(" ") { it.label + " " + it.summary }
+            assertFalse("Dilema temprano ${earlyDilemma.id} no debe mencionar Ciencia", combinedText.contains("Ciencia", ignoreCase = true))
+            player.seenDilemmaIds.add(earlyDilemma.id)
+        }
+
+        // 6. Civilización: Doctrinas, Ciudades, Estaciones, Anillo de Dyson, Diplomacia y Guerra
+        player.civRank = 11
+        player.biomass = 5_000_000.0
+        player.culture = 500_000.0
+        player.sciencePoints = 500_000.0
+        player.stellarEnergy = 25_000.0
+
+        assertTrue(SimCivilization.adoptDoctrine(world, player, "MERCANTILE").first)
+        assertEquals("MERCANTILE", player.culturalDoctrine)
+        assertTrue(SimCivilization.foundCity(world, player).first)
+        assertTrue(player.cities.isNotEmpty())
+
+        assertTrue(SimCivilization.constructBuilding(world, player, "orb_station").first)
+        assertTrue(SimCivilization.constructBuilding(world, player, "orb_shipyard").first)
+        assertTrue(SimCivilization.constructBuilding(world, player, "orb_dyson").first)
+        assertEquals(1, player.orbitalStations)
+        assertEquals(2, player.combatFleet)
+        assertEquals(1, world.dysonSegments)
+
+        assertTrue(SimCivilization.contactNeighbor(world, player, ai).first)
+        ai.civRank = 8
+        assertTrue(SimCivilization.tradeWithNeighbor(world, player, ai).first)
+        assertTrue(SimCivilization.launchWeapon(world, player, ai, WeaponType.KINETIC_METEOR).first)
+        assertEquals("WAR", ai.diplomacyState)
+        assertTrue(world.activeStrikes.isNotEmpty())
+
+        // 7. Serialización round-trip preserva vecinos, ciudades, edificios, estelas y Dyson
+        val restored = WorldState.fromJson(world.toJson())
+        assertEquals(5, restored.planets.size)
+        assertEquals(1, restored.dysonSegments)
+        assertEquals("MERCANTILE", restored.planets[0].culturalDoctrine)
+        assertEquals(player.cities.size, restored.planets[0].cities.size)
+        assertEquals(1, restored.planets[0].orbitalStations)
+        assertEquals(world.activeStrikes.size, restored.activeStrikes.size)
     }
 }

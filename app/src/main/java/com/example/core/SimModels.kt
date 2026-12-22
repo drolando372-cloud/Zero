@@ -477,6 +477,58 @@ data class StageMilestoneStatus(
     val canAscend: Boolean
 )
 
+data class CityData(
+    val id: String = "",
+    val name: String = "Ciudadela",
+    val lon: Double = 0.0,
+    val lat: Double = 0.0,
+    var level: Int = 1
+) {
+    fun toDict(): Map<String, Any?> = linkedMapOf(
+        "id" to id,
+        "name" to name,
+        "lon" to lon,
+        "lat" to lat,
+        "level" to level
+    )
+
+    companion object {
+        fun fromDict(d: Map<String, Any?>): CityData = CityData(
+            id = d["id"]?.toString() ?: "",
+            name = d["name"]?.toString() ?: "Ciudadela",
+            lon = SimConstants.safeDouble(d["lon"], 0.0),
+            lat = SimConstants.safeDouble(d["lat"], 0.0),
+            level = SimConstants.safeDouble(d["level"], 1.0).toInt().coerceIn(1, 5)
+        )
+    }
+}
+
+data class OrbitalStrike(
+    val id: String = "",
+    val fromPlanetId: String = "",
+    val toPlanetId: String = "",
+    val kind: String = "MISSILE", // FLEET, MISSILE, METEOR, TRADE, WMD
+    var ticksLeft: Int = 3
+) {
+    fun toDict(): Map<String, Any?> = linkedMapOf(
+        "id" to id,
+        "from" to fromPlanetId,
+        "to" to toPlanetId,
+        "kind" to kind,
+        "ticks_left" to ticksLeft
+    )
+
+    companion object {
+        fun fromDict(d: Map<String, Any?>): OrbitalStrike = OrbitalStrike(
+            id = d["id"]?.toString() ?: "",
+            fromPlanetId = d["from"]?.toString() ?: "",
+            toPlanetId = d["to"]?.toString() ?: "",
+            kind = d["kind"]?.toString() ?: "MISSILE",
+            ticksLeft = SimConstants.safeDouble(d["ticks_left"], 2.0).toInt().coerceAtLeast(0)
+        )
+    }
+}
+
 data class CodexMilestone(
     val id: String,
     val title: String,
@@ -689,7 +741,21 @@ data class PlanetData(
     var currentGoalTitle: String = "Prepara el mundo",
     var currentGoalHint: String = "Estabiliza agua y temperatura o pulsa Sembrar Vida",
     var currentGoalProgress: Double = 0.0,
+    var isPlayerControlled: Boolean = true,
+    var aiPersonality: String = "MERCANTILE", // PACIFIST, MERCANTILE, EXPANSIVE, WARLIKE
+    var diplomaticRelation: Int = 55,         // 0..100
+    var diplomacyState: String = "UNCONTACTED", // UNCONTACTED, NEUTRAL, ALLIED, WAR
+    var culturalDoctrine: String = "",
+    var nichePurchases: Int = 0,
+    var civicPurchases: Int = 0,
+    var orbitalStations: Int = 0,
+    var orbitalDefense: Int = 0,
+    var groundDefense: Int = 0,
+    var combatFleet: Int = 0,
+    var attackCooldown: Int = 0,
     val unlockedTechs: MutableList<String> = mutableListOf(),
+    val buildings: MutableList<String> = mutableListOf(),
+    val cities: MutableList<CityData> = mutableListOf(),
     val seenDilemmaIds: MutableList<String> = mutableListOf(),
     val activeTraits: MutableList<String> = mutableListOf(),
     val craters: MutableList<CraterMark> = mutableListOf(),
@@ -773,7 +839,21 @@ data class PlanetData(
         "science_per_era" to max(SimConstants.safeDouble(sciencePerEra, 0.0), 0.0),
         "life_branch_id" to lifeBranchId,
         "life_branch_name" to lifeBranchName,
+        "is_player_controlled" to isPlayerControlled,
+        "ai_personality" to aiPersonality,
+        "diplomatic_relation" to diplomaticRelation.coerceIn(0, 100),
+        "diplomacy_state" to diplomacyState,
+        "cultural_doctrine" to culturalDoctrine,
+        "niche_purchases" to nichePurchases.coerceAtLeast(0),
+        "civic_purchases" to civicPurchases.coerceAtLeast(0),
+        "orbital_stations" to orbitalStations.coerceIn(0, 8),
+        "orbital_defense" to orbitalDefense.coerceIn(0, 10),
+        "ground_defense" to groundDefense.coerceIn(0, 10),
+        "combat_fleet" to combatFleet.coerceIn(0, 24),
+        "attack_cooldown" to attackCooldown.coerceAtLeast(0),
         "unlocked_techs" to unlockedTechs.toList(),
+        "buildings" to buildings.toList(),
+        "cities" to cities.map { it.toDict() },
         "seen_dilemma_ids" to seenDilemmaIds.toList(),
         "active_traits" to activeTraits.toList(),
         "craters" to craters.map { it.toDict() },
@@ -789,6 +869,7 @@ data class PlanetData(
             val rawSpecies = d["species"] as? List<*> ?: emptyList<Any>()
             val rawCraters = d["craters"] as? List<*> ?: emptyList<Any>()
             val rawScars = d["tectonic_scars"] as? List<*> ?: emptyList<Any>()
+            val rawCities = d["cities"] as? List<*> ?: emptyList<Any>()
             return PlanetData(
                 id = d["id"]?.toString() ?: "",
                 name = d["name"]?.toString() ?: "",
@@ -849,7 +930,21 @@ data class PlanetData(
                 sciencePerEra = max(SimConstants.safeDouble(d["science_per_era"], 0.0), 0.0),
                 lifeBranchId = d["life_branch_id"]?.toString() ?: "",
                 lifeBranchName = d["life_branch_name"]?.toString() ?: "Sin definir",
+                isPlayerControlled = d["is_player_controlled"] as? Boolean ?: true,
+                aiPersonality = d["ai_personality"]?.toString() ?: "MERCANTILE",
+                diplomaticRelation = SimConstants.safeDouble(d["diplomatic_relation"], 55.0).toInt().coerceIn(0, 100),
+                diplomacyState = d["diplomacy_state"]?.toString() ?: "UNCONTACTED",
+                culturalDoctrine = d["cultural_doctrine"]?.toString() ?: "",
+                nichePurchases = SimConstants.safeDouble(d["niche_purchases"], 0.0).toInt().coerceAtLeast(0),
+                civicPurchases = SimConstants.safeDouble(d["civic_purchases"], 0.0).toInt().coerceAtLeast(0),
+                orbitalStations = SimConstants.safeDouble(d["orbital_stations"], 0.0).toInt().coerceIn(0, 8),
+                orbitalDefense = SimConstants.safeDouble(d["orbital_defense"], 0.0).toInt().coerceIn(0, 10),
+                groundDefense = SimConstants.safeDouble(d["ground_defense"], 0.0).toInt().coerceIn(0, 10),
+                combatFleet = SimConstants.safeDouble(d["combat_fleet"], 0.0).toInt().coerceIn(0, 24),
+                attackCooldown = SimConstants.safeDouble(d["attack_cooldown"], 0.0).toInt().coerceAtLeast(0),
                 unlockedTechs = SimConstants.safeStringList(d["unlocked_techs"]),
+                buildings = SimConstants.safeStringList(d["buildings"]),
+                cities = rawCities.mapNotNull { (it as? Map<String, Any?>)?.let(CityData::fromDict) }.toMutableList(),
                 seenDilemmaIds = SimConstants.safeStringList(d["seen_dilemma_ids"]),
                 activeTraits = SimConstants.safeStringList(d["active_traits"]),
                 craters = rawCraters.mapNotNull { (it as? Map<String, Any?>)?.let(CraterMark::fromDict) }.toMutableList(),
@@ -912,6 +1007,8 @@ data class WorldState(
     var epoch: Int = 0,
     var systemIndex: Int = 1,
     var nextPlanetIndex: Int = 2,
+    var neighborCount: Int = 2,
+    var dysonSegments: Int = 0,
     var previousStarType: String = "YELLOW",
     var starLocked: Boolean = true,
     var boomBustCycles: Int = 0,
@@ -919,6 +1016,7 @@ data class WorldState(
     val globalLog: MutableList<String> = mutableListOf(),
     val stars: MutableList<StarData> = mutableListOf(),
     val planets: MutableList<PlanetData> = mutableListOf(),
+    val activeStrikes: MutableList<OrbitalStrike> = mutableListOf(),
     val history: MutableList<EpochSnapshot> = mutableListOf()
 ) {
     fun toDict(): Map<String, Any?> = linkedMapOf(
@@ -926,6 +1024,8 @@ data class WorldState(
         "epoch" to epoch,
         "system_index" to systemIndex,
         "next_planet_index" to nextPlanetIndex,
+        "neighbor_count" to neighborCount.coerceIn(0, 5),
+        "dyson_segments" to dysonSegments.coerceIn(0, 12),
         "previous_star_type" to previousStarType,
         "star_locked" to starLocked,
         "boom_bust_cycles" to boomBustCycles,
@@ -933,6 +1033,7 @@ data class WorldState(
         "global_log" to globalLog.toList(),
         "stars" to stars.map { it.toDict() },
         "planets" to planets.map { it.toDict() },
+        "active_strikes" to activeStrikes.map { it.toDict() },
         "history" to history.map { it.toDict() }
     )
 
@@ -943,11 +1044,14 @@ data class WorldState(
             val rawStars = d["stars"] as? List<*> ?: emptyList<Any>()
             val rawPlanets = d["planets"] as? List<*> ?: emptyList<Any>()
             val rawHistory = d["history"] as? List<*> ?: emptyList<Any>()
+            val rawStrikes = d["active_strikes"] as? List<*> ?: emptyList<Any>()
             return WorldState(
                 seedValue = SimConstants.safeDouble(d["seed_value"], 42077.0).toInt(),
                 epoch = SimConstants.safeDouble(d["epoch"], 0.0).toInt(),
                 systemIndex = SimConstants.safeDouble(d["system_index"], 1.0).toInt().coerceAtLeast(1),
                 nextPlanetIndex = SimConstants.safeDouble(d["next_planet_index"], 2.0).toInt().coerceAtLeast(1),
+                neighborCount = SimConstants.safeDouble(d["neighbor_count"], 2.0).toInt().coerceIn(0, 5),
+                dysonSegments = SimConstants.safeDouble(d["dyson_segments"], 0.0).toInt().coerceIn(0, 12),
                 previousStarType = d["previous_star_type"]?.toString() ?: "YELLOW",
                 starLocked = d["star_locked"] as? Boolean ?: true,
                 boomBustCycles = SimConstants.safeDouble(d["boom_bust_cycles"], 0.0).toInt().coerceAtLeast(0),
@@ -955,6 +1059,7 @@ data class WorldState(
                 globalLog = SimConstants.safeStringList(d["global_log"]),
                 stars = rawStars.mapNotNull { (it as? Map<String, Any?>)?.let(StarData::fromDict) }.toMutableList(),
                 planets = rawPlanets.mapNotNull { (it as? Map<String, Any?>)?.let(PlanetData::fromDict) }.toMutableList(),
+                activeStrikes = rawStrikes.mapNotNull { (it as? Map<String, Any?>)?.let(OrbitalStrike::fromDict) }.toMutableList(),
                 history = rawHistory.mapNotNull { (it as? Map<String, Any?>)?.let(EpochSnapshot::fromDict) }.toMutableList()
             )
         }

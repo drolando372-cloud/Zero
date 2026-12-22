@@ -105,6 +105,7 @@ private fun ZeroEpochApp(viewModel: ZeroEpochViewModel) {
                 onSelectMoons = { viewModel.setGenesisMoons(it) },
                 onToggleRings = { viewModel.setGenesisHasRings(it) },
                 onSelectMagnetic = { viewModel.setGenesisMagnetic(it) },
+                onSelectNeighbors = { viewModel.setGenesisNeighbors(it) },
                 onStartEraZero = { viewModel.confirmGenesis() },
                 onLoadSaved = { viewModel.loadWorldJson(context) }
             )
@@ -180,6 +181,15 @@ private fun TabContent(
                 onPurchaseTech = { viewModel.purchaseTech(it) },
                 onAscendMilestone = { viewModel.ascendStageSelectedPlanet() },
                 onEvolveSpecies = { viewModel.evolveSpeciesSelectedPlanet(it) },
+                onAdoptDoctrine = { viewModel.adoptDoctrine(it) },
+                onFoundCity = { viewModel.foundCity() },
+                onConstructBuilding = { viewModel.constructBuilding(it) },
+                onContactNeighbor = { viewModel.contactNeighbor(it) },
+                onTradeNeighbor = { viewModel.tradeNeighbor(it) },
+                onExchangeTechNeighbor = { viewModel.exchangeTechNeighbor(it) },
+                onAllianceNeighbor = { viewModel.allianceNeighbor(it) },
+                onDeclareWarNeighbor = { viewModel.declareWarNeighbor(it) },
+                onLaunchWeapon = { targetId, weapon -> viewModel.launchWeaponOnNeighbor(targetId, weapon) },
                 onOpenAddPlanet = { viewModel.openAddPlanetPicker() },
                 onDismissAddPlanet = { viewModel.dismissAddPlanetPicker() },
                 onAddPlanet = { preset, size, moons, rings, mag ->

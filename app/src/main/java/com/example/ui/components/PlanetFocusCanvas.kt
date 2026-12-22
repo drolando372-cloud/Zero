@@ -72,7 +72,10 @@ enum class PlanetVfxType {
     TECTONIC_RIFT,
     VOLCANIC_PLUME,
     SOLAR_FLARE,
-    ATMOSPHERE_WAVE
+    ATMOSPHERE_WAVE,
+    MYSTERY_BEAM,
+    WAR_STRIKE,
+    DYSON_SURGE
 }
 
 private data class DustMote(
@@ -198,6 +201,7 @@ fun PlanetFocusCanvas(
         var lastCraters = -1
         var lastScars = -1
         var lastSpecies = -1
+        var lastCities = -1
 
         while (true) {
             val wSnap = latestWeather
@@ -218,7 +222,8 @@ fun PlanetFocusCanvas(
                 pSnap.civRank != lastRank ||
                 pSnap.craters.size != lastCraters ||
                 pSnap.tectonicScars.size != lastScars ||
-                pSnap.species.size != lastSpecies
+                pSnap.species.size != lastSpecies ||
+                pSnap.cities.size != lastCities
 
             if (needsRender) {
                 val target = if (useFront) backBitmap else frontBitmap
@@ -246,6 +251,7 @@ fun PlanetFocusCanvas(
                 lastCraters = pSnap.craters.size
                 lastScars = pSnap.tectonicScars.size
                 lastSpecies = pSnap.species.size
+                lastCities = pSnap.cities.size
             }
 
             val idle = currentPaused && abs(manualSpinVelocity) < 0.01f
@@ -417,13 +423,14 @@ fun PlanetFocusCanvas(
                     )
                 }
 
-                // 7. Anillos delanteros y lunas en primer plano
+                // 7. Anillos delanteros, lunas en primer plano y ciudades activas con punticos vivos
                 if (planet.hasRings) {
                     drawPlanetRing(cx, cy, planetRadius, frontHalf = true, planet = planet)
                 }
                 drawNaturalMoons(cx, cy, planetRadius, planet, timeSec, frontHalf = true)
+                drawSurfaceCitiesAndActivity(cx, cy, planetRadius, planet, spin, timeSec)
 
-                // 8. Artefactos tecnológicos orbitales
+                // 8. Artefactos tecnológicos orbitales (satélites, estaciones, defensas y flota)
                 drawOrbitalCraft(cx, cy, planetRadius, planet, timeSec)
 
                 // 9. VFX dinámicos de acciones y decisiones
@@ -646,6 +653,129 @@ private fun DrawScope.drawOrbitalCraft(cx: Float, cy: Float, r: Float, planet: P
         }
         drawPath(ship, color = Color.White)
     }
+
+    // Estaciones espaciales modulares visibles en órbita
+    val stationCount = planet.orbitalStations.coerceIn(0, 6)
+    for (st in 0 until stationCount) {
+        val ox = r * (1.28f + (st % 2) * 0.14f)
+        val oy = r * (0.48f + (st % 3) * 0.12f)
+        val ang = timeSec * (0.34f + st * 0.08f) + st * 1.25f
+        val sx = cx + cos(ang) * ox
+        val sy = cy + sin(ang) * oy
+        if (st == 0) {
+            drawOval(
+                color = SolarAmber.copy(alpha = 0.16f),
+                topLeft = Offset(cx - ox, cy - oy),
+                size = Size(ox * 2f, oy * 2f),
+                style = Stroke(width = 1.2f)
+            )
+        }
+        // Silueta de estación: anillo + paneles solares + núcleo brillante
+        drawCircle(color = OrbitalCyan.copy(alpha = 0.85f), radius = 6.5f, center = Offset(sx, sy), style = Stroke(width = 1.8f))
+        drawLine(SolarAmber, Offset(sx - 10f, sy), Offset(sx + 10f, sy), strokeWidth = 2.2f, cap = StrokeCap.Round)
+        drawCircle(Color.White, radius = 2.8f, center = Offset(sx, sy))
+    }
+
+    // Plataformas de defensa orbital
+    val defNodes = planet.orbitalDefense.coerceIn(0, 8)
+    if (defNodes > 0) {
+        for (d in 0 until defNodes) {
+            val ang = timeSec * 0.65f + d * (2f * PI.toFloat() / defNodes)
+            val dx = cx + cos(ang) * r * 1.19f
+            val dy = cy + sin(ang) * r * 0.94f
+            drawCircle(BioEmerald.copy(alpha = 0.85f), radius = 3.2f, center = Offset(dx, dy))
+            drawCircle(BioEmerald.copy(alpha = 0.28f), radius = 6.5f, center = Offset(dx, dy))
+        }
+    }
+
+    // Flota de combate construida en astilleros orbitales
+    val fleetShips = planet.combatFleet.coerceIn(0, 12)
+    for (f in 0 until fleetShips) {
+        val ox = r * (1.42f + (f % 3) * 0.11f)
+        val oy = r * (0.68f + (f % 2) * 0.18f)
+        val ang = -timeSec * (0.72f + (f % 4) * 0.11f) + f * 0.92f
+        val fx = cx + cos(ang) * ox
+        val fy = cy + sin(ang) * oy
+        val tailX = cx + cos(ang + 0.18f) * ox
+        val tailY = cy + sin(ang + 0.18f) * oy
+        drawLine(
+            brush = Brush.linearGradient(listOf(SolarCrimson.copy(alpha = 0.85f), Color.Transparent), Offset(fx, fy), Offset(tailX, tailY)),
+            start = Offset(fx, fy),
+            end = Offset(tailX, tailY),
+            strokeWidth = 2.6f,
+            cap = StrokeCap.Round
+        )
+        drawCircle(Color(0xFFFDE68A), radius = 3.0f, center = Offset(fx, fy))
+    }
+}
+
+private fun DrawScope.drawSurfaceCitiesAndActivity(
+    cx: Float,
+    cy: Float,
+    r: Float,
+    planet: PlanetData,
+    spin: Float,
+    timeSec: Float
+) {
+    if (planet.cities.isEmpty()) return
+    val tiltAngle = if (!planet.isMoon && planet.moonCount == 0) {
+        0.14f + 0.08f * sin(timeSec * 0.45f)
+    } else {
+        0.09f
+    }
+    val cosTilt = cos(tiltAngle)
+    val sinTilt = sin(tiltAngle)
+    val cosS = cos(spin)
+    val sinS = sin(spin)
+
+    for ((idx, city) in planet.cities.withIndex()) {
+        val cl = city.lon.toFloat()
+        val ca = city.lat.toFloat()
+        val wx = cos(ca) * sin(cl)
+        val wy = sin(ca)
+        val wz = cos(ca) * cos(cl)
+
+        // Proyección inversa exacta de ProceduralGlobeRenderer
+        val nx = wx * cosS - wz * sinS
+        val tz = wx * sinS + wz * cosS
+        val ny = wy * cosTilt + tz * sinTilt
+        val nz = -wy * sinTilt + tz * cosTilt
+
+        if (nz > 0.12f) {
+            val sx = cx + nx * r * 0.96f
+            val sy = cy + ny * r * 0.96f
+            val pulse = 0.8f + 0.2f * sin(timeSec * 3.0f + idx)
+            val cityColor = if (planet.civRank >= 10) OrbitalCyan else SolarAmber
+            drawCircle(
+                color = cityColor.copy(alpha = 0.30f * pulse),
+                radius = 9f + city.level * 1.4f,
+                center = Offset(sx, sy)
+            )
+            drawCircle(
+                color = cityColor.copy(alpha = 0.92f),
+                radius = 3.6f,
+                center = Offset(sx, sy)
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.90f),
+                radius = 1.6f,
+                center = Offset(sx, sy)
+            )
+            // Punticos activos de ciudadanos / vehículos alrededor de la ciudad
+            val dotCount = (3 + city.level).coerceIn(3, 7)
+            for (d in 0 until dotCount) {
+                val a = timeSec * (1.2f + d * 0.35f) + d * 1.45f + idx
+                val dist = (5.5f + (d % 3) * 3.2f) * nz.coerceIn(0.4f, 1f)
+                val dx = sx + cos(a) * dist
+                val dy = sy + sin(a) * dist * 0.72f
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.80f),
+                    radius = 1.35f,
+                    center = Offset(dx, dy)
+                )
+            }
+        }
+    }
 }
 
 private fun DrawScope.drawActionVfx(
@@ -775,6 +905,32 @@ private fun DrawScope.drawActionVfx(
         PlanetVfxType.WARM -> drawCircle(SolarAmber.copy(alpha = (1f - p) * 0.72f), r * (0.84f + p * 0.46f), Offset(cx, cy), style = Stroke(6f * (1f - p) + 1.5f))
         PlanetVfxType.COOL -> drawCircle(PolarIce.copy(alpha = (1f - p) * 0.78f), r * (0.88f + p * 0.42f), Offset(cx, cy), style = Stroke(6f * (1f - p) + 1.5f))
         PlanetVfxType.SHIELD -> drawCircle(HydroTeal.copy(alpha = (1f - p) * 0.76f), r * (1.06f + p * 0.26f), Offset(cx, cy), style = Stroke(5.5f * (1f - p) + 1.5f))
+        PlanetVfxType.MYSTERY_BEAM -> {
+            val fade = (1f - p).coerceIn(0f, 1f)
+            drawLine(
+                brush = Brush.linearGradient(listOf(Color.Transparent, OrbitalCyan.copy(alpha = fade * 0.95f), Color.White)),
+                start = Offset(cx, cy - r * 1.65f),
+                end = Offset(cx, cy),
+                strokeWidth = 8f * fade + 2f,
+                cap = StrokeCap.Round
+            )
+            drawCircle(OrbitalCyan.copy(alpha = fade * 0.75f), r * (0.18f + p * 0.65f), Offset(cx, cy), style = Stroke(4.5f * fade + 1f))
+        }
+        PlanetVfxType.WAR_STRIKE -> {
+            val fade = (1f - p).coerceIn(0f, 1f)
+            for (k in 0 until 4) {
+                val a = k * 0.9f + 0.4f
+                val sx = cx + cos(a) * r * 1.35f * (1f - p * 0.7f)
+                val sy = cy + sin(a) * r * 0.95f * (1f - p * 0.7f)
+                drawLine(SolarCrimson.copy(alpha = fade), Offset(sx, sy), Offset(cx, cy), strokeWidth = 3.2f, cap = StrokeCap.Round)
+            }
+            drawCircle(SolarCrimson.copy(alpha = fade * 0.85f), r * (0.45f + p * 0.65f), Offset(cx, cy), style = Stroke(5.5f * fade + 1.5f))
+        }
+        PlanetVfxType.DYSON_SURGE -> {
+            val fade = (1f - p).coerceIn(0f, 1f)
+            drawCircle(SolarAmber.copy(alpha = fade * 0.82f), r * (1.02f + p * 0.48f), Offset(cx, cy), style = Stroke(6.5f * fade + 2f))
+            drawCircle(Color.White.copy(alpha = fade * 0.55f), r * (0.76f + p * 0.35f), Offset(cx, cy), style = Stroke(2.5f))
+        }
         PlanetVfxType.NONE -> Unit
     }
 }

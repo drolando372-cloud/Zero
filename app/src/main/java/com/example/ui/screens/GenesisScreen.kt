@@ -130,6 +130,7 @@ fun GenesisScreen(
     onSelectMoons: (Int) -> Unit,
     onToggleRings: (Boolean) -> Unit,
     onSelectMagnetic: (MagneticPreset) -> Unit,
+    onSelectNeighbors: (Int) -> Unit,
     onStartEraZero: () -> Unit,
     onLoadSaved: () -> Unit,
     modifier: Modifier = Modifier
@@ -244,13 +245,15 @@ fun GenesisScreen(
                         moons = uiState.genesisMoons,
                         hasRings = uiState.genesisHasRings,
                         magnetic = uiState.genesisMagnetic,
+                        neighbors = uiState.genesisNeighbors,
                         onSelect = onSelectPlanet,
                         onDistanceChange = onDistanceChange,
                         onToggleAsMoon = onToggleAsMoon,
                         onSelectSize = onSelectSize,
                         onSelectMoons = onSelectMoons,
                         onToggleRings = onToggleRings,
-                        onSelectMagnetic = onSelectMagnetic
+                        onSelectMagnetic = onSelectMagnetic,
+                        onSelectNeighbors = onSelectNeighbors
                     )
                 }
             }
@@ -522,13 +525,15 @@ private fun FirstWorldStep(
     moons: Int,
     hasRings: Boolean,
     magnetic: MagneticPreset,
+    neighbors: Int,
     onSelect: (ExoplanetPreset) -> Unit,
     onDistanceChange: (Double) -> Unit,
     onToggleAsMoon: (Boolean) -> Unit,
     onSelectSize: (PlanetSizePreset) -> Unit,
     onSelectMoons: (Int) -> Unit,
     onToggleRings: (Boolean) -> Unit,
-    onSelectMagnetic: (MagneticPreset) -> Unit
+    onSelectMagnetic: (MagneticPreset) -> Unit,
+    onSelectNeighbors: (Int) -> Unit
 ) {
     val (hzIn, hzOut) = SimEngine.habitableZoneAu(star.targetLum)
     val inHz = hzOut > 0.0 && distanceAu in hzIn..hzOut
@@ -894,6 +899,27 @@ private fun FirstWorldStep(
                                 modifier = Modifier.testTag("genesis_as_moon_switch"),
                                 colors = SwitchDefaults.colors(checkedThumbColor = OrbitalCyan, checkedTrackColor = OrbitalCyan.copy(alpha = 0.35f))
                             )
+                        }
+                    }
+
+                    // Planetas vecinos controlados por IA (1..5)
+                    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = "Planetas vecinos IA en el sistema ($neighbors)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = BioEmerald
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            for (n in 1..5) {
+                                GenesisOptionChip(
+                                    label = "$n",
+                                    selected = neighbors == n,
+                                    accent = BioEmerald,
+                                    onClick = { onSelectNeighbors(n) },
+                                    testTag = "genesis_neighbors_$n",
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }

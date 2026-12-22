@@ -88,11 +88,11 @@ fun TechTreeTab(
     onEvolveSpecies: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val infraUnlocked = SimTechTree.infrastructureNodes.count { planet.unlockedTechs.contains(it.id) }
     val bioUnlocked = SimTechTree.biologyNodes.count { planet.unlockedTechs.contains(it.id) }
     val techUnlocked = SimTechTree.techNodes.count { planet.unlockedTechs.contains(it.id) }
     val livingSpecies = planet.species.filter { !it.extinct }
     val nicheCost = SimEngine.nicheCostFor(planet)
-    val genomeActionCost = SimEngine.genomesCostFor(planet)
     val planetType = planet.exoplanetType
     val branch = SimLifeBranches.getById(planet.lifeBranchId)
     val branchColor = branch?.let { Color(it.floraRgb.first, it.floraRgb.second, it.floraRgb.third) }
@@ -104,10 +104,12 @@ fun TechTreeTab(
     val defaultSelectedId = remember(planet.id, planet.civRank, planet.unlockedTechs.size) {
         SimTechTree.all.firstOrNull { !planet.unlockedTechs.contains(it.id) && SimTechTree.canUnlock(planet, it) }?.id
             ?: SimTechTree.all.firstOrNull { !planet.unlockedTechs.contains(it.id) && planet.civRank >= it.minCivRank }?.id
-            ?: if (planet.civRank < 6) SimTechTree.biologyNodes.first().id else SimTechTree.techNodes.first().id
+            ?: if (planet.civRank < 1) SimTechTree.infrastructureNodes.first().id
+            else if (planet.civRank < 6) SimTechTree.biologyNodes.first().id
+            else SimTechTree.techNodes.first().id
     }
     var selectedTechId by remember(planet.id) { mutableStateOf(defaultSelectedId) }
-    val selectedTech = SimTechTree.getById(selectedTechId) ?: SimTechTree.biologyNodes.first()
+    val selectedTech = SimTechTree.getById(selectedTechId) ?: SimTechTree.infrastructureNodes.first()
     val availCulture = maxOf(planet.culture, planet.sciencePoints)
     val availCultureRate = maxOf(planet.culturePerEra, planet.sciencePerEra)
 
@@ -250,17 +252,17 @@ fun TechTreeTab(
                         color = SolarAmber
                     )
                     Text(
+                        text = "• Infraestructura: proyectos únicos para océanos, atmósfera y escudo magnético.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                    Text(
                         text = "• Cadena: Biomasa (E1+) → Genoma (E3+) → Cultura (E6+) → Energía Estelar (E10+).",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextSecondary
                     )
                     Text(
-                        text = "• Especies y Nichos: evoluciona cada especie (Microbio → Alga → Flora → Dinosaurio) para multiplicar tu producción exponencial.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary
-                    )
-                    Text(
-                        text = "• Hito Obligatorio: ninguna etapa sube sola al 100%. Desbloquea el nodo clave y paga el Hito arriba para avanzar.",
+                        text = "• Hito Obligatorio: ninguna etapa sube sola al 100%. Evoluciona su nodo y paga el Hito arriba.",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextSecondary
                     )
@@ -302,7 +304,7 @@ fun TechTreeTab(
                                 color = HydroTeal
                             )
                         }
-                        StatusPill(text = "+25% exp./nicho", accent = BioEmerald)
+                        StatusPill(text = "Costo ×5/compra", accent = BioEmerald)
                     }
 
                     if (livingSpecies.isNotEmpty()) {
@@ -317,54 +319,28 @@ fun TechTreeTab(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Button(
+                        onClick = onDiversifyNiche,
+                        enabled = planet.biomass + 0.001 >= nicheCost,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .height(38.dp)
+                            .testTag("niche_diversify_button"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BioEmerald,
+                            contentColor = Color(0xFF06101D),
+                            disabledContainerColor = CosmicOutline.copy(alpha = 0.30f),
+                            disabledContentColor = TextMuted
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
                     ) {
-                        Button(
-                            onClick = onDiversifyNiche,
-                            enabled = planet.biomass + 0.001 >= nicheCost,
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .height(36.dp)
-                                .testTag("niche_diversify_button"),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = BioEmerald,
-                                contentColor = Color(0xFF06101D),
-                                disabledContainerColor = CosmicOutline.copy(alpha = 0.30f),
-                                disabledContentColor = TextMuted
-                            ),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                        ) {
-                            Text(
-                                text = if (livingSpecies.size < 4) "Nicho · ${SimFormat.compact(nicheCost.toDouble())}B" else "Expandir · ${SimFormat.compact(nicheCost.toDouble())}B",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                maxLines = 1
-                            )
-                        }
-                        Button(
-                            onClick = onReinforceGenomes,
-                            enabled = planet.biomass + 0.001 >= genomeActionCost,
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .height(36.dp)
-                                .testTag("niche_reinforce_button"),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = HydroTeal,
-                                contentColor = Color(0xFF06101D),
-                                disabledContainerColor = CosmicOutline.copy(alpha = 0.30f),
-                                disabledContentColor = TextMuted
-                            ),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                        ) {
-                            Text(
-                                text = "Genomas · ${SimFormat.compact(genomeActionCost)}B",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                maxLines = 1
-                            )
-                        }
+                        Text(
+                            text = if (livingSpecies.size < 4) "Diversificar Nicho (+25% prod.) · ${SimFormat.compact(nicheCost.toDouble())}B"
+                            else "Reforzar Nichos (×5) · ${SimFormat.compact(nicheCost.toDouble())}B",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1
+                        )
                     }
                 }
             }
@@ -380,7 +356,25 @@ fun TechTreeTab(
                 )
             }
 
+            item(key = "infra_branch_graph") {
+                PhaseHeader(
+                    title = ProgressionPhase.INFRASTRUCTURE.label,
+                    subtitle = "Proyectos únicos de terraformación y clima",
+                    countText = "$infraUnlocked/${SimTechTree.infrastructureNodes.size}",
+                    accent = SolarAmber
+                )
+                Spacer(Modifier.height(4.dp))
+                ConnectedBranchGraph(
+                    nodes = SimTechTree.infrastructureNodes,
+                    planet = planet,
+                    selectedId = selectedTech.id,
+                    accent = SolarAmber,
+                    onSelect = { selectedTechId = it }
+                )
+            }
+
             item(key = "bio_branch_graph") {
+                Spacer(Modifier.height(4.dp))
                 PhaseHeader(
                     title = ProgressionPhase.BIOLOGY.label,
                     subtitle = "Toca un nodo para ver detalle y evolucionar",
@@ -416,7 +410,25 @@ fun TechTreeTab(
             }
         } else {
             // 5B. VISTA DE LISTA COMPLETA
+            item(key = "header_infrastructure") {
+                PhaseHeader(
+                    title = ProgressionPhase.INFRASTRUCTURE.label,
+                    subtitle = ProgressionPhase.INFRASTRUCTURE.subtitle,
+                    countText = "$infraUnlocked/${SimTechTree.infrastructureNodes.size}",
+                    accent = SolarAmber
+                )
+            }
+
+            items(SimTechTree.infrastructureNodes, key = { it.id }) { node ->
+                EvolutionNodeCard(
+                    planet = planet,
+                    tech = node,
+                    onPurchase = { onPurchaseTech(node.id) }
+                )
+            }
+
             item(key = "header_biology") {
+                Spacer(Modifier.height(2.dp))
                 PhaseHeader(
                     title = ProgressionPhase.BIOLOGY.label,
                     subtitle = ProgressionPhase.BIOLOGY.subtitle,
@@ -457,7 +469,7 @@ fun TechTreeTab(
                     ) {
                         Icon(Icons.Filled.Lock, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(16.dp))
                         Text(
-                            text = "Las tecnologías y Ciencia despiertan en la Etapa Paleolítica (Etapa 6).",
+                            text = "Las tecnologías y Cultura despiertan en la Etapa Paleolítica (Etapa 6).",
                             style = MaterialTheme.typography.labelSmall,
                             color = SolarAmber
                         )
@@ -768,6 +780,7 @@ private fun EvolutionNodeCard(
     val canBuy = lockReason == null && !unlocked
 
     val accent = when {
+        tech.phase == ProgressionPhase.INFRASTRUCTURE -> SolarAmber
         tech.phase == ProgressionPhase.BIOLOGY -> BioEmerald
         tech.category == TechCategory.CLIMATE -> SolarAmber
         tech.category == TechCategory.BIOSPHERE -> HydroTeal
@@ -859,6 +872,13 @@ private fun EvolutionNodeCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
+                if (tech.biomassCost == 0.0 && tech.genomeCost == 0.0 && tech.cultureCost == 0.0 && tech.energyCost == 0.0) {
+                    Text(
+                        text = "Proyecto único",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = SolarAmber
+                    )
+                }
                 if (tech.biomassCost > 0.0) {
                     val hasBio = planet.biomass + 0.001 >= tech.biomassCost
                     Text(
@@ -926,7 +946,11 @@ private fun EvolutionNodeCard(
                 ) {
                     Spacer(Modifier.width(1.dp))
                     Text(
-                        text = if (tech.phase == ProgressionPhase.BIOLOGY) "Evolucionar" else "Investigar",
+                        text = when (tech.phase) {
+                            ProgressionPhase.INFRASTRUCTURE -> "Construir"
+                            ProgressionPhase.BIOLOGY -> "Evolucionar"
+                            ProgressionPhase.TECHNOLOGY -> "Investigar"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1
                     )

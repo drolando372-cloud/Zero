@@ -1,6 +1,7 @@
 package com.example.core
 
 enum class ProgressionPhase(val label: String, val subtitle: String) {
+    INFRASTRUCTURE("Infraestructura", "Terraformación y defensas · Etapas 0–5"),
     BIOLOGY("Evolución Biológica", "Biomasa y Genoma · Etapas 1–5"),
     TECHNOLOGY("Civilización y Cosmos", "Cultura y Energía Estelar · Etapas 6–12")
 }
@@ -35,6 +36,110 @@ data class PlanetaryTech(
  */
 object SimTechTree {
     val all: List<PlanetaryTech> = listOf(
+        // === FASE 0: INFRAESTRUCTURA PLANETARIA (Reemplaza botones repetibles, 7 nodos únicos) ===
+        PlanetaryTech(
+            id = "infra_water_comets",
+            name = "Captura Cometaria de Agua",
+            phase = ProgressionPhase.INFRASTRUCTURE,
+            category = TechCategory.CLIMATE,
+            tier = 0,
+            minCivRank = 0,
+            biomassCost = 0.0,
+            genomeCost = 0.0,
+            cultureCost = 0.0,
+            energyCost = 0.0,
+            effectSummary = "Proyecto geológico único: +16% Agua líquida, +0.06 bar Atmósfera.",
+            visualImpact = "Impactos hídricos y nuevos mares"
+        ),
+        PlanetaryTech(
+            id = "infra_tectonic_outgas",
+            name = "Desgasificación del Manto",
+            phase = ProgressionPhase.INFRASTRUCTURE,
+            category = TechCategory.CLIMATE,
+            tier = 0,
+            minCivRank = 0,
+            biomassCost = 0.0,
+            genomeCost = 0.0,
+            cultureCost = 0.0,
+            energyCost = 0.0,
+            effectSummary = "Proyecto geológico único: +0.24 bar Atmósfera y +12% Tectónica.",
+            visualImpact = "Grieta tectónica y velo atmosférico"
+        ),
+        PlanetaryTech(
+            id = "infra_magnetic_dynamo",
+            name = "Dínamo Magnetosférica",
+            phase = ProgressionPhase.INFRASTRUCTURE,
+            category = TechCategory.CLIMATE,
+            tier = 0,
+            minCivRank = 0,
+            biomassCost = 0.0,
+            genomeCost = 0.0,
+            cultureCost = 0.0,
+            energyCost = 0.0,
+            effectSummary = "Proyecto geológico único: +20% Escudo Magnético y frena erosión solar.",
+            visualImpact = "Auroras polares y escudo azul"
+        ),
+        PlanetaryTech(
+            id = "infra_ocean_cycle",
+            name = "Ciclo Hidrológico Estable",
+            phase = ProgressionPhase.INFRASTRUCTURE,
+            category = TechCategory.CLIMATE,
+            tier = 2,
+            minCivRank = 2,
+            biomassCost = 420.0,
+            genomeCost = 0.0,
+            cultureCost = 0.0,
+            energyCost = 0.0,
+            effectSummary = "+12% Agua retenida y reduce 50% la evaporación por calor.",
+            visualImpact = "Nubes estables y lluvias constantes",
+            requiresId = "infra_water_comets"
+        ),
+        PlanetaryTech(
+            id = "infra_bioclimate",
+            name = "Termorregulación Orgánica",
+            phase = ProgressionPhase.INFRASTRUCTURE,
+            category = TechCategory.BIOSPHERE,
+            tier = 3,
+            minCivRank = 3,
+            biomassCost = 1600.0,
+            genomeCost = 80.0,
+            cultureCost = 0.0,
+            energyCost = 0.0,
+            effectSummary = "Templa el clima (-/+10°C hacia 15°C) y frena la deriva térmica.",
+            visualImpact = "Equilibrio térmico biosférico",
+            requiresId = "infra_tectonic_outgas"
+        ),
+        PlanetaryTech(
+            id = "infra_fertilize",
+            name = "Ciclo Mineral de Nutrientes",
+            phase = ProgressionPhase.INFRASTRUCTURE,
+            category = TechCategory.BIOSPHERE,
+            tier = 4,
+            minCivRank = 4,
+            biomassCost = 6800.0,
+            genomeCost = 320.0,
+            cultureCost = 0.0,
+            energyCost = 0.0,
+            effectSummary = "+14% Flora, +3.5% O₂ y +40% Biomasa/era permanente.",
+            visualImpact = "Suelos fértiles y costas verdes",
+            requiresId = "infra_ocean_cycle"
+        ),
+        PlanetaryTech(
+            id = "infra_genome_vault",
+            name = "Reservas Genéticas Profundas",
+            phase = ProgressionPhase.INFRASTRUCTURE,
+            category = TechCategory.BIOSPHERE,
+            tier = 5,
+            minCivRank = 5,
+            biomassCost = 28000.0,
+            genomeCost = 1500.0,
+            cultureCost = 0.0,
+            energyCost = 0.0,
+            effectSummary = "+12% Estabilidad y +120 refugio a todas las especies frente a desastres.",
+            visualImpact = "Santuarios subterráneos de vida",
+            requiresId = "infra_bioclimate"
+        ),
+
         // === FASE 1: EVOLUCIÓN BIOLÓGICA (Biomasa + Genoma, Etapas 1–5, 12 nodos) ===
         PlanetaryTech(
             id = "bio_membranes",
@@ -428,6 +533,9 @@ object SimTechTree {
         )
     )
 
+    val infrastructureNodes: List<PlanetaryTech>
+        get() = all.filter { it.phase == ProgressionPhase.INFRASTRUCTURE }
+
     val biologyNodes: List<PlanetaryTech>
         get() = all.filter { it.phase == ProgressionPhase.BIOLOGY }
 
@@ -479,6 +587,44 @@ object SimTechTree {
         planet.unlockedTechs.add(tech.id)
 
         when (tech.id) {
+            "infra_water_comets" -> {
+                planet.waterResources = SimConstants.clampf(planet.waterResources + 16.0, 0.0, 100.0)
+                planet.atmosphere = SimConstants.clampf(planet.atmosphere + 0.06, 0.0, 2.8)
+                planet.stability = SimConstants.clampf(planet.stability + 4.0, 0.0, 100.0)
+                planet.craters.add(CraterMark("inf_w_${state.epoch}", 0.4, -0.25, 0.09, 0))
+            }
+            "infra_tectonic_outgas" -> {
+                SimEngine.triggerTectonicFault(state, planet, volcanic = planet.exoplanetType == ExoplanetPreset.VOLCANIC.id)
+                planet.atmosphere = SimConstants.clampf(planet.atmosphere + 0.24, 0.0, 2.8)
+                planet.tectonics = SimConstants.clampf(planet.tectonics + 12.0, 0.0, 100.0)
+            }
+            "infra_magnetic_dynamo" -> {
+                planet.magneticField = SimConstants.clampf(planet.magneticField + 20.0, 0.0, 100.0)
+                planet.radiation = SimConstants.clampf(planet.radiation * 0.78, 0.0, 100.0)
+                planet.stability = SimConstants.clampf(planet.stability + 6.0, 0.0, 100.0)
+            }
+            "infra_ocean_cycle" -> {
+                planet.waterResources = SimConstants.clampf(planet.waterResources + 12.0, 0.0, 100.0)
+                planet.stability = SimConstants.clampf(planet.stability + 6.0, 0.0, 100.0)
+            }
+            "infra_bioclimate" -> {
+                val delta = (288.0 - planet.avgTemp).coerceIn(-12.0, 12.0)
+                planet.cells.forEach { c -> c.temp = SimConstants.clampf(c.temp + delta, SimConstants.TEMP_MIN, SimConstants.TEMP_MAX) }
+                planet.stability = SimConstants.clampf(planet.stability + 8.0, 0.0, 100.0)
+            }
+            "infra_fertilize" -> {
+                planet.floraLevel = SimConstants.clampf(planet.floraLevel + 14.0, 0.0, 100.0)
+                planet.oxygenPct = SimConstants.clampf(planet.oxygenPct + 3.5, 0.0, 42.0)
+            }
+            "infra_genome_vault" -> {
+                planet.stability = SimConstants.clampf(planet.stability + 12.0, 0.0, 100.0)
+                planet.species.forEach { sp ->
+                    if (!sp.extinct) {
+                        sp.sigma = (sp.sigma + 10.0).coerceAtMost(95.0)
+                        sp.refugeCap = (sp.refugeCap + 120.0).coerceAtMost(800.0)
+                    }
+                }
+            }
             "bio_membranes" -> {
                 planet.stability = SimConstants.clampf(planet.stability + 8.0, 0.0, 100.0)
                 planet.addTrait("Membranas Extremófilas")
@@ -642,10 +788,14 @@ object SimTechTree {
             }
         }
 
-        val tag = if (tech.phase == ProgressionPhase.BIOLOGY) "Biología" else "Cultura"
+        val tag = when (tech.phase) {
+            ProgressionPhase.INFRASTRUCTURE -> "Infraestructura"
+            ProgressionPhase.BIOLOGY -> "Biología"
+            ProgressionPhase.TECHNOLOGY -> "Cultura"
+        }
         val logEntry = "Era ${state.epoch} [$tag]: Desbloqueada «${tech.name}»"
         SimEngine.appendPlanetEvent(planet, logEntry)
         SimEngine.appendGlobalEvent(state, logEntry)
-        return true to "${if (tech.phase == ProgressionPhase.BIOLOGY) "Evolucionada" else "Investigada"}: ${tech.name}"
+        return true to "Desbloqueada: ${tech.name}"
     }
 }

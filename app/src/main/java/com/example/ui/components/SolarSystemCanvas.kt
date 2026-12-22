@@ -44,6 +44,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.ExoplanetPreset
+import com.example.core.OrbitalStrike
 import com.example.core.PlanetData
 import com.example.core.SimEngine
 import com.example.core.StarData
@@ -79,6 +80,8 @@ fun SolarSystemCanvas(
     meteorTick: Int,
     eclipseFlashTick: Int,
     onSelectBody: (String) -> Unit,
+    dysonSegments: Int = 0,
+    activeStrikes: List<OrbitalStrike> = emptyList(),
     horizontalBias: Float = 0.50f,
     modifier: Modifier = Modifier
 ) {
@@ -369,6 +372,30 @@ fun SolarSystemCanvas(
                 center = Offset(cx, cy)
             )
 
+            // Anillo de Dyson dorado rodeando la estrella (1..12 segmentos visibles)
+            val segs = dysonSegments.coerceIn(0, 12)
+            if (segs > 0) {
+                val dysonR = starRadius + 13.dp.toPx()
+                drawCircle(
+                    color = SolarAmber.copy(alpha = 0.20f),
+                    radius = dysonR,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 1.4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 6f), 0f))
+                )
+                for (d in 0 until segs) {
+                    val startDeg = (simTimeSec * 22.0 + d * 30.0).toFloat() % 360f
+                    drawArc(
+                        color = SolarAmberGlow,
+                        startAngle = startDeg,
+                        sweepAngle = 20f,
+                        useCenter = false,
+                        topLeft = Offset(cx - dysonR, cy - dysonR),
+                        size = Size(dysonR * 2f, dysonR * 2f),
+                        style = Stroke(width = 3.8f, cap = StrokeCap.Round)
+                    )
+                }
+            }
+
             // Planetas con sombreado direccional día/noche, anillos y lunas
             planets.forEach { planet ->
                 val orbitR = auToRadius(planet.distanceAu)
@@ -469,12 +496,32 @@ fun SolarSystemCanvas(
                     )
                 }
 
-                // Satélite dorado si alcanzó Civilización
-                if (planet.civStage == "Civilización") {
+                // Satélite, estación espacial o flota visible junto al planeta
+                if (planet.civRank >= 10 || planet.orbitalStations > 0) {
                     val satAng = simTimeSec * 1.55 + planet.orbitAngle
-                    val sx = px + cos(satAng).toFloat() * (actualR + 4.5.dp.toPx())
-                    val sy = py + sin(satAng).toFloat() * (actualR + 4.5.dp.toPx())
-                    drawCircle(color = SolarAmberGlow, radius = 2.8.dp.toPx(), center = Offset(sx, sy))
+                    val sx = px + cos(satAng).toFloat() * (actualR + 4.8.dp.toPx())
+                    val sy = py + sin(satAng).toFloat() * (actualR + 4.8.dp.toPx())
+                    drawCircle(color = SolarAmberGlow, radius = if (planet.orbitalStations > 0) 3.4.dp.toPx() else 2.6.dp.toPx(), center = Offset(sx, sy))
+                }
+                if (planet.combatFleet > 0) {
+                    val flAng = -simTimeSec * 1.25 + planet.orbitAngle * 1.7
+                    val fx = px + cos(flAng).toFloat() * (actualR + 7.2.dp.toPx())
+                    val fy = py + sin(flAng).toFloat() * (actualR + 7.2.dp.toPx())
+                    drawCircle(color = SolarCrimson, radius = 2.5.dp.toPx(), center = Offset(fx, fy))
+                }
+                // Halo diplomático en mundos vecinos IA
+                if (!planet.isPlayerControlled && planet.diplomacyState != "UNCONTACTED") {
+                    val dipColor = when (planet.diplomacyState) {
+                        "ALLIED" -> BioEmerald
+                        "WAR" -> SolarCrimson
+                        else -> SolarAmber
+                    }
+                    drawCircle(
+                        color = dipColor.copy(alpha = 0.62f),
+                        radius = actualR + 4.2.dp.toPx(),
+                        center = pos,
+                        style = Stroke(width = 1.6f)
+                    )
                 }
 
                 // Destello y onda de choque por meteorito
@@ -508,6 +555,28 @@ fun SolarSystemCanvas(
                     textLayoutResult = measured,
                     topLeft = Offset(px - measured.size.width / 2f, py + actualR + 5.dp.toPx())
                 )
+            }
+
+            // Estelas activas de comercio o guerra orbital entre planetas
+            for (st in activeStrikes) {
+                val pFrom = bodyPositions[st.fromPlanetId]
+                val pTo = bodyPositions[st.toPlanetId]
+                if (pFrom != null && pTo != null) {
+                    val col = when (st.kind) {
+                        "TRADE" -> OrbitalCyan
+                        "METEOR" -> SolarAmber
+                        "WMD" -> VioletDebt
+                        else -> SolarCrimson
+                    }
+                    drawLine(
+                        color = col.copy(alpha = 0.78f),
+                        start = pFrom,
+                        end = pTo,
+                        strokeWidth = if (st.kind == "WMD") 3.4f else 2.2f,
+                        pathEffect = if (st.kind == "TRADE") PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f) else null,
+                        cap = StrokeCap.Round
+                    )
+                }
             }
 
             // Destello suave de eclipse al apagar el sol
