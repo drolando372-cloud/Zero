@@ -43,11 +43,13 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.ExoplanetPreset
 import com.example.core.PlanetData
+import com.example.core.ProgressionPhase
 import com.example.core.SimEngine
 import com.example.core.SimFormat
 import com.example.core.SpeciesData
 import com.example.core.StarData
 import com.example.core.StarPreset
+import com.example.core.TechNode
 import com.example.ui.theme.BioEmerald
 import com.example.ui.theme.CosmicGlassHairline
 import com.example.ui.theme.CosmicOutline
@@ -73,20 +75,78 @@ fun speciesKindLabel(kind: String): String = when (kind) {
     "CRYO" -> "Criovida Glacial"
     "ARID" -> "Especie de Dunas"
     "CIVILIZATION" -> "Especie Cognitiva"
+    "FLOATER" -> "Flotantes de Nubes"
     else -> "Microbiota Basal"
 }
 
 fun speciesCardDrawable(kind: String, planetType: String): Int = when (kind) {
     "ALGAE" -> R.drawable.img_card_algae_reef_1797923437820
     "DINOSAUR" -> R.drawable.img_card_prehistoric_fauna_1797923437470
-    "CIVILIZATION" -> R.drawable.img_card_orbital_ark_1797923438596
-    "FLORA", "ARID" -> R.drawable.img_card_biosphere_forest_1797923438825
-    "CRYO" -> R.drawable.img_card_algae_reef_1797923437820
-    "THERMOPHILE" -> R.drawable.img_card_prehistoric_fauna_1797923437470
+    "CIVILIZATION" -> if (planetType == ExoplanetPreset.GAS_GIANT.id) {
+        R.drawable.img_card_cloud_city_dyson_1797969359789
+    } else {
+        R.drawable.img_card_orbital_ark_1797923438596
+    }
+    "FLORA" -> R.drawable.img_card_biosphere_forest_1797923438825
+    "ARID" -> R.drawable.img_card_arid_oasis_1797969359087
+    "CRYO" -> R.drawable.img_card_cryo_subglacial_1797969359223
+    "THERMOPHILE" -> R.drawable.img_card_volcanic_extremophile_1797969358753
+    "FLOATER" -> R.drawable.img_card_cloud_city_dyson_1797969359789
     else -> when (planetType) {
-        ExoplanetPreset.OCEAN.id, ExoplanetPreset.ICE.id -> R.drawable.img_card_algae_reef_1797923437820
-        ExoplanetPreset.VOLCANIC.id -> R.drawable.img_card_prehistoric_fauna_1797923437470
+        ExoplanetPreset.STERILE.id -> R.drawable.img_card_sterile_core_1797969358375
+        ExoplanetPreset.OCEAN.id -> R.drawable.img_card_algae_reef_1797923437820
+        ExoplanetPreset.ICE.id -> R.drawable.img_card_cryo_subglacial_1797969359223
+        ExoplanetPreset.ARID.id -> R.drawable.img_card_arid_oasis_1797969359087
+        ExoplanetPreset.VOLCANIC.id -> R.drawable.img_card_volcanic_extremophile_1797969358753
+        ExoplanetPreset.GAS_GIANT.id -> R.drawable.img_card_cloud_city_dyson_1797969359789
         else -> R.drawable.img_card_biosphere_forest_1797923438825
+    }
+}
+
+/**
+ * Ilustración temática de fondo para cada tarjeta del árbol de investigación y ramas planetarias.
+ */
+fun techCardDrawable(node: TechNode, planetType: String): Int = when (node.id) {
+    "form_rocky" -> R.drawable.img_card_biosphere_forest_1797923438825
+    "form_ocean" -> R.drawable.img_card_algae_reef_1797923437820
+    "form_arid" -> R.drawable.img_card_arid_oasis_1797969359087
+    "form_ice" -> R.drawable.img_card_cryo_subglacial_1797969359223
+    "form_volcanic" -> R.drawable.img_card_volcanic_extremophile_1797969358753
+    "form_super_earth" -> R.drawable.img_card_prehistoric_fauna_1797923437470
+    "form_gas_giant" -> R.drawable.img_card_cloud_city_dyson_1797969359789
+    else -> when {
+        node.id.contains("dyson", true) || node.id.contains("cloud", true) || node.id.contains("aerostat", true) ||
+            node.id.contains("interstellar", true) || node.id.contains("fusion", true) ->
+            R.drawable.img_card_cloud_city_dyson_1797969359789
+        node.id.contains("cryo", true) || node.id.contains("ice", true) || node.id.contains("glacial", true) ->
+            R.drawable.img_card_cryo_subglacial_1797969359223
+        node.id.contains("volc", true) || node.id.contains("magma", true) || node.id.contains("therm", true) ||
+            node.id.contains("mantle", true) || node.id.contains("tect", true) ->
+            R.drawable.img_card_volcanic_extremophile_1797969358753
+        node.id.contains("arid", true) || node.id.contains("dune", true) || node.id.contains("oasis", true) ||
+            node.id.contains("desert", true) ->
+            R.drawable.img_card_arid_oasis_1797969359087
+        node.id.contains("ocean", true) || node.id.contains("water", true) || node.id.contains("algae", true) ||
+            node.id.contains("reef", true) || node.id.contains("aqua", true) ->
+            R.drawable.img_card_algae_reef_1797923437820
+        node.id.contains("fauna", true) || node.id.contains("predator", true) || node.id.contains("dino", true) ||
+            node.id.contains("neural", true) || node.id.contains("multicell", true) ->
+            R.drawable.img_card_prehistoric_fauna_1797923437470
+        node.id.contains("orbit", true) || node.id.contains("moon", true) || node.id.contains("ring", true) ||
+            node.id.contains("space", true) || node.id.contains("station", true) || node.id.contains("ark", true) ->
+            R.drawable.img_card_orbital_ark_1797923438596
+        node.phase == ProgressionPhase.PLANETARY_FORCES ->
+            if (planetType == ExoplanetPreset.STERILE.id) R.drawable.img_card_sterile_core_1797969358375
+            else R.drawable.img_card_volcanic_extremophile_1797969358753
+        node.phase == ProgressionPhase.SOCIETY -> R.drawable.img_card_orbital_ark_1797923438596
+        else -> when (planetType) {
+            ExoplanetPreset.ICE.id -> R.drawable.img_card_cryo_subglacial_1797969359223
+            ExoplanetPreset.ARID.id -> R.drawable.img_card_arid_oasis_1797969359087
+            ExoplanetPreset.VOLCANIC.id -> R.drawable.img_card_volcanic_extremophile_1797969358753
+            ExoplanetPreset.OCEAN.id -> R.drawable.img_card_algae_reef_1797923437820
+            ExoplanetPreset.GAS_GIANT.id -> R.drawable.img_card_cloud_city_dyson_1797969359789
+            else -> R.drawable.img_card_biosphere_forest_1797923438825
+        }
     }
 }
 
@@ -147,6 +207,7 @@ fun ActivePlanetBadgeCanvas(
 
         // Cuerpo esférico fiel al tipo de planeta
         val (cLight, cDark) = when (planet.exoplanetType) {
+            ExoplanetPreset.STERILE.id -> Color(0xFF9EA4B0) to Color(0xFF282C36)
             ExoplanetPreset.VOLCANIC.id -> Color(0xFFFF7A3B) to Color(0xFF2B1011)
             ExoplanetPreset.ICE.id -> Color(0xFFDFF4FF) to Color(0xFF24496D)
             ExoplanetPreset.OCEAN.id -> Color(0xFF39C9FF) to Color(0xFF0A2E5C)
@@ -496,16 +557,16 @@ fun ConditionImpactCard(
     modifier: Modifier = Modifier
 ) {
     val (title, accent, drawableRes) = when (condition) {
-        "RADIATION" -> Triple("Radiación Estelar y Magnetosfera", SolarAmber, R.drawable.img_card_orbital_ark_1797923438596)
-        "TECTONIC" -> Triple("Tectónica y Fumarolas del Manto", SolarCrimson, R.drawable.img_card_prehistoric_fauna_1797923437470)
-        "COLD" -> Triple("Glaciación y Océano Subglacial", PolarIce, R.drawable.img_card_algae_reef_1797923437820)
+        "RADIATION" -> Triple("Radiación Estelar y Magnetosfera", SolarAmber, R.drawable.img_card_cloud_city_dyson_1797969359789)
+        "TECTONIC" -> Triple("Tectónica y Fumarolas del Manto", SolarCrimson, R.drawable.img_card_volcanic_extremophile_1797969358753)
+        "COLD" -> Triple("Glaciación y Océano Subglacial", PolarIce, R.drawable.img_card_cryo_subglacial_1797969359223)
         "STORM" -> Triple("Mareas, Vientos y Tormentas", OrbitalCyan, R.drawable.img_card_algae_reef_1797923437820)
-        "HEAT" -> Triple("Onda Térmica y Sequía Global", SolarAmber, R.drawable.img_card_biosphere_forest_1797923438825)
-        "METEOR" -> Triple("Órbita, Impactos y Cuerpos Externos", OrbitalCyan, R.drawable.img_card_orbital_ark_1797923438596)
+        "HEAT" -> Triple("Onda Térmica y Sequía Global", SolarAmber, R.drawable.img_card_arid_oasis_1797969359087)
+        "METEOR" -> Triple("Órbita, Impactos y Cuerpos Externos", OrbitalCyan, R.drawable.img_card_sterile_core_1797969358375)
         "POLLUTION" -> Triple("Calidad del Aire y Polución", VioletDebt, R.drawable.img_card_biosphere_forest_1797923438825)
         "BLOOM" -> Triple("Ecosistema Vivo y Especies", BioEmerald, R.drawable.img_card_prehistoric_fauna_1797923437470)
         "SOCIETY" -> Triple("Sociedad, Cultura y Cohesión", HydroTeal, R.drawable.img_card_orbital_ark_1797923438596)
-        else -> Triple("Condición Planetaria Global", OrbitalCyan, R.drawable.img_card_biosphere_forest_1797923438825)
+        else -> Triple("Condición Planetaria Global", OrbitalCyan, R.drawable.img_card_sterile_core_1797969358375)
     }
 
     val livingTop = planet.species.firstOrNull { !it.extinct }

@@ -59,7 +59,8 @@ enum class SimSpeed(val label: String, val multiplier: Float, val intervalMs: Lo
 
 enum class ViewMode(val label: String) {
     PLANET("Planeta"),
-    SYSTEM("Sistema")
+    SYSTEM("Sistema"),
+    GALAXY("Galaxia")
 }
 
 enum class InspectorTab(val label: String) {
@@ -73,8 +74,8 @@ data class ZeroEpochUiState(
     val showGenesis: Boolean = true,
     val genesisStep: Int = 1,
     val genesisStar: StarPreset = StarPreset.YELLOW,
-    val genesisPlanet: ExoplanetPreset = ExoplanetPreset.ROCKY,
-    val genesisDistanceAu: Double = ExoplanetPreset.ROCKY.defaultDistanceAu,
+    val genesisPlanet: ExoplanetPreset = ExoplanetPreset.STERILE,
+    val genesisDistanceAu: Double = ExoplanetPreset.STERILE.defaultDistanceAu,
     val genesisSize: PlanetSizePreset = PlanetSizePreset.MEDIUM,
     val genesisNeighbors: Int = 2,
     val currentTab: AppTab = AppTab.SANDBOX,
@@ -85,7 +86,7 @@ data class ZeroEpochUiState(
     val showSummarySheet: Boolean = false,
     val world: WorldState = SimEngine.createGenesisWorld(
         starPreset = StarPreset.YELLOW,
-        firstPlanetPreset = ExoplanetPreset.ROCKY,
+        firstPlanetPreset = ExoplanetPreset.STERILE,
         distanceAu = 1.0,
         asMoon = false,
         moonCount = 0,
@@ -99,7 +100,7 @@ data class ZeroEpochUiState(
         StarData(),
         SimEngine.createGenesisWorld(
             starPreset = StarPreset.YELLOW,
-            firstPlanetPreset = ExoplanetPreset.ROCKY,
+            firstPlanetPreset = ExoplanetPreset.STERILE,
             distanceAu = 1.0,
             asMoon = false,
             moonCount = 0,
@@ -149,7 +150,7 @@ class ZeroEpochViewModel : ViewModel() {
 
     private val initialWorld = SimEngine.createGenesisWorld(
         starPreset = StarPreset.YELLOW,
-        firstPlanetPreset = ExoplanetPreset.ROCKY,
+        firstPlanetPreset = ExoplanetPreset.STERILE,
         distanceAu = 1.0,
         asMoon = false,
         moonCount = 0,
@@ -221,6 +222,7 @@ class ZeroEpochViewModel : ViewModel() {
             SimSpeed.TWO_X -> 2
             SimSpeed.THREE_X -> 3
         }
+        val hasWar = _uiState.value.world.planets.any { it.diplomacyState == "WAR" }
         PlanetAudioEngine.updateAmbient(
             PlanetAudioEngine.AmbientState(
                 exoplanetType = planet.exoplanetType,
@@ -229,7 +231,8 @@ class ZeroEpochViewModel : ViewModel() {
                 stability = planet.stability,
                 pollution = planet.pollution,
                 speedMultiplier = speedInt,
-                simPaused = speed == SimSpeed.PAUSE
+                simPaused = speed == SimSpeed.PAUSE,
+                atWar = hasWar
             )
         )
     }
@@ -332,7 +335,7 @@ class ZeroEpochViewModel : ViewModel() {
         val st = _uiState.value
         val world = SimEngine.createGenesisWorld(
             starPreset = st.genesisStar,
-            firstPlanetPreset = st.genesisPlanet,
+            firstPlanetPreset = ExoplanetPreset.STERILE,
             distanceAu = st.genesisDistanceAu,
             asMoon = false,
             sizePreset = st.genesisSize,
@@ -371,7 +374,7 @@ class ZeroEpochViewModel : ViewModel() {
         }
         simLoopJob?.cancel()
         PlanetAudioEngine.playSfx(PlanetSfx.STAGE_UP)
-        showEventBanner("Era 0 · ${st.genesisPlanet.label} listo bajo ${st.genesisStar.label}")
+        showEventBanner("Fase 1 · Núcleo Estéril formado bajo ${st.genesisStar.label}")
     }
 
     // --- Tutorial paso a paso (Asesor de Misión) ---
@@ -401,11 +404,36 @@ class ZeroEpochViewModel : ViewModel() {
         _uiState.update { it.copy(showIntroTutorial = false, tutorialShownOnce = true) }
     }
 
+    /**
+     * Avanza el tutorial reactivo cuando el jugador activa realmente el control señalado:
+     * Paso 0: "speed" (poner en marcha el tiempo)
+     * Paso 1: "tree" (abrir el Árbol para elegir forma del planeta)
+     * Paso 2: "facility" (ajustar una instalación gradual)
+     * Paso 3: "system" (explorar el sistema estelar)
+     */
+    fun advanceTutorialIfTarget(tag: String) {
+        val st = _uiState.value
+        if (!st.showIntroTutorial) return
+        val expected = when (st.tutorialStep) {
+            0 -> "speed"
+            1 -> "tree"
+            2 -> "facility"
+            3 -> "system"
+            else -> return
+        }
+        if (tag == expected) {
+            nextTutorialStep()
+        }
+    }
+
     // --- Navegación, resumen vital, zoom y vista ---
 
     fun selectTab(tab: AppTab) {
         PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
         _uiState.update { state -> state.copy(currentTab = tab, revision = state.revision + 1) }
+        if (tab == AppTab.BIO_TREE || tab == AppTab.CIV_TREE) {
+            advanceTutorialIfTarget("tree")
+        }
     }
 
     fun toggleSummarySheet() {
@@ -420,6 +448,7 @@ class ZeroEpochViewModel : ViewModel() {
     fun setViewMode(mode: ViewMode) {
         PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
         _uiState.update { it.copy(viewMode = mode, revision = it.revision + 1) }
+        if (mode == ViewMode.SYSTEM) advanceTutorialIfTarget("system")
     }
 
     fun setPlanetZoom(zoom: Float) {
@@ -473,6 +502,7 @@ class ZeroEpochViewModel : ViewModel() {
         val planet = st.selectedPlanet ?: st.world.planets.firstOrNull() ?: PlanetData()
         syncAudioEnvironment(star, planet, st.weather, speed)
         startSimLoop(speed)
+        if (speed != SimSpeed.PAUSE) advanceTutorialIfTarget("speed")
     }
 
     private fun startSimLoop(speed: SimSpeed) {
@@ -667,6 +697,7 @@ class ZeroEpochViewModel : ViewModel() {
         }
         PlanetAudioEngine.playSfx(if (delta > 0) PlanetSfx.FACILITY_BUILD else PlanetSfx.UI_CLICK)
         mutateWorldAndSync(target, vfx = vfx) { _, _ -> }
+        if (delta > 0) advanceTutorialIfTarget("facility")
         showEventBanner(msg)
     }
 
@@ -686,11 +717,6 @@ class ZeroEpochViewModel : ViewModel() {
         val st = _uiState.value
         val target = requirePlayerTarget() ?: return
         val star = st.world.stars.firstOrNull() ?: StarData()
-        if (target.exoplanetType == ExoplanetPreset.GAS_GIANT.id) {
-            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
-            showEventBanner("Un gigante gaseoso no puede albergar biosfera superficial")
-            return
-        }
         if (target.civRank == 0 && target.lifeBranchId.isEmpty()) {
             val branches = SimLifeBranches.branchesFor(star, target)
             if (branches.isNotEmpty()) {
@@ -923,6 +949,52 @@ class ZeroEpochViewModel : ViewModel() {
                 vfx = if (weapon == WeaponType.KINETIC_METEOR) PlanetVfxType.METEOR else PlanetVfxType.WAR_STRIKE
             ) { _, _ -> }
         }
+        showEventBanner(msg)
+    }
+
+    // --- Galaxia Multi-sistema, Flotas y Vasallaje ---
+
+    fun selectSystem(systemId: String) {
+        val st = _uiState.value
+        val sys = st.world.starSystems.firstOrNull { it.id == systemId } ?: return
+        st.world.activeSystemId = sys.id
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
+        val firstInSys = st.world.planets.firstOrNull { it.systemId == sys.id }
+        _uiState.update {
+            it.copy(
+                selectedBodyId = firstInSys?.id ?: it.selectedBodyId,
+                revision = it.revision + 1
+            )
+        }
+        showEventBanner("Sector enfocado: ${sys.name}")
+    }
+
+    fun dispatchFleet(targetPlanetId: String, mission: String) {
+        val st = _uiState.value
+        val origin = st.playerHomePlanet ?: return
+        val target = st.world.planets.firstOrNull { it.id == targetPlanetId } ?: return
+        val (ok, msg) = SimCivilization.dispatchFleetOrder(st.world, origin, target, mission)
+        PlanetAudioEngine.playSfx(
+            when {
+                !ok -> PlanetSfx.UI_LOCKED
+                mission == "ATTACK" -> PlanetSfx.WAR_SIREN
+                mission == "TRADE" -> PlanetSfx.DIPLO_TRADE
+                else -> PlanetSfx.DIPLO_CONTACT
+            }
+        )
+        if (ok) {
+            mutateWorldAndSync(origin, vfx = if (mission == "ATTACK") PlanetVfxType.WAR_STRIKE else PlanetVfxType.MYSTERY_BEAM) { _, _ -> }
+        }
+        showEventBanner(msg)
+    }
+
+    fun demandVassalage(targetPlanetId: String) {
+        val st = _uiState.value
+        val player = st.playerHomePlanet ?: return
+        val target = st.world.planets.firstOrNull { it.id == targetPlanetId } ?: return
+        val (ok, msg) = SimCivilization.demandVassalage(st.world, player, target)
+        PlanetAudioEngine.playSfx(if (ok) PlanetSfx.DIPLO_ALLIANCE else PlanetSfx.UI_LOCKED)
+        if (ok) mutateWorldAndSync(player, vfx = PlanetVfxType.SHIELD) { _, _ -> }
         showEventBanner(msg)
     }
 

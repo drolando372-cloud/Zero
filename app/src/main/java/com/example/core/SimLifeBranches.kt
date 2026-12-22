@@ -160,6 +160,32 @@ object SimLifeBranches {
             biomassMult = 1.05,
             scienceMult = 1.24,
             o2Bonus = 0.08
+        ),
+
+        // === GIGANTE GASEOSO ===
+        LifeBranch(
+            id = "methane_drifters",
+            name = "Flotantes de Metano",
+            shortTag = "Nubes · Gran Biomasa",
+            description = "Organismos aerostáticos translúcidos que navegan en las tormentas de amoníaco y metano.",
+            traitLabel = "Deriva Nubosa",
+            floraRgb = Triple(0.32f, 0.78f, 0.90f),
+            cityRgb = Triple(0.55f, 0.94f, 1.0f),
+            biomassMult = 1.24,
+            scienceMult = 1.12,
+            o2Bonus = 0.05
+        ),
+        LifeBranch(
+            id = "aerostat_symbionts",
+            name = "Simbiontes Aerostáticos",
+            shortTag = "Altitud · Alta Ciencia",
+            description = "Colonias eléctricas que convierten los rayos jovianos en energía y forman metrópolis suspendidas.",
+            traitLabel = "Cúpulas del Cielo",
+            floraRgb = Triple(0.58f, 0.62f, 0.92f),
+            cityRgb = Triple(0.98f, 0.84f, 0.44f),
+            biomassMult = 1.02,
+            scienceMult = 1.32,
+            o2Bonus = 0.04
         )
     ).associateBy { it.id }
 
@@ -168,6 +194,8 @@ object SimLifeBranches {
     fun branchesFor(star: StarData, planet: PlanetData): List<LifeBranch> {
         val avgT = planet.avgTemp
         return when {
+            planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id ->
+                listOfNotNull(all["methane_drifters"], all["aerostat_symbionts"])
             planet.exoplanetType == ExoplanetPreset.OCEAN.id ->
                 listOfNotNull(all["pelagic_hive"], all["coral_amphib"], all["cryo_biolum"].takeIf { avgT < 268.0 })
             planet.exoplanetType == ExoplanetPreset.ICE.id || avgT < 248.0 ->

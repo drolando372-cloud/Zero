@@ -186,6 +186,9 @@ private fun TabContent(
                 onAllianceNeighbor = { viewModel.allianceNeighbor(it) },
                 onDeclareWarNeighbor = { viewModel.declareWarNeighbor(it) },
                 onLaunchWeapon = { targetId, weapon -> viewModel.launchWeaponOnNeighbor(targetId, weapon) },
+                onSelectSystem = { viewModel.selectSystem(it) },
+                onDispatchFleet = { targetId, mission -> viewModel.dispatchFleet(targetId, mission) },
+                onDemandVassalage = { viewModel.demandVassalage(it) },
                 onOpenAddPlanet = { viewModel.openAddPlanetPicker() },
                 onDismissAddPlanet = { viewModel.dismissAddPlanetPicker() },
                 onAddPlanet = { preset, size, moons, rings, mag ->

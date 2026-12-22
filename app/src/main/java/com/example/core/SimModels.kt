@@ -209,6 +209,30 @@ enum class ExoplanetPreset(
     val oxygenPct: Double,
     val planetTrait: String
 ) {
+    STERILE(
+        id = "STERILE",
+        label = "Núcleo Estéril",
+        shortDesc = "Proto-planeta recién formado con cráteres y manto incandescente.",
+        pros = "Lienzo puro: elige su destino final en el Árbol Geológico.",
+        cons = "Sin atmósfera ni líquido estable hasta invertir energía.",
+        defaultDistanceAu = 1.00,
+        radiusRel = 0.92,
+        gravity = 0.85,
+        atmosphere = 0.08,
+        waterResources = 4.0,
+        greenhouse = 0.25,
+        geoHeat = 72.0,
+        albedo = 0.36,
+        hasRings = false,
+        moonCount = 0,
+        canHaveSurfaceLife = true,
+        defaultSpeciesName = "Semilla Primordial",
+        refugeType = "CAVE",
+        magneticField = 22.0,
+        tectonics = 42.0,
+        oxygenPct = 0.0,
+        planetTrait = "Proto-Núcleo"
+    ),
     ROCKY(
         id = "ROCKY",
         label = "Rocoso Estéril",
@@ -345,13 +369,13 @@ enum class ExoplanetPreset(
         albedo = 0.45,
         hasRings = true,
         moonCount = 3,
-        canHaveSurfaceLife = false,
-        defaultSpeciesName = "Lunas Escudo",
+        canHaveSurfaceLife = true,
+        defaultSpeciesName = "Flotantes de Metano",
         refugeType = "ORBITAL",
         magneticField = 96.0,
         tectonics = 10.0,
         oxygenPct = 0.0,
-        planetTrait = "Escudo Gravitacional"
+        planetTrait = "Ciudades de Nubes"
     ),
     VOLCANIC(
         id = "VOLCANIC",
@@ -394,11 +418,11 @@ data class FacilityDef(
     val baseBiomassCost: Double = 30.0
 ) {
     fun biomassCostForLevel(nextLevel: Int): Double = when (nextLevel) {
-        1 -> 0.0 // Nivel 1 básico siempre accesible en Era 0 estéril sin bloqueo
-        2 -> baseBiomassCost
-        3 -> baseBiomassCost * 3.8
-        4 -> baseBiomassCost * 14.0
-        else -> baseBiomassCost * 52.0
+        1 -> (baseBiomassCost * 0.50).coerceAtLeast(12.0) // Coste real desde Nivel 1 (sin mejoras gratuitas)
+        2 -> baseBiomassCost * 1.35
+        3 -> baseBiomassCost * 4.5
+        4 -> baseBiomassCost * 16.0
+        else -> baseBiomassCost * 58.0
     }
 
     fun cultureCostForLevel(nextLevel: Int): Double = 0.0
@@ -623,6 +647,76 @@ data class OrbitalStrike(
             toPlanetId = d["to"]?.toString() ?: "",
             kind = d["kind"]?.toString() ?: "MISSILE",
             ticksLeft = SimConstants.safeDouble(d["ticks_left"], 2.0).toInt().coerceAtLeast(0)
+        )
+    }
+}
+
+data class StarSystemData(
+    val id: String = "sys_1",
+    val name: String = "Sol-I",
+    val starType: String = "YELLOW",
+    val galaxyX: Float = 0.5f, // 0..1 en el mapa galáctico
+    val galaxyY: Float = 0.5f,
+    val ownerPlanetId: String = "",
+    val isHomeSystem: Boolean = false
+) {
+    fun toDict(): Map<String, Any?> = linkedMapOf(
+        "id" to id,
+        "name" to name,
+        "star_type" to starType,
+        "gx" to galaxyX.toDouble(),
+        "gy" to galaxyY.toDouble(),
+        "owner" to ownerPlanetId,
+        "home" to isHomeSystem
+    )
+
+    companion object {
+        fun fromDict(d: Map<String, Any?>): StarSystemData = StarSystemData(
+            id = d["id"]?.toString() ?: "sys_1",
+            name = d["name"]?.toString() ?: "Sistema",
+            starType = d["star_type"]?.toString() ?: "YELLOW",
+            galaxyX = SimConstants.safeDouble(d["gx"], 0.5).toFloat().coerceIn(0.08f, 0.92f),
+            galaxyY = SimConstants.safeDouble(d["gy"], 0.5).toFloat().coerceIn(0.08f, 0.92f),
+            ownerPlanetId = d["owner"]?.toString() ?: "",
+            isHomeSystem = d["home"] as? Boolean ?: false
+        )
+    }
+}
+
+data class FleetOrder(
+    val id: String = "",
+    val fromSystemId: String = "",
+    val toSystemId: String = "",
+    val fromPlanetId: String = "",
+    val toPlanetId: String = "",
+    val fleetPower: Int = 1,
+    val mission: String = "ATTACK", // ATTACK, VASSALIZE, TRADE, COLONIZE
+    var ticksLeft: Int = 6,
+    val totalTicks: Int = 6
+) {
+    fun toDict(): Map<String, Any?> = linkedMapOf(
+        "id" to id,
+        "from_sys" to fromSystemId,
+        "to_sys" to toSystemId,
+        "from_p" to fromPlanetId,
+        "to_p" to toPlanetId,
+        "power" to fleetPower,
+        "mission" to mission,
+        "ticks_left" to ticksLeft,
+        "total_ticks" to totalTicks
+    )
+
+    companion object {
+        fun fromDict(d: Map<String, Any?>): FleetOrder = FleetOrder(
+            id = d["id"]?.toString() ?: "",
+            fromSystemId = d["from_sys"]?.toString() ?: "",
+            toSystemId = d["to_sys"]?.toString() ?: "",
+            fromPlanetId = d["from_p"]?.toString() ?: "",
+            toPlanetId = d["to_p"]?.toString() ?: "",
+            fleetPower = SimConstants.safeDouble(d["power"], 1.0).toInt().coerceAtLeast(1),
+            mission = d["mission"]?.toString() ?: "ATTACK",
+            ticksLeft = SimConstants.safeDouble(d["ticks_left"], 4.0).toInt().coerceAtLeast(0),
+            totalTicks = SimConstants.safeDouble(d["total_ticks"], 6.0).toInt().coerceAtLeast(1)
         )
     }
 }
@@ -855,6 +949,11 @@ data class PlanetData(
     var atmDriftPerEra: Double = 0.0,
     var waterDriftPerEra: Double = 0.0,
     var o2DriftPerEra: Double = 0.0,
+    var planetFormed: Boolean = true,
+    var planetaryEnergy: Double = 45.0,
+    var planetaryEnergyPerEra: Double = 3.5,
+    var systemId: String = "sys_1",
+    var vassalOfPlanetId: String = "",
     val facilities: MutableMap<String, Int> = mutableMapOf(),
     val unlockedTechs: MutableList<String> = mutableListOf(),
     val buildings: MutableList<String> = mutableListOf(),
@@ -954,6 +1053,11 @@ data class PlanetData(
         "ground_defense" to groundDefense.coerceIn(0, 10),
         "combat_fleet" to combatFleet.coerceIn(0, 24),
         "attack_cooldown" to attackCooldown.coerceAtLeast(0),
+        "planet_formed" to planetFormed,
+        "planetary_energy" to max(SimConstants.safeDouble(planetaryEnergy, 0.0), 0.0),
+        "planetary_energy_per_era" to max(SimConstants.safeDouble(planetaryEnergyPerEra, 0.0), 0.0),
+        "system_id" to systemId,
+        "vassal_of" to vassalOfPlanetId,
         "facilities" to facilities.mapValues { it.value.coerceIn(0, 8) },
         "unlocked_techs" to unlockedTechs.toList(),
         "buildings" to buildings.toList(),
@@ -1054,6 +1158,11 @@ data class PlanetData(
                 groundDefense = SimConstants.safeDouble(d["ground_defense"], 0.0).toInt().coerceIn(0, 10),
                 combatFleet = SimConstants.safeDouble(d["combat_fleet"], 0.0).toInt().coerceIn(0, 24),
                 attackCooldown = SimConstants.safeDouble(d["attack_cooldown"], 0.0).toInt().coerceAtLeast(0),
+                planetFormed = d["planet_formed"] as? Boolean ?: true,
+                planetaryEnergy = max(SimConstants.safeDouble(d["planetary_energy"], 45.0), 0.0),
+                planetaryEnergyPerEra = max(SimConstants.safeDouble(d["planetary_energy_per_era"], 3.5), 0.0),
+                systemId = d["system_id"]?.toString()?.takeIf { it.isNotBlank() } ?: "sys_1",
+                vassalOfPlanetId = d["vassal_of"]?.toString() ?: "",
                 facilities = parsedFacilities,
                 unlockedTechs = SimConstants.safeStringList(d["unlocked_techs"]),
                 buildings = SimConstants.safeStringList(d["buildings"]),
@@ -1130,6 +1239,9 @@ data class WorldState(
     val stars: MutableList<StarData> = mutableListOf(),
     val planets: MutableList<PlanetData> = mutableListOf(),
     val activeStrikes: MutableList<OrbitalStrike> = mutableListOf(),
+    val starSystems: MutableList<StarSystemData> = mutableListOf(),
+    val fleetOrders: MutableList<FleetOrder> = mutableListOf(),
+    var activeSystemId: String = "sys_1",
     val history: MutableList<EpochSnapshot> = mutableListOf()
 ) {
     fun toDict(): Map<String, Any?> = linkedMapOf(
@@ -1147,6 +1259,9 @@ data class WorldState(
         "stars" to stars.map { it.toDict() },
         "planets" to planets.map { it.toDict() },
         "active_strikes" to activeStrikes.map { it.toDict() },
+        "star_systems" to starSystems.map { it.toDict() },
+        "fleet_orders" to fleetOrders.map { it.toDict() },
+        "active_system_id" to activeSystemId,
         "history" to history.map { it.toDict() }
     )
 
@@ -1158,6 +1273,8 @@ data class WorldState(
             val rawPlanets = d["planets"] as? List<*> ?: emptyList<Any>()
             val rawHistory = d["history"] as? List<*> ?: emptyList<Any>()
             val rawStrikes = d["active_strikes"] as? List<*> ?: emptyList<Any>()
+            val rawSystems = d["star_systems"] as? List<*> ?: emptyList<Any>()
+            val rawFleets = d["fleet_orders"] as? List<*> ?: emptyList<Any>()
             return WorldState(
                 seedValue = SimConstants.safeDouble(d["seed_value"], 42077.0).toInt(),
                 epoch = SimConstants.safeDouble(d["epoch"], 0.0).toInt(),
@@ -1173,6 +1290,9 @@ data class WorldState(
                 stars = rawStars.mapNotNull { (it as? Map<String, Any?>)?.let(StarData::fromDict) }.toMutableList(),
                 planets = rawPlanets.mapNotNull { (it as? Map<String, Any?>)?.let(PlanetData::fromDict) }.toMutableList(),
                 activeStrikes = rawStrikes.mapNotNull { (it as? Map<String, Any?>)?.let(OrbitalStrike::fromDict) }.toMutableList(),
+                starSystems = rawSystems.mapNotNull { (it as? Map<String, Any?>)?.let(StarSystemData::fromDict) }.toMutableList(),
+                fleetOrders = rawFleets.mapNotNull { (it as? Map<String, Any?>)?.let(FleetOrder::fromDict) }.toMutableList(),
+                activeSystemId = d["active_system_id"]?.toString()?.takeIf { it.isNotBlank() } ?: "sys_1",
                 history = rawHistory.mapNotNull { (it as? Map<String, Any?>)?.let(EpochSnapshot::fromDict) }.toMutableList()
             )
         }

@@ -25,6 +25,7 @@ data class TechNode(
     val genomeCost: Double = 0.0,
     val cultureCost: Double = 0.0,
     val energyCost: Double = 0.0,
+    val planetaryEnergyCost: Double = 0.0,
     val prereqIds: List<String> = emptyList(),
     val isMilestone: Boolean = false,
     val branchCol: Int = 0, // 0, 1, 2 para organizar ramas paralelas tipo HOI4
@@ -44,7 +45,112 @@ data class TechNode(
 object SimTechTree {
 
     val all: List<TechNode> = listOf(
-        // ==================== 1. FUERZAS PLANETARIAS (12 nodos) ====================
+        // ==================== 1. FUERZAS PLANETARIAS (19 nodos: 7 formación + 12 evolución) ====================
+        TechNode(
+            id = "form_rocky",
+            phase = ProgressionPhase.PLANETARY_FORCES,
+            name = "Arquetipo: Rocoso Templado",
+            shortDesc = "Consolida corteza continental equilibrada y océanos moderados.",
+            effectText = "Transforma a Rocoso · 0.35 bar · 22% Agua · Libera Fase 2",
+            eraLabel = "Fase 1 · Destino del Núcleo",
+            minCivRank = 0,
+            planetaryEnergyCost = 22.0,
+            prereqIds = emptyList(),
+            branchCol = 1,
+            gridRow = 0,
+            vfx = PlanetVfxType.WATER,
+            traitReward = "Corteza Equilibrada"
+        ),
+        TechNode(
+            id = "form_ocean",
+            phase = ProgressionPhase.PLANETARY_FORCES,
+            name = "Arquetipo: Mundo Océano",
+            shortDesc = "Redirige cometas masivos para inundar el planeta en mares profundos.",
+            effectText = "Transforma a Océano · 78% Agua · 0.55 bar · Libera Fase 2",
+            eraLabel = "Fase 1 · Destino del Núcleo",
+            minCivRank = 0,
+            planetaryEnergyCost = 26.0,
+            prereqIds = emptyList(),
+            branchCol = 0,
+            gridRow = 0,
+            vfx = PlanetVfxType.WATER,
+            traitReward = "Hidrosfera Global"
+        ),
+        TechNode(
+            id = "form_arid",
+            phase = ProgressionPhase.PLANETARY_FORCES,
+            name = "Arquetipo: Super-Árido",
+            shortDesc = "Compacta dunas doradas con cañones profundos y escasos oasis.",
+            effectText = "Transforma a Árido · 12% Oasis · +22°C · Libera Fase 2",
+            eraLabel = "Fase 1 · Destino del Núcleo",
+            minCivRank = 0,
+            planetaryEnergyCost = 20.0,
+            prereqIds = emptyList(),
+            branchCol = 2,
+            gridRow = 0,
+            vfx = PlanetVfxType.WARM,
+            traitReward = "Cañones de Oasis"
+        ),
+        TechNode(
+            id = "form_ice",
+            phase = ProgressionPhase.PLANETARY_FORCES,
+            name = "Arquetipo: Helado / Subglacial",
+            shortDesc = "Sella una bóveda cristalina sobre un océano tibio subterráneo.",
+            effectText = "Transforma a Glacial · 58% Manto Hielo · -42°C · Libera Fase 2",
+            eraLabel = "Fase 1 · Destino del Núcleo",
+            minCivRank = 0,
+            planetaryEnergyCost = 24.0,
+            prereqIds = emptyList(),
+            branchCol = 0,
+            gridRow = 1,
+            vfx = PlanetVfxType.COOL,
+            traitReward = "Bóveda Subglacial"
+        ),
+        TechNode(
+            id = "form_volcanic",
+            phase = ProgressionPhase.PLANETARY_FORCES,
+            name = "Arquetipo: Mundo Volcánico",
+            shortDesc = "Abre grandes calderas sulfurosas ricas en energía geotérmica.",
+            effectText = "Transforma a Volcánico · 82% Tectónica · 1.2 bar SO₂ · +85°C",
+            eraLabel = "Fase 1 · Destino del Núcleo",
+            minCivRank = 0,
+            planetaryEnergyCost = 25.0,
+            prereqIds = emptyList(),
+            branchCol = 1,
+            gridRow = 1,
+            vfx = PlanetVfxType.VOLCANIC_PLUME,
+            traitReward = "Corazón de Magma"
+        ),
+        TechNode(
+            id = "form_super_earth",
+            phase = ProgressionPhase.PLANETARY_FORCES,
+            name = "Arquetipo: Super-Tierra",
+            shortDesc = "Acreta masa extra para elevar gravedad, atmósfera y escudo magnético.",
+            effectText = "Transforma a Super-Tierra · 1.24x Radio · 1.35 bar · +1 Luna",
+            eraLabel = "Fase 1 · Destino del Núcleo",
+            minCivRank = 0,
+            planetaryEnergyCost = 30.0,
+            prereqIds = emptyList(),
+            branchCol = 2,
+            gridRow = 1,
+            vfx = PlanetVfxType.TECTONIC_RIFT,
+            traitReward = "Gravedad Titánica"
+        ),
+        TechNode(
+            id = "form_gas_giant",
+            phase = ProgressionPhase.PLANETARY_FORCES,
+            name = "Arquetipo: Gigante Gaseoso",
+            shortDesc = "Atrae hidrógeno, helio y metano para crear nubes flotantes y anillos.",
+            effectText = "Transforma a Gaseoso · Anillos · 2 Lunas · Vida de Nubes",
+            eraLabel = "Fase 1 · Destino del Núcleo",
+            minCivRank = 0,
+            planetaryEnergyCost = 34.0,
+            prereqIds = emptyList(),
+            branchCol = 1,
+            gridRow = 2,
+            vfx = PlanetVfxType.ATMOSPHERE_WAVE,
+            traitReward = "Ciudades de Nubes"
+        ),
         TechNode(
             id = "infra_water_comets",
             phase = ProgressionPhase.PLANETARY_FORCES,
@@ -53,10 +159,10 @@ object SimTechTree {
             effectText = "+18% Agua · +0.10 bar Atmósfera",
             eraLabel = "Era 0 · Geología",
             minCivRank = 0,
-            biomassCost = 0.0,
+            planetaryEnergyCost = 14.0,
             prereqIds = emptyList(),
             branchCol = 0,
-            gridRow = 0,
+            gridRow = 3,
             vfx = PlanetVfxType.WATER
         ),
         TechNode(
@@ -67,10 +173,10 @@ object SimTechTree {
             effectText = "+0.28 bar Atm. · +10°C · +12% Tectónica",
             eraLabel = "Era 0 · Geología",
             minCivRank = 0,
-            biomassCost = 0.0,
+            planetaryEnergyCost = 16.0,
             prereqIds = emptyList(),
             branchCol = 1,
-            gridRow = 0,
+            gridRow = 3,
             vfx = PlanetVfxType.VOLCANIC_PLUME
         ),
         TechNode(
@@ -81,10 +187,10 @@ object SimTechTree {
             effectText = "+24% Escudo Magnético · -18% Radiación",
             eraLabel = "Era 0 · Núcleo",
             minCivRank = 0,
-            biomassCost = 0.0,
+            planetaryEnergyCost = 14.0,
             prereqIds = emptyList(),
             branchCol = 2,
-            gridRow = 0,
+            gridRow = 3,
             vfx = PlanetVfxType.SHIELD
         ),
         TechNode(
@@ -98,7 +204,7 @@ object SimTechTree {
             biomassCost = 45.0,
             prereqIds = listOf("infra_water_comets"),
             branchCol = 0,
-            gridRow = 1,
+            gridRow = 4,
             vfx = PlanetVfxType.WATER
         ),
         TechNode(
@@ -1074,8 +1180,8 @@ object SimTechTree {
         all.filter { it.phase == phase }
 
     fun canPurchase(planet: PlanetData, node: TechNode): Boolean {
-        if (planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id) return false
         if (planet.unlockedTechs.contains(node.id)) return false
+        if (node.id.startsWith("form_") && planet.planetFormed && planet.exoplanetType != ExoplanetPreset.STERILE.id) return false
         if (planet.civRank < node.minCivRank) return false
         if (node.prereqIds.any { !planet.unlockedTechs.contains(it) }) return false
         if (node.id == "infra_ring_forge" && planet.hasRings) return false
@@ -1084,7 +1190,8 @@ object SimTechTree {
         return planet.biomass + 0.001 >= node.biomassCost &&
             planet.genome + 0.001 >= node.genomeCost &&
             availCulture + 0.001 >= node.cultureCost &&
-            planet.stellarEnergy + 0.001 >= node.energyCost
+            planet.stellarEnergy + 0.001 >= node.energyCost &&
+            planet.planetaryEnergy + 0.001 >= node.planetaryEnergyCost
     }
 
     fun requirementBreakdown(planet: PlanetData, node: TechNode): List<TechRequirementCheck> {
@@ -1132,12 +1239,20 @@ object SimTechTree {
                 met = planet.stellarEnergy + 0.001 >= node.energyCost
             )
         }
+        if (node.planetaryEnergyCost > 0) {
+            checks += TechRequirementCheck(
+                label = "Energía Planeta: ${SimFormat.compact(planet.planetaryEnergy)} / ${SimFormat.compact(node.planetaryEnergyCost)}",
+                met = planet.planetaryEnergy + 0.001 >= node.planetaryEnergyCost
+            )
+        }
         return checks
     }
 
     fun lockReason(planet: PlanetData, node: TechNode): String? {
-        if (planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id) return "No aplicable en Gigante Gaseoso"
         if (planet.unlockedTechs.contains(node.id)) return null
+        if (node.id.startsWith("form_") && planet.planetFormed && planet.exoplanetType != ExoplanetPreset.STERILE.id) {
+            return "Arquetipo ya definido"
+        }
         if (node.id == "infra_ring_forge" && planet.hasRings) return "Ya posee anillos"
         if (node.id == "infra_moon_capture" && (planet.isMoon || planet.moonCount >= 4)) return "Límite lunar alcanzado"
         if (planet.civRank < node.minCivRank) {
@@ -1149,6 +1264,7 @@ object SimTechTree {
         }
         val parts = mutableListOf<String>()
         val availCulture = maxOf(planet.culture, planet.sciencePoints)
+        if (planet.planetaryEnergy + 0.001 < node.planetaryEnergyCost) parts += "${SimFormat.compact(node.planetaryEnergyCost)} Ene.P"
         if (planet.biomass + 0.001 < node.biomassCost) parts += "${SimFormat.compact(node.biomassCost)} Bio"
         if (planet.genome + 0.001 < node.genomeCost) parts += "${SimFormat.compact(node.genomeCost)} Gen"
         if (availCulture + 0.001 < node.cultureCost) parts += "${SimFormat.compact(node.cultureCost)} Cul"
@@ -1172,6 +1288,7 @@ object SimTechTree {
         planet.culture = nextCulture
         planet.sciencePoints = nextCulture
         planet.stellarEnergy = (planet.stellarEnergy - node.energyCost).coerceAtLeast(0.0)
+        planet.planetaryEnergy = (planet.planetaryEnergy - node.planetaryEnergyCost).coerceAtLeast(0.0)
 
         planet.unlockedTechs.add(node.id)
         node.traitReward?.let { planet.addTrait(it) }
@@ -1182,7 +1299,38 @@ object SimTechTree {
             }
         }
 
+        fun applyPlanetFormation(preset: ExoplanetPreset, targetTempC: Double, atm: Double, water: Double, tect: Double, mag: Double, rings: Boolean = false, moons: Int = 0) {
+            planet.exoplanetType = preset.id
+            planet.planetFormed = true
+            planet.radiusRel = preset.radiusRel
+            planet.gravity = preset.gravity
+            planet.atmosphere = SimConstants.clampf(atm, 0.1, 3.5)
+            planet.waterResources = SimConstants.clampf(water, 0.0, 100.0)
+            planet.tectonics = SimConstants.clampf(tect, 0.0, 100.0)
+            planet.magneticField = SimConstants.clampf(mag, 15.0, 100.0)
+            planet.greenhouse = preset.greenhouse
+            if (rings) planet.hasRings = true
+            if (moons > planet.moonCount) planet.moonCount = moons.coerceAtMost(4)
+            planet.biomeLabel = SimBiomeProfiles.forType(preset.id).title
+            planet.stability = SimConstants.clampf(planet.stability + 12.0, 0.0, 100.0)
+            planet.cells.forEach { c ->
+                val latOff = -kotlin.math.abs(c.latitude) * 0.25
+                c.temp = SimConstants.clampf(targetTempC + 273.15 + latOff, SimConstants.TEMP_MIN, SimConstants.TEMP_MAX)
+                c.albedo = preset.albedo
+            }
+            planet.biomass = maxOf(planet.biomass, 35.0)
+        }
+
         when (node.id) {
+            // Formación desde Núcleo Estéril (Fase 1)
+            "form_rocky" -> applyPlanetFormation(ExoplanetPreset.ROCKY, targetTempC = 16.0, atm = 0.65, water = 42.0, tect = 50.0, mag = 52.0)
+            "form_ocean" -> applyPlanetFormation(ExoplanetPreset.OCEAN, targetTempC = 18.0, atm = 0.95, water = 82.0, tect = 46.0, mag = 50.0)
+            "form_arid" -> applyPlanetFormation(ExoplanetPreset.ARID, targetTempC = 34.0, atm = 0.50, water = 14.0, tect = 38.0, mag = 46.0)
+            "form_ice" -> applyPlanetFormation(ExoplanetPreset.ICE, targetTempC = -44.0, atm = 0.36, water = 62.0, tect = 48.0, mag = 48.0)
+            "form_volcanic" -> applyPlanetFormation(ExoplanetPreset.VOLCANIC, targetTempC = 98.0, atm = 1.35, water = 8.0, tect = 82.0, mag = 58.0)
+            "form_super_earth" -> applyPlanetFormation(ExoplanetPreset.SUPER_EARTH, targetTempC = 20.0, atm = 1.35, water = 48.0, tect = 72.0, mag = 72.0, moons = 1)
+            "form_gas_giant" -> applyPlanetFormation(ExoplanetPreset.GAS_GIANT, targetTempC = -76.0, atm = 2.25, water = 42.0, tect = 16.0, mag = 88.0, rings = true, moons = 2)
+
             // Fuerzas planetarias
             "infra_water_comets" -> {
                 planet.waterResources = SimConstants.clampf(planet.waterResources + 18.0, 0.0, 100.0)

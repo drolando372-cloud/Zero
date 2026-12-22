@@ -4,14 +4,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,15 +25,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.core.ExoplanetPreset
 import com.example.core.PlanetData
+import com.example.core.SimBiomeProfiles
 import com.example.ui.theme.BioEmerald
 import com.example.ui.theme.OrbitalCyan
 import com.example.ui.theme.SolarAmber
 import com.example.ui.theme.SolarCrimson
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 import java.util.Locale
 import kotlin.math.abs
 
@@ -53,9 +49,9 @@ data class VitalGaugeSpec(
 )
 
 /**
- * Barras diagnósticas Rojo → Verde → Rojo estilo TerraGenesis:
- * permiten al jugador saber al instante si su planeta está en zona crítica,
- * hacia dónde se mueve por era y qué parámetro necesita corregir.
+ * Barras diagnósticas Rojo → Verde → Rojo adaptadas dinámicamente a cada BIOMA.
+ * Ya no empuja todos los mundos hacia parámetros terrestres: un volcánico celebra altas temperaturas,
+ * un glacial celebra frío subglacial, un árido celebra oasis y un gigante gaseoso celebra nubes de metano.
  */
 @Composable
 fun HabitabilitySummaryPanel(
@@ -63,41 +59,27 @@ fun HabitabilitySummaryPanel(
     compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val isGas = planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id
-    if (isGas) {
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF0A1628).copy(alpha = 0.72f))
-                .border(1.dp, OrbitalCyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                .padding(10.dp)
-        ) {
-            Text(
-                text = "Gigante Gaseoso · Escudo gravitacional del sistema (${planet.moonCount} lunas)",
-                style = MaterialTheme.typography.labelMedium,
-                color = OrbitalCyan
-            )
-        }
-        return
-    }
+    val profile = SimBiomeProfiles.forType(planet.exoplanetType)
 
     val tempC = planet.avgTempC
-    val tempNorm = ((tempC + 100.0) / 220.0).toFloat().coerceIn(0.02f, 0.98f)
-    val tempOptS = ((-10.0 + 100.0) / 220.0).toFloat()
-    val tempOptE = ((42.0 + 100.0) / 220.0).toFloat()
+    val tempSpan = (profile.tempScaleMaxC - profile.tempScaleMinC).coerceAtLeast(10.0)
+    val tempNorm = ((tempC - profile.tempScaleMinC) / tempSpan).toFloat().coerceIn(0.02f, 0.98f)
+    val tempOptS = ((profile.tempOptMinC - profile.tempScaleMinC) / tempSpan).toFloat().coerceIn(0.05f, 0.85f)
+    val tempOptE = ((profile.tempOptMaxC - profile.tempScaleMinC) / tempSpan).toFloat().coerceIn(tempOptS + 0.08f, 0.95f)
 
-    val atmNorm = (planet.atmosphere / 2.5).toFloat().coerceIn(0.02f, 0.98f)
-    val atmOptS = (0.45 / 2.5).toFloat()
-    val atmOptE = (1.85 / 2.5).toFloat()
+    val atmNorm = (planet.atmosphere / profile.atmScaleMax).toFloat().coerceIn(0.02f, 0.98f)
+    val atmOptS = (profile.atmOptMin / profile.atmScaleMax).toFloat().coerceIn(0.05f, 0.85f)
+    val atmOptE = (profile.atmOptMax / profile.atmScaleMax).toFloat().coerceIn(atmOptS + 0.08f, 0.95f)
 
-    val o2Norm = (planet.oxygenPct / 38.0).toFloat().coerceIn(0.02f, 0.98f)
-    val o2OptS = (12.0 / 38.0).toFloat()
-    val o2OptE = (28.0 / 38.0).toFloat()
+    val mediumVal = SimBiomeProfiles.mediumValue(planet)
+    val medNorm = (mediumVal / 100.0).toFloat().coerceIn(0.02f, 0.98f)
+    val medOptS = (profile.mediumOptMin / 100.0).toFloat().coerceIn(0.05f, 0.85f)
+    val medOptE = (profile.mediumOptMax / 100.0).toFloat().coerceIn(medOptS + 0.08f, 0.95f)
 
-    val waterNorm = (planet.waterResources / 100.0).toFloat().coerceIn(0.02f, 0.98f)
-    val waterOptS = 0.22f
-    val waterOptE = 0.80f
+    val gasVal = SimBiomeProfiles.vitalGasValue(planet)
+    val gasNorm = (gasVal / profile.vitalGasScaleMax).toFloat().coerceIn(0.02f, 0.98f)
+    val gasOptS = (profile.vitalGasOptMin / profile.vitalGasScaleMax).toFloat().coerceIn(0.05f, 0.85f)
+    val gasOptE = (profile.vitalGasOptMax / profile.vitalGasScaleMax).toFloat().coerceIn(gasOptS + 0.08f, 0.95f)
 
     fun driftText(v: Double, unit: String, dec: Int): String {
         val thresh = if (dec >= 2) 0.008 else 0.2
@@ -108,67 +90,59 @@ fun HabitabilitySummaryPanel(
         return "$arrows $num$unit/era"
     }
 
-    val gauges = buildList {
-        add(
-            VitalGaugeSpec(
-                label = "Temperatura",
-                currentDisplay = "${tempC.toInt()}°C",
-                goalDisplay = "Meta -10..42°C",
-                normalizedPos = tempNorm,
-                optimalStart = tempOptS,
-                optimalEnd = tempOptE,
-                driftPerEra = planet.tempDriftPerEra,
-                driftDisplay = driftText(planet.tempDriftPerEra, "°C", 1),
-                isInOptimal = tempC in -10.0..42.0
-            )
+    val gauges = listOf(
+        VitalGaugeSpec(
+            label = "Temperatura",
+            currentDisplay = "${tempC.toInt()}°C",
+            goalDisplay = "${profile.tempOptMinC.toInt()}..${profile.tempOptMaxC.toInt()}°C",
+            normalizedPos = tempNorm,
+            optimalStart = tempOptS,
+            optimalEnd = tempOptE,
+            driftPerEra = planet.tempDriftPerEra,
+            driftDisplay = driftText(planet.tempDriftPerEra, "°C", 1),
+            isInOptimal = SimBiomeProfiles.isTempOptimal(planet)
+        ),
+        VitalGaugeSpec(
+            label = profile.atmLabel,
+            currentDisplay = String.format(Locale.US, "%.2f bar", planet.atmosphere),
+            goalDisplay = String.format(Locale.US, "%.1f..%.1f", profile.atmOptMin, profile.atmOptMax),
+            normalizedPos = atmNorm,
+            optimalStart = atmOptS,
+            optimalEnd = atmOptE,
+            driftPerEra = planet.atmDriftPerEra,
+            driftDisplay = driftText(planet.atmDriftPerEra, "b", 2),
+            isInOptimal = SimBiomeProfiles.isAtmOptimal(planet)
+        ),
+        VitalGaugeSpec(
+            label = profile.mediumLabel,
+            currentDisplay = "${mediumVal.toInt()}%",
+            goalDisplay = "${profile.mediumOptMin.toInt()}..${profile.mediumOptMax.toInt()}%",
+            normalizedPos = medNorm,
+            optimalStart = medOptS,
+            optimalEnd = medOptE,
+            driftPerEra = planet.waterDriftPerEra,
+            driftDisplay = driftText(planet.waterDriftPerEra, "%", 1),
+            isInOptimal = SimBiomeProfiles.isMediumOptimal(planet)
+        ),
+        VitalGaugeSpec(
+            label = profile.vitalGasLabel,
+            currentDisplay = String.format(Locale.US, "%.1f%%", gasVal),
+            goalDisplay = "${profile.vitalGasOptMin.toInt()}..${profile.vitalGasOptMax.toInt()}%",
+            normalizedPos = gasNorm,
+            optimalStart = gasOptS,
+            optimalEnd = gasOptE,
+            driftPerEra = planet.o2DriftPerEra,
+            driftDisplay = driftText(planet.o2DriftPerEra, "%", 1),
+            isInOptimal = SimBiomeProfiles.isVitalGasOptimal(planet)
         )
-        add(
-            VitalGaugeSpec(
-                label = "Presión Atm.",
-                currentDisplay = String.format(Locale.US, "%.2f bar", planet.atmosphere),
-                goalDisplay = "Meta 0.45..1.85",
-                normalizedPos = atmNorm,
-                optimalStart = atmOptS,
-                optimalEnd = atmOptE,
-                driftPerEra = planet.atmDriftPerEra,
-                driftDisplay = driftText(planet.atmDriftPerEra, "b", 2),
-                isInOptimal = planet.atmosphere in 0.45..1.85
-            )
-        )
-        add(
-            VitalGaugeSpec(
-                label = "Agua Líquida",
-                currentDisplay = "${planet.waterResources.toInt()}%",
-                goalDisplay = "Meta 22..80%",
-                normalizedPos = waterNorm,
-                optimalStart = waterOptS,
-                optimalEnd = waterOptE,
-                driftPerEra = planet.waterDriftPerEra,
-                driftDisplay = driftText(planet.waterDriftPerEra, "%", 1),
-                isInOptimal = planet.waterResources in 22.0..80.0
-            )
-        )
-        add(
-            VitalGaugeSpec(
-                label = "Oxígeno (O₂)",
-                currentDisplay = String.format(Locale.US, "%.1f%%", planet.oxygenPct),
-                goalDisplay = "Meta 12..28%",
-                normalizedPos = o2Norm,
-                optimalStart = o2OptS,
-                optimalEnd = o2OptE,
-                driftPerEra = planet.o2DriftPerEra,
-                driftDisplay = driftText(planet.o2DriftPerEra, "%", 1),
-                isInOptimal = planet.oxygenPct in 12.0..28.0
-            )
-        )
-    }
+    )
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF071324).copy(alpha = 0.84f))
-            .border(1.dp, OrbitalCyan.copy(alpha = 0.34f), RoundedCornerShape(14.dp))
+            .background(Color(0xFF071324).copy(alpha = 0.82f))
+            .border(1.dp, OrbitalCyan.copy(alpha = 0.30f), RoundedCornerShape(14.dp))
             .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = if (compact) 8.dp else 10.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp)
     ) {
@@ -178,9 +152,11 @@ fun HabitabilitySummaryPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "RESUMEN VITAL · ${planet.name.uppercase()}",
+                text = profile.title.uppercase(),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = OrbitalCyan
+                color = OrbitalCyan,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             val stabCol = when {
                 planet.stability >= 65.0 -> BioEmerald
@@ -190,7 +166,8 @@ fun HabitabilitySummaryPanel(
             Text(
                 text = "Estab. ${planet.stability.toInt()}% · Escudo ${planet.magneticField.toInt()}%",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = stabCol
+                color = stabCol,
+                maxLines = 1
             )
         }
 
@@ -251,17 +228,16 @@ private fun RedGreenRedGaugeRow(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (compact) 11.dp else 14.dp)
+                .height(if (compact) 11.dp else 13.dp)
         ) {
             val w = size.width
             val h = size.height
             val barTop = h * 0.34f
             val barH = h * 0.56f
-            val optS = gauge.optimalStart.coerceIn(0.05f, 0.90f)
-            val optE = gauge.optimalEnd.coerceIn(optS + 0.05f, 0.95f)
+            val optS = gauge.optimalStart.coerceIn(0.05f, 0.88f)
+            val optE = gauge.optimalEnd.coerceIn(optS + 0.06f, 0.95f)
             val optMid = (optS + optE) * 0.5f
 
-            // Barra continua Rojo -> Ámbar -> Verde -> Ámbar -> Rojo alineada con zona óptima
             val gradient = Brush.horizontalGradient(
                 colorStops = arrayOf(
                     0.0f to Color(0xFFB91C1C),
@@ -279,8 +255,6 @@ private fun RedGreenRedGaugeRow(
                 size = Size(w, barH),
                 cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
             )
-
-            // Marca blanca de zona óptima
             drawRect(
                 color = Color.White.copy(alpha = 0.72f),
                 topLeft = Offset(w * optS, barTop),
@@ -291,10 +265,8 @@ private fun RedGreenRedGaugeRow(
                 topLeft = Offset(w * optE, barTop),
                 size = Size(1.5.dp.toPx(), barH)
             )
-
-            // Puntero triangular blanco de posición actual arriba de la barra
             val px = w * gauge.normalizedPos.coerceIn(0.02f, 0.98f)
-            val triW = 5.dp.toPx()
+            val triW = 4.5.dp.toPx()
             val triPath = Path().apply {
                 moveTo(px, barTop + 2f)
                 lineTo(px - triW, 0f)

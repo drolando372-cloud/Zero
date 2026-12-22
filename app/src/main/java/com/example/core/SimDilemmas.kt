@@ -1074,14 +1074,34 @@ object SimDilemmas {
     }
 
     fun pickContextualDilemma(star: StarData, planet: PlanetData): SimDilemma? {
-        if (planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id) return null
-
         val lastSeen = planet.seenDilemmaIds.lastOrNull()
         if (planet.pollution >= 62.0 && planet.civRank >= 8 && lastSeen != "pollution_emergency") {
             return allDilemmas["pollution_emergency"]?.let(::enrichMeta)
         }
         if (planet.societyUnity <= 36.0 && planet.civRank >= 7 && lastSeen != "unity_revolt") {
             return allDilemmas["unity_revolt"]?.let(::enrichMeta)
+        }
+
+        // Fase 1 (núcleo estéril o Etapa 0): SOLO acontecimientos geológicos, orbitales y estelares
+        if (SimBiomeProfiles.isSterileArchetype(planet) || planet.civRank == 0) {
+            val geoPoolIds = listOf(
+                "cometary_shower", "cosmic_dust_cloud", "magnetic_reversal",
+                "small_core_cooling", "weak_mag_solar_strip", "strong_mag_compass",
+                "ring_ice_rain", "ring_winter_shadow", "no_moon_tilt", "multi_moon_resonance",
+                "iridium_gold_meteor", "crystalline_water_comet"
+            ) + when (star.starType) {
+                StarPreset.RED.id -> listOf("red_superflare")
+                StarPreset.BLUE.id -> listOf("blue_uv_burst")
+                StarPreset.OFF.id -> listOf("remnant_vent_fade")
+                StarPreset.ORANGE.id -> listOf("orange_long_winter")
+                else -> listOf("yellow_solar_cycle")
+            }
+            val geoCandidates = geoPoolIds.mapNotNull { allDilemmas[it] }
+                .filter { !planet.seenDilemmaIds.contains(it.id) }
+                .ifEmpty { geoPoolIds.mapNotNull { allDilemmas[it] } }
+            if (geoCandidates.isEmpty()) return null
+            val seed = abs(planet.decisionsMade * 37 + planet.seenDilemmaIds.size * 13 + planet.geologicalAgeMya.toInt())
+            return enrichMeta(geoCandidates[seed % geoCandidates.size])
         }
 
         val candidates = mutableListOf<SimDilemma>()
@@ -2062,7 +2082,7 @@ object SimDilemmas {
         }
         planet.pendingDilemmaId = null
         planet.decisionsMade += 1
-        planet.dilemmaCooldown = 18
+        planet.dilemmaCooldown = 34
         val logEntry = "Era ${state.epoch} [Decisión]: $msg"
         SimEngine.appendPlanetEvent(planet, logEntry)
         SimEngine.appendGlobalEvent(state, logEntry)

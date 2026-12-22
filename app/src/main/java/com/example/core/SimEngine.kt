@@ -218,7 +218,6 @@ object SimEngine {
 
     fun stepEcology(planet: PlanetData, dtEra: Double) {
         if (planet.cells.isEmpty()) return
-        if (planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id) return
 
         val dt = SimConstants.clampf(SimConstants.safeDouble(dtEra, 1.0), 0.0, 10.0)
         val cellCount = planet.cells.size.toDouble()
@@ -325,13 +324,8 @@ object SimEngine {
     }
 
     private fun isHabitablyPrepared(star: StarData, planet: PlanetData): Boolean {
-        val avgT = planet.avgTemp
-        val tempOk = if (star.lum < 0.25) (planet.cells.maxOfOrNull { it.tempGeo } ?: 0.0) >= 100.0
-        else avgT in 205.0..355.0
-        return planet.exoplanetType != ExoplanetPreset.GAS_GIANT.id &&
-            planet.waterResources >= 14.0 &&
-            planet.atmosphere >= 0.20 &&
-            tempOk
+        if (planet.exoplanetType == ExoplanetPreset.STERILE.id || !planet.planetFormed) return false
+        return SimBiomeProfiles.isBiomeReadyForLife(planet)
     }
 
     /**
@@ -346,6 +340,19 @@ object SimEngine {
     ): Pair<String, Boolean>? {
         val isGasGiant = planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id
         val starPreset = StarPreset.fromId(star.starType)
+
+        // Energía planetaria lenta y constante para Fase 1 (costes reales, sin acciones gratis)
+        val starEnergyMult = when (star.starType) {
+            StarPreset.BLUE.id -> 1.22
+            StarPreset.ORANGE.id -> 0.94
+            StarPreset.RED.id -> 0.88
+            StarPreset.OFF.id -> 0.80
+            else -> 1.0
+        }
+        planet.planetaryEnergyPerEra = 2.6 * starEnergyMult + (planet.tectonics / 80.0)
+        if (logEvents) {
+            planet.planetaryEnergy = (planet.planetaryEnergy + planet.planetaryEnergyPerEra).coerceAtMost(500.0)
+        }
 
         // Estabilidad y unidad social dependen del entorno y los rasgos
         val debtPenalty = (star.orbitalDebt * 2.5).coerceAtMost(8.0)
@@ -744,17 +751,17 @@ object SimEngine {
                 eventPair = "Era $epoch: Regresión en ${planet.name} (${stageLabel(prevRank)} → Fauna) por $cause" to true
             }
 
-            // === DISPARO DE DILEMAS INTERACTIVOS ESTRICTAMENTE SOLO PARA PLANETAS DEL JUGADOR ===
+            // === DISPARO DE ACONTECIMIENTOS CONTEXTUALES (MENOR FRECUENCIA — LOS ÁRBOLES LIDERAN) ===
             if (planet.isPlayerControlled) {
                 if (planet.pendingDilemmaId == null && planet.civRank >= 1) {
                     planet.dilemmaCooldown = (planet.dilemmaCooldown - 1).coerceAtLeast(0)
-                    val crisisHit = (planet.pollution >= 62.0 && planet.civRank >= 8 && !planet.seenDilemmaIds.contains("pollution_emergency")) ||
-                        (planet.societyUnity <= 36.0 && planet.civRank >= 7 && !planet.seenDilemmaIds.contains("unity_revolt"))
+                    val crisisHit = (planet.pollution >= 68.0 && planet.civRank >= 8 && !planet.seenDilemmaIds.contains("pollution_emergency")) ||
+                        (planet.societyUnity <= 32.0 && planet.civRank >= 7 && !planet.seenDilemmaIds.contains("unity_revolt"))
                     if (planet.dilemmaCooldown == 0 || crisisHit) {
                         val chosen = SimDilemmas.pickContextualDilemma(star, planet)
                         if (chosen != null) {
                             planet.pendingDilemmaId = chosen.id
-                            planet.dilemmaCooldown = 18
+                            planet.dilemmaCooldown = 34 // Espaciado para evitar spam de ventanas
                         }
                     }
                 }
@@ -835,18 +842,11 @@ object SimEngine {
     }
 
     fun evaluateVitalSummary(star: StarData, planet: PlanetData): VitalSummary {
-        if (planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id) {
-            return VitalSummary(
-                badge = "Escudo Activo",
-                level = 1,
-                bottleneck = "Atenúa asteroides en la órbita del sistema (${planet.moonCount} lunas)",
-                clockEon = planet.clockEon,
-                clockDate = planet.clockDate
-            )
-        }
+        val profile = SimBiomeProfiles.forType(planet.exoplanetType)
         val avgC = planet.avgTempC.toInt()
         val (level, badge) = when {
             planet.civRank == 0 && planet.peakCivRank > 0 -> 3 to "Extinta"
+            planet.exoplanetType == ExoplanetPreset.STERILE.id || !planet.planetFormed -> 4 to "Núcleo Estéril"
             planet.civRank == 0 -> 4 to (if (isHabitablyPrepared(star, planet)) "Lista para Vida" else "Inerte")
             planet.stability < 28.0 || planet.pollution >= 78.0 || planet.radiation >= 68.0 -> 3 to "Crítico"
             planet.stability < 48.0 || planet.pollution >= 55.0 || planet.radiation >= 50.0 ||
@@ -856,11 +856,13 @@ object SimEngine {
         }
 
         val bottleneck = when {
+            planet.exoplanetType == ExoplanetPreset.STERILE.id || !planet.planetFormed ->
+                "Abre «Árbol» y elige un arquetipo planetario con tu Energía (${SimFormat.compact(planet.planetaryEnergy)})"
             planet.civRank == 0 && !isHabitablyPrepared(star, planet) -> buildString {
                 val missing = mutableListOf<String>()
-                if (planet.waterResources < 14.0) missing += "Agua ≥14%"
-                if (planet.atmosphere < 0.20) missing += "Atmósfera ≥0.20 bar"
-                if (star.lum >= 0.25 && planet.avgTemp !in 205.0..355.0) missing += "Temp. -68..82°C (${avgC}°C)"
+                if (!SimBiomeProfiles.isAtmOptimal(planet)) missing += "${profile.atmLabel} (${String.format(Locale.US, "%.2f", planet.atmosphere)} bar)"
+                if (!SimBiomeProfiles.isTempOptimal(planet)) missing += "Temp. ${profile.tempOptMinC.toInt()}..${profile.tempOptMaxC.toInt()}°C (${avgC}°C)"
+                if (!SimBiomeProfiles.isMediumOptimal(planet)) missing += "${profile.mediumLabel} (${SimBiomeProfiles.mediumValue(planet).toInt()}%)"
                 append("Falta: ").append(if (missing.isEmpty()) "Estabilizar clima" else missing.joinToString(" · "))
             }
             planet.pollution >= 60.0 -> "Freno: Polución alta (${planet.pollution.toInt()}%) — reduce emisiones"
@@ -1293,13 +1295,20 @@ object SimEngine {
             customDistance = distanceAu,
             isMoon = asMoon,
             startSterile = true,
-            customName = if (asMoon) "Selene-1" else "${firstPlanetPreset.label.substringBefore("/").substringBefore(" ")}-1",
+            customName = when {
+                asMoon -> "Selene-1"
+                firstPlanetPreset == ExoplanetPreset.STERILE -> "Núcleo-1"
+                else -> "${firstPlanetPreset.label.substringBefore("/").substringBefore(" ")}-1"
+            },
             sizePreset = sizePreset,
             customMoons = moonCount,
             customRings = hasRings,
             magneticPreset = magneticPreset
         )
         firstPlanet.isPlayerControlled = true
+        firstPlanet.planetFormed = (firstPlanetPreset != ExoplanetPreset.STERILE)
+        firstPlanet.planetaryEnergy = 42.0
+        firstPlanet.planetaryEnergyPerEra = 3.2
         firstPlanet.addTrait(starPreset.startingTrait)
         firstPlanet.addTrait(firstPlanetPreset.planetTrait)
         state.planets.add(firstPlanet)
@@ -1307,7 +1316,7 @@ object SimEngine {
             SimCivilization.spawnNeighborWorlds(state, star, firstPlanet, neighborCount)
         }
         updateArchetypeAndCivilization(state, star, firstPlanet, logEvents = false)
-        appendPlanetEvent(firstPlanet, "Era 0: Nace ${firstPlanet.name} (${firstPlanetPreset.label} · ${sizePreset.label}) bajo ${starPreset.label}.")
+        appendPlanetEvent(firstPlanet, "Era 0: Nace ${firstPlanet.name} (${firstPlanetPreset.label}) bajo ${starPreset.label}.")
         evaluateCodex(state)
         return state
     }
@@ -1504,9 +1513,6 @@ object SimEngine {
     }
 
     fun seedLifeOnPlanet(state: WorldState, planet: PlanetData, branchId: String? = null): String {
-        if (planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id) {
-            return "${planet.name} es un Gigante Gaseoso: no admite vida superficial"
-        }
         val star = state.stars.firstOrNull() ?: return ""
         val chosenBranch = SimLifeBranches.getById(branchId)
             ?: SimLifeBranches.branchesFor(star, planet).firstOrNull()
@@ -1675,8 +1681,8 @@ object SimEngine {
     }
 
     fun diversifySpeciesNiche(state: WorldState, planet: PlanetData): Pair<Boolean, String> {
-        if (planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id || planet.civRank < 1) {
-            return false to "Requiere vida activa en superficie"
+        if (planet.civRank < 1) {
+            return false to "Requiere vida activa"
         }
         val living = planet.species.count { !it.extinct }
         val cost = nicheCostFor(planet)
@@ -2015,7 +2021,6 @@ object SimEngine {
         delta: Int
     ): Pair<Boolean, String> {
         val def = SimFacilities.getById(facilityId) ?: return false to "Instalación desconocida"
-        if (planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id) return false to "No disponible en Gigante Gaseoso"
         val cur = planet.facilities[facilityId] ?: 0
         val next = (cur + delta).coerceIn(0, def.maxLevel)
         if (next == cur) {
@@ -2025,17 +2030,26 @@ object SimEngine {
             val bioCost = def.biomassCostForLevel(next)
             val culCost = def.cultureCostForLevel(next)
             val availCulture = maxOf(planet.culture, planet.sciencePoints)
-            if (planet.biomass + 0.001 < bioCost) {
-                return false to "Necesitas ${SimFormat.compact(bioCost)} Biomasa"
-            }
-            if (culCost > 0 && availCulture + 0.001 < culCost) {
-                return false to "Necesitas ${SimFormat.compact(culCost)} Cultura"
-            }
-            planet.biomass = (planet.biomass - bioCost).coerceAtLeast(0.0)
-            if (culCost > 0) {
-                val rem = (availCulture - culCost).coerceAtLeast(0.0)
-                planet.culture = rem
-                planet.sciencePoints = rem
+            // En Fase 1 (antes de tener Biomasa), Nivel 1 se paga con Energía Planetaria real (no es gratis)
+            if (planet.civRank == 0 && next == 1) {
+                val eCost = 10.0
+                if (planet.planetaryEnergy + 0.001 < eCost) {
+                    return false to "Necesitas ${SimFormat.compact(eCost)} Energía Planetaria"
+                }
+                planet.planetaryEnergy = (planet.planetaryEnergy - eCost).coerceAtLeast(0.0)
+            } else {
+                if (planet.biomass + 0.001 < bioCost) {
+                    return false to "Necesitas ${SimFormat.compact(bioCost)} Biomasa"
+                }
+                if (culCost > 0 && availCulture + 0.001 < culCost) {
+                    return false to "Necesitas ${SimFormat.compact(culCost)} Cultura"
+                }
+                planet.biomass = (planet.biomass - bioCost).coerceAtLeast(0.0)
+                if (culCost > 0) {
+                    val rem = (availCulture - culCost).coerceAtLeast(0.0)
+                    planet.culture = rem
+                    planet.sciencePoints = rem
+                }
             }
         }
         if (next == 0) planet.facilities.remove(facilityId) else planet.facilities[facilityId] = next

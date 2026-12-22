@@ -326,10 +326,11 @@ object SimCivilization {
     }
 
     fun aiPersonalityLabel(id: String): String = when (id) {
-        "PACIFIST" -> "Pacífica"
+        "PACIFIST" -> "Ecologista"
         "MERCANTILE" -> "Mercantil"
         "EXPANSIVE" -> "Expansiva"
-        "WARLIKE" -> "Belicosa"
+        "WARLIKE" -> "Conquistadora"
+        "SCIENTIFIC" -> "Científica"
         else -> "Neutral"
     }
 
@@ -505,75 +506,329 @@ object SimCivilization {
         return true to resultMsg
     }
 
+    fun dispatchFleetOrder(
+        state: WorldState,
+        origin: PlanetData,
+        target: PlanetData,
+        mission: String
+    ): Pair<Boolean, String> {
+        if (origin.id == target.id) return false to "Elige un planeta distinto"
+        if (SimBiomeProfiles.phaseOf(origin) != GamePhase.GALACTIC && origin.systemId != target.systemId) {
+            return false to "Requiere Fase 4 (Kardashev II+ / Motor Interestelar)"
+        }
+        val fleetsNeeded = if (mission == "ATTACK" || mission == "VASSALIZE") 1 else 0
+        if (origin.combatFleet < fleetsNeeded) return false to "Construye al menos 1 nave de combate primero"
+        val interSystem = origin.systemId != target.systemId
+        val travelTicks = if (interSystem) 8 else 3
+        val power = origin.combatFleet.coerceAtLeast(1)
+        if (fleetsNeeded > 0 && mission == "ATTACK") {
+            origin.combatFleet = (origin.combatFleet - 1).coerceAtLeast(0)
+        }
+        state.fleetOrders.add(
+            FleetOrder(
+                id = "flt_${state.epoch}_${state.fleetOrders.size + 1}",
+                fromSystemId = origin.systemId,
+                toSystemId = target.systemId,
+                fromPlanetId = origin.id,
+                toPlanetId = target.id,
+                fleetPower = power,
+                mission = mission,
+                ticksLeft = travelTicks,
+                totalTicks = travelTicks
+            )
+        )
+        val missionTxt = when (mission) {
+            "ATTACK" -> "Asalto de flota"
+            "VASSALIZE" -> "Demanda de vasallaje"
+            "TRADE" -> "Convoy comercial"
+            else -> "Expedición"
+        }
+        val msg = "Era ${state.epoch}: $missionTxt enviado de ${origin.name} hacia ${target.name} ($travelTicks eras)."
+        SimEngine.appendGlobalEvent(state, msg)
+        return true to msg
+    }
+
+    fun demandVassalage(state: WorldState, player: PlanetData, target: PlanetData): Pair<Boolean, String> {
+        if (target.isPlayerControlled) return false to "Ya controlas este mundo"
+        if (target.vassalOfPlanetId == player.id) return false to "${target.name} ya es tu vasallo"
+        if (player.civRank < 10) return false to "Requiere Etapa 10+ (Kardashev I–II)"
+        val myPower = player.combatFleet * 3.0 + player.orbitalDefense * 1.8 + player.civRank * 2.0
+        val theirPower = target.combatFleet * 2.5 + target.orbitalDefense * 2.0 + target.groundDefense * 1.5 + target.civRank * 1.6
+        if (myPower >= theirPower * 1.15 || (target.diplomaticRelation >= 78 && player.civRank > target.civRank)) {
+            target.vassalOfPlanetId = player.id
+            target.diplomacyState = "ALLIED"
+            target.addTrait("Vasallo de ${player.name}")
+            val msg = "Era ${state.epoch}: ${target.name} acepta convertirse en vasallo de ${player.name} (+tributo por era)."
+            SimEngine.appendGlobalEvent(state, msg)
+            return true to msg
+        }
+        target.diplomaticRelation = (target.diplomaticRelation - 18).coerceAtLeast(0)
+        return false to "${target.name} rechaza el vasallaje (necesitas mayor flota o alianza)"
+    }
+
     fun spawnNeighborWorlds(state: WorldState, star: StarData, playerPlanet: PlanetData, count: Int) {
         val clamped = count.coerceIn(0, 5)
         state.neighborCount = clamped
-        val poolPresets = listOf(
-            ExoplanetPreset.ROCKY,
-            ExoplanetPreset.OCEAN,
-            ExoplanetPreset.ARID,
-            ExoplanetPreset.ICE,
-            ExoplanetPreset.VOLCANIC
-        )
-        val personalities = listOf("MERCANTILE", "PACIFIST", "EXPANSIVE", "WARLIKE", "MERCANTILE")
-        val names = listOf("Aethel", "Thalassa", "Khoros", "Boreas", "Pyros")
+        val personalities = listOf("MERCANTILE", "SCIENTIFIC", "PACIFIST", "EXPANSIVE", "WARLIKE")
+        val homeNames = listOf("Aethel", "Thalassa", "Khoros", "Boreas", "Pyros")
 
+        // Registrar sistema natal del jugador
+        state.starSystems.clear()
+        state.activeSystemId = "sys_1"
+        playerPlanet.systemId = "sys_1"
+        state.starSystems.add(
+            StarSystemData(
+                id = "sys_1",
+                name = star.name.ifBlank { "Helios-I" },
+                starType = star.starType,
+                galaxyX = 0.24f,
+                galaxyY = 0.52f,
+                ownerPlanetId = playerPlanet.id,
+                isHomeSystem = true
+            )
+        )
+
+        // Vecinos locales: TODOS arrancan como núcleos estériles justos (mismas reglas que el jugador)
         for (i in 0 until clamped) {
             val idx = state.nextPlanetIndex++
-            val preset = poolPresets[(i + 1) % poolPresets.size]
-            val baseDist = (0.62 + i * 0.34).coerceIn(0.42, 2.65)
-            val dist = if (abs(baseDist - playerPlanet.distanceAu) < 0.18) baseDist + 0.22 else baseDist
+            val baseDist = (0.62 + i * 0.36).coerceIn(0.45, 2.75)
+            val dist = if (abs(baseDist - playerPlanet.distanceAu) < 0.18) baseDist + 0.24 else baseDist
             val p = SimEngine.buildPlanetFromPreset(
                 star = star,
-                preset = preset,
+                preset = ExoplanetPreset.STERILE,
                 idx = idx,
                 customDistance = dist,
-                startSterile = false,
+                startSterile = true,
                 sizePreset = if (i % 2 == 0) PlanetSizePreset.MEDIUM else PlanetSizePreset.LARGE,
-                customMoons = (i % 3) + 1,
-                customRings = (i == 2),
+                customMoons = 0,
+                customRings = false,
                 magneticPreset = MagneticPreset.MODERATE
             )
-            p.name = names[i % names.size]
+            p.name = homeNames[i % homeNames.size]
+            p.systemId = "sys_1"
             p.isPlayerControlled = false
+            p.planetFormed = false
+            p.planetaryEnergy = 45.0
+            p.planetaryEnergyPerEra = 3.2
             p.aiPersonality = personalities[i % personalities.size]
             p.diplomacyState = "UNCONTACTED"
             p.diplomaticRelation = when (p.aiPersonality) {
                 "PACIFIST" -> 68
-                "MERCANTILE" -> 60
+                "MERCANTILE" -> 62
+                "SCIENTIFIC" -> 58
                 "EXPANSIVE" -> 46
-                else -> 34
+                else -> 36
             }
-            p.civRank = 3 + (i % 2)
-            p.peakCivRank = p.civRank
-            p.civStage = SimEngine.stageLabel(p.civRank)
-            p.lifeBranchId = preset.id.lowercase()
-            p.lifeBranchName = "Linaje ${preset.label}"
-            p.addTrait("Civilización IA · ${aiPersonalityLabel(p.aiPersonality)}")
+            p.civRank = 0
+            p.peakCivRank = 0
+            p.civStage = "Estéril"
+            p.addTrait("IA · ${aiPersonalityLabel(p.aiPersonality)}")
             state.planets.add(p)
+        }
+
+        // Generar 3 sistemas estelares vecinos para el Sector Galáctico (Fase 4)
+        val extraSystems = listOf(
+            Triple("Vega Minor", StarPreset.BLUE, Pair(0.54f, 0.26f)),
+            Triple("Kestrel Rojo", StarPreset.RED, Pair(0.62f, 0.74f)),
+            Triple("Aurelia", StarPreset.ORANGE, Pair(0.84f, 0.44f))
+        )
+        val sysPlanetNames = listOf(
+            listOf("Cygnus-1", "Cygnus-2", "Cygnus-3"),
+            listOf("Umbra-1", "Umbra-2"),
+            listOf("Solara-1", "Solara-2", "Solara-3", "Solara-4")
+        )
+        extraSystems.forEachIndexed { sIdx, (sysName, presetStar, pos) ->
+            val sysId = "sys_${sIdx + 2}"
+            val tempStar = StarData(
+                id = "star_$sysId",
+                name = sysName,
+                starType = presetStar.id,
+                lum = presetStar.targetLum,
+                targetLum = presetStar.targetLum,
+                mass = presetStar.mass
+            )
+            state.starSystems.add(
+                StarSystemData(
+                    id = sysId,
+                    name = sysName,
+                    starType = presetStar.id,
+                    galaxyX = pos.first,
+                    galaxyY = pos.second,
+                    ownerPlanetId = "",
+                    isHomeSystem = false
+                )
+            )
+            val pNames = sysPlanetNames[sIdx]
+            pNames.forEachIndexed { pIdx, pName ->
+                val idx = state.nextPlanetIndex++
+                val p = SimEngine.buildPlanetFromPreset(
+                    star = tempStar,
+                    preset = ExoplanetPreset.STERILE,
+                    idx = idx,
+                    customDistance = (0.58 + pIdx * 0.40).coerceIn(0.45, 2.5),
+                    startSterile = true,
+                    sizePreset = PlanetSizePreset.MEDIUM,
+                    customMoons = 0,
+                    customRings = false,
+                    magneticPreset = MagneticPreset.MODERATE
+                )
+                p.name = pName
+                p.systemId = sysId
+                p.isPlayerControlled = false
+                p.planetFormed = false
+                p.planetaryEnergy = 45.0
+                p.planetaryEnergyPerEra = 3.0 + (pIdx % 2) * 0.4
+                p.aiPersonality = personalities[(sIdx + pIdx + 1) % personalities.size]
+                p.diplomacyState = "UNCONTACTED"
+                p.diplomaticRelation = 50
+                p.civRank = 0
+                p.peakCivRank = 0
+                p.civStage = "Estéril"
+                p.addTrait("IA · ${aiPersonalityLabel(p.aiPersonality)}")
+                state.planets.add(p)
+            }
         }
     }
 
     /**
-     * Simula progreso autónomo de las civilizaciones IA vecinas, contacto automático y contraataques en guerra.
+     * Simula progreso simétrico y pausado de TODAS las IAs (iniciando desde núcleo estéril),
+     * órdenes de flotas interestelares, tributos de vasallaje, guerras y riesgo real de colapso.
      */
     fun stepAiNeighbors(state: WorldState, playerPlanet: PlanetData, epoch: Int) {
-        // Actualizar estelas activas
+        // Actualizar estelas de ataques locales
         for (i in state.activeStrikes.indices.reversed()) {
             state.activeStrikes[i].ticksLeft -= 1
             if (state.activeStrikes[i].ticksLeft <= 0) state.activeStrikes.removeAt(i)
         }
         if (playerPlanet.attackCooldown > 0) playerPlanet.attackCooldown--
 
+        // Resolver órdenes de flota interestelar en tránsito
+        for (i in state.fleetOrders.indices.reversed()) {
+            val order = state.fleetOrders[i]
+            order.ticksLeft -= 1
+            if (order.ticksLeft <= 0) {
+                state.fleetOrders.removeAt(i)
+                val origin = state.planets.firstOrNull { it.id == order.fromPlanetId }
+                val target = state.planets.firstOrNull { it.id == order.toPlanetId }
+                if (origin != null && target != null) {
+                    when (order.mission) {
+                        "TRADE" -> {
+                            val bonus = 240.0 + target.civRank * 180.0
+                            origin.culture += bonus
+                            origin.sciencePoints += bonus
+                            target.diplomaticRelation = (target.diplomaticRelation + 10).coerceAtMost(100)
+                            SimEngine.appendGlobalEvent(state, "Era $epoch: Convoy de ${origin.name} completa comercio en ${target.name} (+${SimFormat.compact(bonus)} Cul).")
+                        }
+                        "VASSALIZE" -> demandVassalage(state, origin, target)
+                        "ATTACK" -> {
+                            val defPower = target.orbitalDefense * 2.2 + target.groundDefense * 1.8 + target.combatFleet * 1.4
+                            val atkPower = order.fleetPower * 2.8
+                            if (atkPower >= defPower || target.stability < 32.0) {
+                                target.isPlayerControlled = origin.isPlayerControlled
+                                target.vassalOfPlanetId = ""
+                                target.diplomacyState = "ALLIED"
+                                target.addTrait("Conquistado por ${origin.name}")
+                                SimEngine.appendGlobalEvent(state, "Era $epoch: ¡${origin.name} conquista ${target.name}!")
+                            } else {
+                                target.stability = (target.stability - 18.0).coerceAtLeast(0.0)
+                                target.combatFleet = (target.combatFleet - 1).coerceAtLeast(0)
+                                SimEngine.appendGlobalEvent(state, "Era $epoch: Asalto de ${origin.name} repelido en ${target.name}.")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Tributo de vasallos
+        for (p in state.planets) {
+            if (p.vassalOfPlanetId.isNotBlank() && p.civRank >= 6) {
+                val overlord = state.planets.firstOrNull { it.id == p.vassalOfPlanetId }
+                if (overlord != null) {
+                    val tribute = 12.0 + p.civRank * 4.0
+                    overlord.culture += tribute
+                    overlord.sciencePoints += tribute
+                    if (p.stability < 28.0 && epoch % 15 == 0) {
+                        p.vassalOfPlanetId = ""
+                        p.diplomacyState = "WAR"
+                        SimEngine.appendGlobalEvent(state, "Era $epoch: ¡${p.name} se rebela contra su soberano ${overlord.name}!")
+                    }
+                }
+            }
+        }
+
         val playerSpaceReady = playerPlanet.civRank >= 8 || playerPlanet.orbitalStations > 0
         for (ai in state.planets) {
             if (ai.isPlayerControlled) continue
+
+            // Energía planetaria simétrica en Fase 1
+            ai.planetaryEnergy += ai.planetaryEnergyPerEra * 0.85
+
+            // FASE 1: IA elige su arquetipo con su propia energía real (sin hacer trampa)
+            if (!ai.planetFormed && ai.planetaryEnergy >= 26.0 && epoch >= 6 && epoch % 5 == 0) {
+                val formChoice = when (ai.aiPersonality) {
+                    "WARLIKE" -> "form_volcanic"
+                    "SCIENTIFIC" -> "form_ice"
+                    "PACIFIST" -> "form_ocean"
+                    "EXPANSIVE" -> "form_super_earth"
+                    else -> if (ai.id.hashCode() % 3 == 0) "form_arid" else if (ai.id.hashCode() % 2 == 0) "form_gas_giant" else "form_rocky"
+                }
+                SimTechTree.purchaseTech(state, ai, formChoice)
+                if (ai.planetFormed) {
+                    ai.lifeSeeded = true
+                    ai.civRank = 1
+                    ai.peakCivRank = 1
+                    ai.civStage = SimEngine.stageLabel(1)
+                }
+                continue
+            }
+
             if (ai.civRank <= 0) continue
 
-            // Progreso autónomo lento de la IA para acompañar al jugador hasta Era Espacial
-            val targetCap = (playerPlanet.civRank + 1).coerceIn(4, 12)
-            if (ai.civRank < targetCap && epoch % 14 == 0) {
+            // Acumulación lenta y simétrica de recursos
+            val docSpeed = when (ai.aiPersonality) {
+                "SCIENTIFIC" -> 1.15
+                "WARLIKE" -> 0.92
+                "PACIFIST" -> 0.96
+                else -> 1.0
+            }
+            ai.biomass += (1.8 + ai.civRank * 2.4) * docSpeed
+            ai.genome += (0.25 + ai.civRank * 0.45) * docSpeed
+            if (ai.civRank >= 6) {
+                ai.culture += (1.4 + (ai.civRank - 5) * 3.2) * docSpeed
+                ai.sciencePoints = ai.culture
+            }
+
+            // Desgaste realista por personalidad belicosa / sobreextensión (pueden colapsar)
+            if (ai.aiPersonality == "WARLIKE" && ai.civRank >= 7 && epoch % 12 == 0) {
+                ai.stability = (ai.stability - 4.5).coerceAtLeast(10.0)
+            } else if (ai.aiPersonality == "PACIFIST" && epoch % 12 == 0) {
+                ai.stability = (ai.stability + 2.5).coerceAtMost(96.0)
+            }
+
+            // Riesgo real de colapso para la IA si su estabilidad cae demasiado
+            if (ai.stability < 20.0 && epoch % 16 == 0) {
+                ai.civRank = (ai.civRank - 1).coerceAtLeast(1)
+                ai.civStage = SimEngine.stageLabel(ai.civRank)
+                ai.stability = (ai.stability + 22.0).coerceAtMost(60.0)
+                if (ai.systemId == state.activeSystemId) {
+                    SimEngine.appendGlobalEvent(state, "Era $epoch: ¡Crisis y retroceso en la civilización de ${ai.name}!")
+                }
+                continue
+            }
+
+            // Avance pausado y justo (nunca supera por 10 niveles al jugador sin tiempo real)
+            val paceModulo = when (ai.aiPersonality) {
+                "SCIENTIFIC" -> 22
+                "EXPANSIVE" -> 24
+                "WARLIKE" -> 26
+                else -> 28
+            }
+            val bioThreshold = 25.0 + ai.civRank * ai.civRank * 18.0
+            if (ai.civRank < 12 && epoch > 0 && epoch % paceModulo == 0 && ai.biomass >= bioThreshold && ai.stability >= 36.0) {
+                ai.biomass -= bioThreshold * 0.65
                 ai.civRank = (ai.civRank + 1).coerceAtMost(12)
+                ai.peakCivRank = maxOf(ai.peakCivRank, ai.civRank)
                 ai.civStage = SimEngine.stageLabel(ai.civRank)
                 if (ai.civRank >= 6 && ai.cities.size < 4) {
                     val lon = ((ai.cities.size * 1.45 + 0.5) % (Math.PI * 2.0)) - Math.PI
@@ -581,32 +836,34 @@ object SimCivilization {
                     ai.cities.add(CityData("ai_c_${ai.id}_${ai.cities.size}", "Bastión ${ai.cities.size + 1}", lon, lat, 1 + ai.civRank / 4))
                 }
                 if (ai.civRank >= 9) {
-                    ai.groundDefense = (ai.groundDefense + 1).coerceAtMost(6)
+                    ai.groundDefense = (ai.groundDefense + (if (ai.aiPersonality == "WARLIKE") 2 else 1)).coerceAtMost(6)
                 }
                 if (ai.civRank >= 10) {
                     ai.orbitalStations = (ai.orbitalStations + 1).coerceAtMost(3)
                     ai.orbitalDefense = (ai.orbitalDefense + 1).coerceAtMost(6)
-                    ai.combatFleet = (ai.combatFleet + 1).coerceAtMost(8)
+                    ai.combatFleet = (ai.combatFleet + (if (ai.aiPersonality == "WARLIKE") 2 else 1)).coerceAtMost(10)
                 }
             }
 
-            // Primer contacto automático al entrar en era clásica/observatorios o espacial
-            if (ai.diplomacyState == "UNCONTACTED" && playerSpaceReady && ai.civRank >= 6 && epoch % 6 == 0) {
+            // Primer contacto automático en el mismo sistema cuando ambos maduran
+            if (ai.systemId == playerPlanet.systemId && ai.diplomacyState == "UNCONTACTED" &&
+                playerSpaceReady && ai.civRank >= 6 && epoch % 8 == 0
+            ) {
                 contactNeighbor(state, playerPlanet, ai)
             }
 
-            // Hostilidad belicosa si la relación cae demasiado
+            // Hostilidad belicosa
             if (ai.diplomacyState == "NEUTRAL" && ai.aiPersonality == "WARLIKE" && ai.diplomaticRelation <= 28 && ai.civRank >= 9) {
                 ai.diplomacyState = "WAR"
                 SimEngine.appendGlobalEvent(state, "Era $epoch: ¡${ai.name} declara la GUERRA!")
             }
 
-            // Represalia militar de la IA si está en guerra
-            if (ai.diplomacyState == "WAR" && ai.civRank >= 9 && epoch % 9 == 0) {
+            // Represalia militar
+            if (ai.diplomacyState == "WAR" && ai.civRank >= 9 && epoch % 12 == 0) {
                 val playerDef = (1.0 - (playerPlanet.orbitalDefense * 0.08 + playerPlanet.groundDefense * 0.05)).coerceIn(0.30, 1.0)
-                val strikeKind = if (ai.civRank >= 10 && epoch % 18 == 0) "METEOR" else "MISSILE"
+                val strikeKind = if (ai.civRank >= 10 && epoch % 24 == 0) "METEOR" else "MISSILE"
                 state.activeStrikes.add(OrbitalStrike("ai_atk_${epoch}_${ai.id}", ai.id, playerPlanet.id, strikeKind, 3))
-                val dmg = (if (strikeKind == "METEOR") 18.0 else 11.0) * playerDef
+                val dmg = (if (strikeKind == "METEOR") 14.0 else 9.0) * playerDef
                 playerPlanet.stability = (playerPlanet.stability - dmg).coerceAtLeast(0.0)
                 if (strikeKind == "METEOR") {
                     playerPlanet.craters.add(CraterMark("ai_cr_$epoch", (epoch * 0.7) % 6.28 - 3.14, 0.15, 0.13, 0))

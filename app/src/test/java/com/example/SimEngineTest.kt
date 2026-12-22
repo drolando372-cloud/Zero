@@ -2,8 +2,10 @@ package com.example
 
 import com.example.core.BiomeCell
 import com.example.core.ExoplanetPreset
+import com.example.core.GamePhase
 import com.example.core.MagneticPreset
 import com.example.core.PlanetSizePreset
+import com.example.core.SimBiomeProfiles
 import com.example.core.SimCivilization
 import com.example.core.SimConstants
 import com.example.core.SimDilemmas
@@ -281,9 +283,9 @@ class SimEngineTest {
         val (okMut, _) = SimEngine.boostMutation(worldLarge, pLarge)
         assertTrue(okMut)
 
-        // Árbol expandido de 67 nodos (12 planetarios + 20 biológicos + 35 sociedad/cosmos)
-        assertEquals("Debe haber 67 nodos en el árbol expandido", 67, SimTechTree.all.size)
-        assertEquals(12, SimTechTree.planetaryNodes.size)
+        // Árbol expandido de 74 nodos (19 geológicos/formación + 20 biológicos + 35 sociedad/cosmos)
+        assertEquals("Debe haber 74 nodos en el árbol expandido", 74, SimTechTree.all.size)
+        assertEquals(19, SimTechTree.planetaryNodes.size)
         assertEquals(20, SimTechTree.biologyNodes.size)
         assertEquals(35, SimTechTree.societyNodes.size)
         assertTrue("Debe haber al menos 75 dilemas únicos (actual=${SimDilemmas.totalCount()})", SimDilemmas.totalCount() >= 75)
@@ -317,10 +319,12 @@ class SimEngineTest {
         assertTrue("Planeta volcánico debe crear fisura magmática", scar.isVolcanic)
         assertEquals(1, planet.tectonicScars.size)
 
-        // Instalaciones climáticas graduales: Nivel 1 gratis en Era 0 y modifica temperatura gradualmente cada era
+        // Instalaciones climáticas graduales: Nivel 1 en Era 0 cobra Energía Planetaria real (no es gratis)
         val tempBefore = planet.avgTemp
+        val energyBefore = planet.planetaryEnergy
         val (okFac, _) = SimEngine.adjustFacilityLevel(world, planet, "fac_cooling", 1)
-        assertTrue("Nivel 1 de radiadores debe activarse sin coste", okFac)
+        assertTrue("Nivel 1 de radiadores debe activarse con Ene.P", okFac)
+        assertTrue("Nivel 1 debe descontar Energía Planetaria real", planet.planetaryEnergy < energyBefore)
         assertEquals(1, planet.facilities["fac_cooling"])
         repeat(3) { SimEngine.stepClimate(world.stars[0], planet, 1.0) }
         assertTrue("Los radiadores deben enfriar gradualmente", planet.avgTemp < tempBefore)
@@ -442,10 +446,12 @@ class SimEngineTest {
             magneticPreset = MagneticPreset.WEAK,
             neighborCount = 4
         )
-        assertEquals("Debe crear 1 planeta jugador + 4 vecinos IA", 5, world.planets.size)
+        assertEquals("Debe crear 4 sistemas estelares en la galaxia", 4, world.starSystems.size)
+        assertEquals("En sys_1 debe haber 1 jugador + 4 vecinos IA", 5, world.planets.count { it.systemId == "sys_1" })
         val player = world.planets.first { it.isPlayerControlled }
-        val ai = world.planets.first { !it.isPlayerControlled }
+        val ai = world.planets.first { !it.isPlayerControlled && it.systemId == "sys_1" }
         assertTrue("Vecino IA debe tener personalidad asignada", ai.aiPersonality.isNotBlank())
+        assertEquals("Vecino IA debe iniciar justo como núcleo estéril", ExoplanetPreset.STERILE.id, ai.exoplanetType)
 
         // Aislamiento estricto: avanzar 60 eras nunca debe asignar dilema pendiente a planetas IA
         repeat(60) {
@@ -508,12 +514,65 @@ class SimEngineTest {
         assertTrue(world.activeStrikes.isNotEmpty())
 
         val restored = WorldState.fromJson(world.toJson())
-        assertEquals(5, restored.planets.size)
+        assertEquals(world.planets.size, restored.planets.size)
+        assertEquals(4, restored.starSystems.size)
         assertEquals(1, restored.dysonSegments)
         assertEquals("MERCANTILE", restored.planets[0].culturalDoctrine)
         assertEquals(player.cities.size, restored.planets[0].cities.size)
         assertEquals(1, restored.planets[0].orbitalStations)
         assertEquals(world.activeStrikes.size, restored.activeStrikes.size)
+    }
+
+    @Test
+    fun phase13SterileGenesisHabitableGasGiantAndGalaxyPhasesWork() {
+        val world = SimEngine.createGenesisWorld(
+            starPreset = StarPreset.BLUE,
+            firstPlanetPreset = ExoplanetPreset.STERILE,
+            distanceAu = 1.0,
+            asMoon = false,
+            neighborCount = 3
+        )
+        val player = world.planets.first { it.isPlayerControlled }
+        assertEquals(ExoplanetPreset.STERILE.id, player.exoplanetType)
+        assertFalse(player.planetFormed)
+        assertEquals(GamePhase.PLANET_GENESIS, SimBiomeProfiles.phaseOf(player))
+        assertTrue("Debe iniciar con Energía Planetaria real", player.planetaryEnergy >= 35.0)
+        assertEquals("En Fase 1 debe haber 4 sistemas solares", 4, world.starSystems.size)
+
+        // Dilemas de Fase 1 jamás deben ser de sociedad
+        val d1 = SimDilemmas.pickContextualDilemma(world.stars[0], player)
+        assertNotNull(d1)
+        assertFalse(d1!!.category.contains("Sociedad"))
+
+        // Moldear el núcleo estéril hacia Gigante Gaseoso habitable
+        val (okGas, _) = SimTechTree.purchase(world, player, "form_gas_giant")
+        assertTrue("Debe poder formar Gigante Gaseoso desde núcleo estéril", okGas)
+        assertTrue(player.planetFormed)
+        assertEquals(ExoplanetPreset.GAS_GIANT.id, player.exoplanetType)
+        assertEquals(GamePhase.BIOSPHERE, SimBiomeProfiles.phaseOf(player))
+        assertTrue("Gigante Gaseoso debe aceptar vida flotante", SimBiomeProfiles.isBiomeReadyForLife(player))
+        val gasBranches = SimLifeBranches.branchesFor(world.stars[0], player)
+        assertTrue("Gigante Gaseoso debe ofrecer ramas de vida nubosa/metano", gasBranches.size >= 2)
+        SimEngine.seedLifeOnPlanet(world, player, gasBranches.first().id)
+        assertTrue(player.lifeSeeded)
+
+        // Avanzar a Fase 3 (Civilización) y Fase 4 (Galaxia)
+        player.civRank = 6
+        assertEquals(GamePhase.CIVILIZATION, SimBiomeProfiles.phaseOf(player))
+        player.civRank = 11
+        player.combatFleet = 4
+        assertEquals(GamePhase.GALACTIC, SimBiomeProfiles.phaseOf(player))
+
+        // Orden de flota interestelar y persistencia JSON
+        val remoteTarget = world.planets.first { it.systemId != player.systemId }
+        val (okFleet, _) = SimCivilization.dispatchFleetOrder(world, player, remoteTarget, "TRADE")
+        assertTrue("En Fase 4 debe poder despachar convoy interestelar", okFleet)
+        assertEquals(1, world.fleetOrders.size)
+
+        val restored = WorldState.fromJson(world.toJson())
+        assertEquals(1, restored.fleetOrders.size)
+        assertEquals(4, restored.starSystems.size)
+        assertTrue(restored.planets[0].planetFormed)
     }
 
     @Test

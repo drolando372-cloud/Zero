@@ -233,12 +233,14 @@ object ProceduralGlobeRenderer {
         val isVolcanic = planet.exoplanetType == ExoplanetPreset.VOLCANIC.id
         val isIce = planet.exoplanetType == ExoplanetPreset.ICE.id
         val isArid = planet.exoplanetType == ExoplanetPreset.ARID.id
-        val isRocky = planet.exoplanetType == ExoplanetPreset.ROCKY.id
+        val isSterile = planet.exoplanetType == ExoplanetPreset.STERILE.id
+        val isRocky = planet.exoplanetType == ExoplanetPreset.ROCKY.id || isSterile
 
         // Cráteres naturales intensos en mundos rocosos/desolados/áridos y moderados mientras haya poca erosión
         val erosionSmooth = (water * 0.55f + flora * 0.45f + (planet.atmosphere.toFloat() * 0.18f)).coerceIn(0f, 0.88f)
         val craterIntensity = when {
             isGas -> 0f
+            isSterile -> 0.96f
             isRocky -> (1.0f - erosionSmooth * 0.65f).coerceIn(0.28f, 1.0f)
             isArid -> (0.85f - erosionSmooth * 0.55f).coerceIn(0.22f, 0.88f)
             isIce -> (0.65f - erosionSmooth * 0.50f).coerceIn(0.15f, 0.68f)
@@ -646,7 +648,7 @@ object ProceduralGlobeRenderer {
                     val hy = LY
                     val hz = LZ + 1f
                     val hLen = sqrt(hx * hx + hy * hy + hz * hz)
-                    val spec = max(0f, (nx * hx + ny * hy + nz * hz) / hLen).pow(30f) * (1f - frozen) * sunIntensity * 0.76f
+                    val spec = max(0f, (nx * hx + ny * hy + nz * hz) / hLen).pow(48f) * (1f - frozen) * sunIntensity * 0.30f
                     outR += spec * sr
                     outG += spec * sg
                     outB += spec * sb

@@ -37,33 +37,47 @@ enum class PlanetSfx {
 }
 
 /**
- * Sintetizador PCM en tiempo real por bioma planetario y era evolutiva:
- * - 7 bandas sonoras únicas (Rocoso, Océano, Super-Árido, Helado, Volcánico, Super-Tierra, Gigante Gaseoso).
- * - Música activa, cálida y audible también en Pausa y Era 0 (nunca silenciada al pausar).
- * - Más de 24 efectos de sonido sintetizados en tiempo real con limitador suave tanh.
+ * Motor musical melódico PCM en tiempo real:
+ * - Piano cálido (ataque suave, armónicos atenuados y caída natural) + pad de sintetizador filtrado.
+ * - Eco/reverb multi-tap con amortiguamiento paso-bajo para atmósfera espacial serena.
+ * - CERO ruido blanco constante en la música de fondo.
+ * - Partituras evolutivas de 16 compases por bioma (incluido Núcleo Estéril y Volcánico cálido),
+ *   capas por fase/etapa y tema rítmico controlado durante guerras activas.
+ * - Siempre activa y agradable también en Pausa.
  */
 object PlanetAudioEngine {
     private const val SAMPLE_RATE = 22050
     private const val TWO_PI = 2.0 * PI
 
     private data class ActiveTone(
-        var freq: Double,
+        val freq: Double,
         val freqEnd: Double,
         val durationSec: Double,
         var elapsedSec: Double = 0.0,
         val gain: Double,
-        val wave: Int = 0, // 0=sine, 1=triangle, 2=warm saw, 3=noise
+        val timbre: Int = 0, // 0=piano sine, 1=warm bell, 2=soft pad
         var phase: Double = 0.0
     )
 
+    private data class PianoVoice(
+        var active: Boolean = false,
+        var freq: Double = 261.63,
+        var phase: Double = 0.0,
+        var elapsed: Double = 0.0,
+        var duration: Double = 2.4,
+        var velocity: Double = 0.0,
+        var lpState: Double = 0.0
+    )
+
     data class AmbientState(
-        val exoplanetType: String = "ROCKY",
+        val exoplanetType: String = "STERILE",
         val starType: String = "YELLOW",
         val civRank: Int = 0,
         val stability: Double = 70.0,
         val pollution: Double = 0.0,
         val speedMultiplier: Int = 1,
-        val simPaused: Boolean = true
+        val simPaused: Boolean = true,
+        val atWar: Boolean = false
     )
 
     @Volatile
@@ -109,227 +123,306 @@ object PlanetAudioEngine {
         if (!running) start()
         when (sfx) {
             PlanetSfx.UI_CLICK -> {
-                tones.add(ActiveTone(freq = 680.0, freqEnd = 920.0, durationSec = 0.055, gain = 0.16, wave = 1))
+                tones.add(ActiveTone(freq = 587.33, freqEnd = 659.25, durationSec = 0.06, gain = 0.11, timbre = 0))
             }
             PlanetSfx.UI_LOCKED -> {
-                tones.add(ActiveTone(freq = 220.0, freqEnd = 165.0, durationSec = 0.11, gain = 0.18, wave = 2))
-                tones.add(ActiveTone(freq = 160.0, freqEnd = 120.0, durationSec = 0.12, gain = 0.14, wave = 1))
+                tones.add(ActiveTone(freq = 246.94, freqEnd = 220.0, durationSec = 0.14, gain = 0.12, timbre = 2))
             }
             PlanetSfx.FACILITY_BUILD -> {
-                tones.add(ActiveTone(freq = 330.0, freqEnd = 495.0, durationSec = 0.18, gain = 0.22, wave = 1))
-                tones.add(ActiveTone(freq = 660.0, freqEnd = 740.0, durationSec = 0.22, gain = 0.18, wave = 0))
+                tones.add(ActiveTone(freq = 392.0, freqEnd = 392.0, durationSec = 0.24, gain = 0.14, timbre = 1))
+                tones.add(ActiveTone(freq = 587.33, freqEnd = 587.33, durationSec = 0.30, gain = 0.12, timbre = 0))
             }
             PlanetSfx.CITY_FOUND -> {
                 listOf(392.0, 493.88, 587.33, 783.99).forEachIndexed { idx, f ->
-                    tones.add(ActiveTone(freq = f, freqEnd = f * 1.01, durationSec = 0.28 + idx * 0.08, gain = 0.18, wave = 1))
+                    tones.add(ActiveTone(freq = f, freqEnd = f, durationSec = 0.38 + idx * 0.10, gain = 0.12, timbre = 1))
                 }
             }
             PlanetSfx.DIPLO_CONTACT -> {
-                tones.add(ActiveTone(freq = 440.0, freqEnd = 660.0, durationSec = 0.34, gain = 0.20, wave = 0))
-                tones.add(ActiveTone(freq = 880.0, freqEnd = 1174.66, durationSec = 0.42, gain = 0.15, wave = 1))
+                tones.add(ActiveTone(freq = 440.0, freqEnd = 440.0, durationSec = 0.42, gain = 0.13, timbre = 1))
+                tones.add(ActiveTone(freq = 659.25, freqEnd = 659.25, durationSec = 0.56, gain = 0.12, timbre = 0))
             }
             PlanetSfx.DIPLO_TRADE -> {
-                tones.add(ActiveTone(freq = 784.0, freqEnd = 1046.5, durationSec = 0.14, gain = 0.18, wave = 1))
-                tones.add(ActiveTone(freq = 1174.66, freqEnd = 1318.51, durationSec = 0.20, gain = 0.16, wave = 0))
+                tones.add(ActiveTone(freq = 523.25, freqEnd = 659.25, durationSec = 0.22, gain = 0.12, timbre = 0))
+                tones.add(ActiveTone(freq = 783.99, freqEnd = 783.99, durationSec = 0.28, gain = 0.10, timbre = 1))
             }
             PlanetSfx.DIPLO_ALLIANCE -> {
                 listOf(261.63, 329.63, 392.0, 523.25).forEach { f ->
-                    tones.add(ActiveTone(freq = f, freqEnd = f, durationSec = 0.55, gain = 0.16, wave = 1))
+                    tones.add(ActiveTone(freq = f, freqEnd = f, durationSec = 0.72, gain = 0.11, timbre = 2))
                 }
             }
             PlanetSfx.WAR_SIREN -> {
-                tones.add(ActiveTone(freq = 420.0, freqEnd = 620.0, durationSec = 0.35, gain = 0.24, wave = 2))
-                tones.add(ActiveTone(freq = 620.0, freqEnd = 360.0, durationSec = 0.40, gain = 0.22, wave = 2))
+                tones.add(ActiveTone(freq = 293.66, freqEnd = 220.0, durationSec = 0.42, gain = 0.14, timbre = 2))
+                tones.add(ActiveTone(freq = 440.0, freqEnd = 329.63, durationSec = 0.48, gain = 0.11, timbre = 1))
             }
             PlanetSfx.MISSILE_LAUNCH -> {
-                tones.add(ActiveTone(freq = 340.0, freqEnd = 82.0, durationSec = 0.48, gain = 0.28, wave = 3))
-                tones.add(ActiveTone(freq = 160.0, freqEnd = 46.0, durationSec = 0.52, gain = 0.26, wave = 2))
+                tones.add(ActiveTone(freq = 260.0, freqEnd = 96.0, durationSec = 0.45, gain = 0.16, timbre = 2))
             }
             PlanetSfx.OUTCOME_GOOD -> {
                 listOf(392.0, 493.88, 587.33).forEach { f ->
-                    tones.add(ActiveTone(freq = f, freqEnd = f * 1.02, durationSec = 0.44, gain = 0.18, wave = 0))
+                    tones.add(ActiveTone(freq = f, freqEnd = f, durationSec = 0.52, gain = 0.12, timbre = 0))
                 }
             }
             PlanetSfx.OUTCOME_BAD -> {
-                tones.add(ActiveTone(freq = 220.0, freqEnd = 138.59, durationSec = 0.48, gain = 0.24, wave = 2))
-                tones.add(ActiveTone(freq = 164.81, freqEnd = 110.0, durationSec = 0.52, gain = 0.22, wave = 1))
+                tones.add(ActiveTone(freq = 246.94, freqEnd = 196.0, durationSec = 0.55, gain = 0.13, timbre = 2))
+                tones.add(ActiveTone(freq = 220.0, freqEnd = 164.81, durationSec = 0.60, gain = 0.12, timbre = 0))
             }
             PlanetSfx.STAGE_UP -> {
-                listOf(293.66, 440.0, 587.33, 880.0).forEachIndexed { idx, f ->
-                    tones.add(ActiveTone(freq = f, freqEnd = f, durationSec = 0.35 + idx * 0.14, gain = 0.20, wave = 1))
+                listOf(261.63, 329.63, 392.0, 523.25, 659.25).forEachIndexed { idx, f ->
+                    tones.add(ActiveTone(freq = f, freqEnd = f, durationSec = 0.45 + idx * 0.16, gain = 0.13, timbre = 1))
                 }
             }
             PlanetSfx.WARM -> {
-                tones.add(ActiveTone(freq = 220.0, freqEnd = 340.0, durationSec = 0.28, gain = 0.24, wave = 1))
-                tones.add(ActiveTone(freq = 440.0, freqEnd = 523.0, durationSec = 0.22, gain = 0.16, wave = 0))
+                tones.add(ActiveTone(freq = 293.66, freqEnd = 329.63, durationSec = 0.30, gain = 0.12, timbre = 2))
             }
             PlanetSfx.COOL -> {
-                tones.add(ActiveTone(freq = 680.0, freqEnd = 380.0, durationSec = 0.30, gain = 0.22, wave = 0))
-                tones.add(ActiveTone(freq = 1040.0, freqEnd = 740.0, durationSec = 0.22, gain = 0.12, wave = 1))
+                tones.add(ActiveTone(freq = 587.33, freqEnd = 493.88, durationSec = 0.32, gain = 0.11, timbre = 0))
             }
             PlanetSfx.WATER -> {
-                tones.add(ActiveTone(freq = 540.0, freqEnd = 760.0, durationSec = 0.18, gain = 0.20, wave = 0))
-                tones.add(ActiveTone(freq = 820.0, freqEnd = 520.0, durationSec = 0.30, gain = 0.18, wave = 0))
-                tones.add(ActiveTone(freq = 390.0, freqEnd = 220.0, durationSec = 0.25, gain = 0.12, wave = 3))
+                tones.add(ActiveTone(freq = 523.25, freqEnd = 659.25, durationSec = 0.28, gain = 0.12, timbre = 1))
+                tones.add(ActiveTone(freq = 783.99, freqEnd = 659.25, durationSec = 0.34, gain = 0.10, timbre = 0))
             }
             PlanetSfx.ATMOS -> {
-                tones.add(ActiveTone(freq = 280.0, freqEnd = 460.0, durationSec = 0.42, gain = 0.20, wave = 3))
-                tones.add(ActiveTone(freq = 330.0, freqEnd = 495.0, durationSec = 0.40, gain = 0.18, wave = 1))
+                tones.add(ActiveTone(freq = 329.63, freqEnd = 392.0, durationSec = 0.44, gain = 0.11, timbre = 2))
             }
             PlanetSfx.METEOR -> {
-                tones.add(ActiveTone(freq = 175.0, freqEnd = 42.0, durationSec = 0.65, gain = 0.36, wave = 2))
-                tones.add(ActiveTone(freq = 440.0, freqEnd = 80.0, durationSec = 0.48, gain = 0.26, wave = 3))
+                tones.add(ActiveTone(freq = 180.0, freqEnd = 68.0, durationSec = 0.56, gain = 0.18, timbre = 2))
             }
             PlanetSfx.TECTONIC -> {
-                tones.add(ActiveTone(freq = 92.0, freqEnd = 46.0, durationSec = 0.62, gain = 0.34, wave = 2))
-                tones.add(ActiveTone(freq = 180.0, freqEnd = 70.0, durationSec = 0.44, gain = 0.20, wave = 3))
+                tones.add(ActiveTone(freq = 130.81, freqEnd = 78.0, durationSec = 0.52, gain = 0.17, timbre = 2))
             }
             PlanetSfx.SEED -> {
                 listOf(392.0, 493.88, 587.33, 783.99).forEachIndexed { idx, f ->
-                    tones.add(ActiveTone(freq = f, freqEnd = f * 1.02, durationSec = 0.24 + idx * 0.08, gain = 0.20, wave = 0))
+                    tones.add(ActiveTone(freq = f, freqEnd = f, durationSec = 0.36 + idx * 0.10, gain = 0.12, timbre = 0))
                 }
             }
             PlanetSfx.DILEMMA -> {
-                tones.add(ActiveTone(freq = 440.0, freqEnd = 440.0, durationSec = 0.38, gain = 0.20, wave = 1))
-                tones.add(ActiveTone(freq = 659.25, freqEnd = 659.25, durationSec = 0.46, gain = 0.18, wave = 0))
+                tones.add(ActiveTone(freq = 440.0, freqEnd = 440.0, durationSec = 0.46, gain = 0.12, timbre = 1))
+                tones.add(ActiveTone(freq = 523.25, freqEnd = 523.25, durationSec = 0.56, gain = 0.10, timbre = 0))
             }
             PlanetSfx.EVOLVE -> {
-                listOf(261.63, 329.63, 392.0, 523.25, 659.25).forEachIndexed { idx, f ->
-                    tones.add(ActiveTone(freq = f, freqEnd = f, durationSec = 0.32 + idx * 0.08, gain = 0.20, wave = 1))
+                listOf(293.66, 369.99, 440.0, 587.33).forEachIndexed { idx, f ->
+                    tones.add(ActiveTone(freq = f, freqEnd = f, durationSec = 0.40 + idx * 0.12, gain = 0.13, timbre = 1))
                 }
             }
             PlanetSfx.COLLAPSE -> {
-                tones.add(ActiveTone(freq = 220.0, freqEnd = 75.0, durationSec = 0.85, gain = 0.34, wave = 2))
-                tones.add(ActiveTone(freq = 155.56, freqEnd = 62.0, durationSec = 0.80, gain = 0.24, wave = 1))
+                tones.add(ActiveTone(freq = 196.0, freqEnd = 110.0, durationSec = 0.85, gain = 0.16, timbre = 2))
             }
             PlanetSfx.DYSON -> {
-                listOf(196.0, 293.66, 440.0, 587.33).forEachIndexed { idx, f ->
-                    tones.add(ActiveTone(freq = f, freqEnd = f * 1.04, durationSec = 0.48 + idx * 0.10, gain = 0.20, wave = 2))
+                listOf(220.0, 329.63, 440.0, 659.25).forEachIndexed { idx, f ->
+                    tones.add(ActiveTone(freq = f, freqEnd = f, durationSec = 0.65 + idx * 0.14, gain = 0.13, timbre = 1))
                 }
             }
             PlanetSfx.WAR -> {
-                tones.add(ActiveTone(freq = 135.0, freqEnd = 44.0, durationSec = 0.72, gain = 0.34, wave = 3))
-                tones.add(ActiveTone(freq = 280.0, freqEnd = 90.0, durationSec = 0.45, gain = 0.26, wave = 2))
+                tones.add(ActiveTone(freq = 146.83, freqEnd = 98.0, durationSec = 0.52, gain = 0.17, timbre = 2))
             }
         }
     }
 
-    private data class BiomeTrackProfile(
-        val rootHz: Double,
-        val chords: List<DoubleArray>,   // 4 chords x 3 ratios
-        val arpSteps: DoubleArray,       // melodic ratios
-        val padWave: Int,                // 0=sine, 1=triangle, 2=warm saw
-        val tempoScale: Double,
-        val shimmerRatio: Double,
-        val subBassWeight: Double
+    /**
+     * Perfil melódico en semitonos relativos a la tónica del tema (escala limpia y armoniosa).
+     * 8 acordes (2 ciclos de 4 = frase larga y viva) + 16 notas de melodía de piano por frase.
+     */
+    private data class MelodicTrack(
+        val bpm: Double,
+        val chordsMidi: List<IntArray>,       // 8 acordes x 4 notas MIDI reales
+        val melodyMidi: IntArray,             // 32 corcheas/negras (-1 = silencio respirable)
+        val bassMidi: IntArray,               // 8 notas de bajo cálido
+        val padWarmth: Double,                // peso del colchón synth
+        val pianoBrightness: Double           // coeficiente de filtro paso-bajo del piano
     )
 
-    private fun trackForBiome(exoplanetType: String): BiomeTrackProfile = when (exoplanetType) {
-        ExoplanetPreset.OCEAN.id -> BiomeTrackProfile(
-            // Acuático etéreo (Fmaj9 -> Dm9 -> Bbmaj7 -> Csus4): olas lentas y armónicos cristalinos
-            rootHz = 116.54,
-            chords = listOf(
-                doubleArrayOf(1.0, 1.25, 1.5, 2.25),
-                doubleArrayOf(0.84, 1.12, 1.41, 2.0),
-                doubleArrayOf(0.67, 1.0, 1.26, 1.78),
-                doubleArrayOf(0.75, 1.12, 1.33, 1.87)
-            ),
-            arpSteps = doubleArrayOf(2.0, 2.5, 3.0, 3.75, 3.0, 2.25, 2.5, 1.875),
-            padWave = 0,
-            tempoScale = 0.88,
-            shimmerRatio = 2.0,
-            subBassWeight = 0.42
-        )
-        ExoplanetPreset.ICE.id -> BiomeTrackProfile(
-            // Criogénico espacial (Am -> Fmaj7 -> Dm9 -> Esus4): timbres vitreos de alta frecuencia
-            rootHz = 130.81,
-            chords = listOf(
-                doubleArrayOf(1.0, 1.189, 1.5, 2.25),
-                doubleArrayOf(0.794, 1.189, 1.5, 1.89),
-                doubleArrayOf(0.667, 1.0, 1.335, 1.78),
-                doubleArrayOf(0.75, 1.122, 1.5, 2.0)
-            ),
-            arpSteps = doubleArrayOf(2.378, 3.0, 4.0, 3.36, 2.67, 4.5, 3.0, 2.25),
-            padWave = 0,
-            tempoScale = 0.78,
-            shimmerRatio = 3.0,
-            subBassWeight = 0.30
-        )
-        ExoplanetPreset.ARID.id -> BiomeTrackProfile(
-            // Dunas místicas (D Frigio Dominante: D -> Eb -> F -> Cm): misterio solar cálido
-            rootHz = 110.0,
-            chords = listOf(
-                doubleArrayOf(1.0, 1.26, 1.5, 2.12),
-                doubleArrayOf(1.06, 1.41, 1.68, 2.24),
-                doubleArrayOf(1.189, 1.5, 1.78, 2.38),
-                doubleArrayOf(0.89, 1.189, 1.5, 2.0)
-            ),
-            arpSteps = doubleArrayOf(1.5, 2.12, 2.52, 2.24, 1.78, 1.5, 2.0, 1.68),
-            padWave = 1,
-            tempoScale = 0.94,
-            shimmerRatio = 1.5,
-            subBassWeight = 0.45
-        )
-        ExoplanetPreset.VOLCANIC.id -> BiomeTrackProfile(
-            // Caldera tectónica (C#m tenso con quintas graves pulsantes)
-            rootHz = 82.41,
-            chords = listOf(
-                doubleArrayOf(1.0, 1.189, 1.5, 1.78),
-                doubleArrayOf(0.89, 1.189, 1.41, 1.68),
-                doubleArrayOf(0.794, 1.06, 1.5, 1.89),
-                doubleArrayOf(0.94, 1.26, 1.5, 2.0)
-            ),
-            arpSteps = doubleArrayOf(1.5, 1.78, 2.0, 1.68, 1.41, 2.38, 1.5, 1.189),
-            padWave = 2,
-            tempoScale = 1.08,
-            shimmerRatio = 2.0,
-            subBassWeight = 0.62
-        )
-        ExoplanetPreset.SUPER_EARTH.id -> BiomeTrackProfile(
-            // Majestad tectónica (progresión orquestal grave y densa)
-            rootHz = 98.0,
-            chords = listOf(
-                doubleArrayOf(1.0, 1.25, 1.5, 2.0),
-                doubleArrayOf(0.89, 1.25, 1.67, 2.24),
-                doubleArrayOf(0.75, 1.125, 1.5, 1.875),
-                doubleArrayOf(0.84, 1.189, 1.5, 2.12)
-            ),
-            arpSteps = doubleArrayOf(1.5, 2.0, 2.5, 3.0, 2.25, 2.0, 1.875, 2.5),
-            padWave = 2,
-            tempoScale = 0.92,
-            shimmerRatio = 2.0,
-            subBassWeight = 0.58
-        )
-        ExoplanetPreset.GAS_GIANT.id -> BiomeTrackProfile(
-            // Vientos jovianos profundos y resonantes
-            rootHz = 73.42,
-            chords = listOf(
-                doubleArrayOf(1.0, 1.5, 2.0, 2.67),
-                doubleArrayOf(0.89, 1.335, 1.78, 2.38),
-                doubleArrayOf(0.794, 1.189, 1.68, 2.24),
-                doubleArrayOf(0.84, 1.26, 1.89, 2.5)
-            ),
-            arpSteps = doubleArrayOf(2.0, 2.67, 3.0, 2.38, 1.78, 2.24, 3.0, 2.0),
-            padWave = 1,
-            tempoScale = 0.72,
-            shimmerRatio = 2.5,
-            subBassWeight = 0.65
-        )
-        else -> BiomeTrackProfile(
-            // Rocoso / TerraGenesis-like cósmico (Em9 -> Cmaj7 -> G6 -> Dadd9): esperanzador y monumental
-            rootHz = 110.0,
-            chords = listOf(
-                doubleArrayOf(1.0, 1.189, 1.5, 2.25),
-                doubleArrayOf(0.794, 1.189, 1.5, 1.875),
-                doubleArrayOf(0.89, 1.335, 1.68, 2.24),
-                doubleArrayOf(0.75, 1.122, 1.68, 2.0)
-            ),
-            arpSteps = doubleArrayOf(2.0, 2.378, 3.0, 3.56, 3.0, 2.25, 2.378, 1.875),
-            padWave = 1,
-            tempoScale = 0.96,
-            shimmerRatio = 2.0,
-            subBassWeight = 0.48
-        )
+    private fun noteFreq(midi: Int): Double = 440.0 * Math.pow(2.0, (midi - 69.0) / 12.0)
+
+    private fun trackFor(state: AmbientState): MelodicTrack {
+        if (state.atWar) {
+            // Tensión rítmica cinematográfica cálida (La menor épica, sin estridencia)
+            return MelodicTrack(
+                bpm = 96.0,
+                chordsMidi = listOf(
+                    intArrayOf(57, 60, 64, 67), // Am7
+                    intArrayOf(53, 57, 60, 64), // Fmaj7
+                    intArrayOf(50, 53, 57, 60), // Dm7
+                    intArrayOf(52, 55, 59, 64), // Em
+                    intArrayOf(57, 60, 64, 71), // Am9
+                    intArrayOf(53, 57, 60, 67), // Fadd9
+                    intArrayOf(55, 59, 62, 67), // G6
+                    intArrayOf(52, 56, 59, 64)  // E
+                ),
+                melodyMidi = intArrayOf(
+                    69, -1, 72, 71, 69, -1, 64, -1,
+                    65, -1, 69, 67, 64, -1, 62, -1,
+                    69, 72, 76, -1, 74, -1, 72, 71,
+                    72, -1, 69, -1, 67, -1, 64, -1
+                ),
+                bassMidi = intArrayOf(45, 41, 38, 40, 45, 41, 43, 40),
+                padWarmth = 0.22,
+                pianoBrightness = 0.42
+            )
+        }
+
+        return when (state.exoplanetType) {
+            ExoplanetPreset.OCEAN.id -> MelodicTrack(
+                // Piano acuático etéreo (Fa mayor luminoso)
+                bpm = 64.0,
+                chordsMidi = listOf(
+                    intArrayOf(53, 57, 60, 64), // Fmaj7
+                    intArrayOf(50, 57, 60, 64), // Dm9
+                    intArrayOf(58, 62, 65, 69), // Bbmaj7
+                    intArrayOf(55, 60, 64, 67), // C/G
+                    intArrayOf(53, 60, 64, 67), // Fmaj9
+                    intArrayOf(57, 60, 64, 69), // Am
+                    intArrayOf(58, 62, 65, 69), // Bbmaj7
+                    intArrayOf(52, 55, 60, 67)  // Csus
+                ),
+                melodyMidi = intArrayOf(
+                    72, -1, 76, 74, 72, -1, 69, -1,
+                    69, -1, 72, -1, 67, -1, 65, -1,
+                    74, -1, 77, 76, 72, -1, 69, -1,
+                    72, -1, 74, 72, 67, -1, -1, -1
+                ),
+                bassMidi = intArrayOf(41, 38, 46, 48, 41, 45, 46, 48),
+                padWarmth = 0.24,
+                pianoBrightness = 0.36
+            )
+            ExoplanetPreset.ICE.id -> MelodicTrack(
+                // Piano cristalino tranquilo (La menor -> Do mayor sereno)
+                bpm = 58.0,
+                chordsMidi = listOf(
+                    intArrayOf(57, 60, 64, 71), // Am9
+                    intArrayOf(53, 57, 60, 67), // Fadd9
+                    intArrayOf(48, 55, 60, 64), // Cmaj7
+                    intArrayOf(55, 59, 62, 69), // G6
+                    intArrayOf(57, 60, 64, 67), // Am7
+                    intArrayOf(50, 57, 60, 65), // Dm7
+                    intArrayOf(53, 57, 60, 64), // Fmaj7
+                    intArrayOf(55, 59, 62, 67)  // G
+                ),
+                melodyMidi = intArrayOf(
+                    76, -1, 79, -1, 76, 72, -1, -1,
+                    74, -1, 72, -1, 69, -1, -1, -1,
+                    72, -1, 76, 79, 77, -1, 76, -1,
+                    74, -1, 72, 71, 67, -1, -1, -1
+                ),
+                bassMidi = intArrayOf(45, 41, 36, 43, 45, 38, 41, 43),
+                padWarmth = 0.20,
+                pianoBrightness = 0.44
+            )
+            ExoplanetPreset.ARID.id -> MelodicTrack(
+                // Atardecer sereno en el desierto (Re mayor cálido)
+                bpm = 66.0,
+                chordsMidi = listOf(
+                    intArrayOf(50, 54, 57, 61), // Dmaj7
+                    intArrayOf(59, 62, 66, 69), // Bm7
+                    intArrayOf(55, 59, 62, 66), // Gmaj7
+                    intArrayOf(57, 61, 64, 69), // Aadd9
+                    intArrayOf(50, 57, 61, 66), // Dmaj9
+                    intArrayOf(54, 57, 61, 64), // F#m7
+                    intArrayOf(55, 59, 62, 69), // G6
+                    intArrayOf(57, 61, 64, 67)  // A7
+                ),
+                melodyMidi = intArrayOf(
+                    69, -1, 74, 73, 69, -1, 66, -1,
+                    71, -1, 69, 66, 62, -1, -1, -1,
+                    73, -1, 74, 78, 76, -1, 73, -1,
+                    71, -1, 69, -1, 64, -1, -1, -1
+                ),
+                bassMidi = intArrayOf(38, 47, 43, 45, 38, 42, 43, 45),
+                padWarmth = 0.25,
+                pianoBrightness = 0.34
+            )
+            ExoplanetPreset.VOLCANIC.id -> MelodicTrack(
+                // COMPLETAMENTE REHECHO: épico y cálido (Re menor -> Fa mayor cinematográfico, CERO sonidos tétricos)
+                bpm = 72.0,
+                chordsMidi = listOf(
+                    intArrayOf(50, 57, 62, 65), // Dm
+                    intArrayOf(46, 53, 57, 62), // Bbmaj7
+                    intArrayOf(53, 57, 60, 64), // Fmaj7
+                    intArrayOf(48, 55, 60, 62), // Cadd9
+                    intArrayOf(50, 57, 60, 65), // Dm7
+                    intArrayOf(46, 53, 57, 60), // Bbmaj9
+                    intArrayOf(55, 58, 62, 65), // Gm7
+                    intArrayOf(48, 55, 57, 64)  // C6
+                ),
+                melodyMidi = intArrayOf(
+                    69, -1, 70, 69, 65, -1, 62, -1,
+                    69, -1, 72, -1, 74, -1, -1, -1,
+                    77, -1, 76, 74, 72, -1, 69, -1,
+                    70, -1, 69, 67, 64, -1, -1, -1
+                ),
+                bassMidi = intArrayOf(38, 46, 41, 48, 38, 46, 43, 48),
+                padWarmth = 0.27,
+                pianoBrightness = 0.36
+            )
+            ExoplanetPreset.GAS_GIANT.id -> MelodicTrack(
+                // Exploración profunda y luminosa en Mib mayor
+                bpm = 56.0,
+                chordsMidi = listOf(
+                    intArrayOf(51, 55, 58, 62), // Ebmaj7
+                    intArrayOf(48, 55, 58, 62), // Cm9
+                    intArrayOf(56, 60, 63, 67), // Abmaj7
+                    intArrayOf(58, 62, 65, 67), // Bb6
+                    intArrayOf(51, 58, 62, 67), // Ebmaj9
+                    intArrayOf(55, 58, 62, 65), // Gm7
+                    intArrayOf(56, 60, 63, 67), // Abmaj7
+                    intArrayOf(58, 62, 65, 70)  // Bb
+                ),
+                melodyMidi = intArrayOf(
+                    70, -1, 75, -1, 74, -1, 70, -1,
+                    72, -1, 67, -1, -1, -1, 63, -1,
+                    75, -1, 77, -1, 79, -1, 74, -1,
+                    72, -1, 70, -1, 67, -1, -1, -1
+                ),
+                bassMidi = intArrayOf(39, 36, 44, 46, 39, 43, 44, 46),
+                padWarmth = 0.29,
+                pianoBrightness = 0.30
+            )
+            ExoplanetPreset.ROCKY.id, ExoplanetPreset.SUPER_EARTH.id -> MelodicTrack(
+                // Piano cálido y esperanzador (Sol mayor / Mi menor)
+                bpm = 68.0,
+                chordsMidi = listOf(
+                    intArrayOf(52, 55, 59, 66), // Em9
+                    intArrayOf(48, 55, 59, 64), // Cmaj7
+                    intArrayOf(55, 59, 62, 66), // Gmaj7
+                    intArrayOf(50, 57, 62, 64), // Dadd9
+                    intArrayOf(52, 59, 62, 66), // Em7
+                    intArrayOf(48, 52, 55, 59), // Cmaj7
+                    intArrayOf(57, 60, 64, 67), // Am7
+                    intArrayOf(50, 54, 57, 62)  // D
+                ),
+                melodyMidi = intArrayOf(
+                    71, -1, 74, 71, 67, -1, 64, -1,
+                    72, -1, 71, 67, 66, -1, -1, -1,
+                    74, -1, 76, 74, 71, -1, 69, -1,
+                    67, -1, 66, 62, 64, -1, -1, -1
+                ),
+                bassMidi = intArrayOf(40, 36, 43, 38, 40, 36, 45, 38),
+                padWarmth = 0.24,
+                pianoBrightness = 0.38
+            )
+            else -> MelodicTrack(
+                // Núcleo Estéril / Génesis: piano minimalista contemplativo (Do mayor etéreo)
+                bpm = 54.0,
+                chordsMidi = listOf(
+                    intArrayOf(48, 55, 59, 64), // Cmaj7
+                    intArrayOf(57, 60, 64, 67), // Am7
+                    intArrayOf(53, 57, 60, 64), // Fmaj7
+                    intArrayOf(55, 59, 62, 69), // G6
+                    intArrayOf(48, 55, 62, 64), // Cadd9
+                    intArrayOf(52, 55, 59, 62), // Em7
+                    intArrayOf(53, 57, 60, 67), // Fadd9
+                    intArrayOf(55, 59, 62, 67)  // G
+                ),
+                melodyMidi = intArrayOf(
+                    72, -1, 76, -1, 71, -1, 67, -1,
+                    69, -1, 72, -1, 67, -1, -1, -1,
+                    74, -1, 76, -1, 72, -1, 69, -1,
+                    71, -1, 67, -1, 64, -1, -1, -1
+                ),
+                bassMidi = intArrayOf(36, 45, 41, 43, 36, 40, 41, 43),
+                padWarmth = 0.21,
+                pianoBrightness = 0.35
+            )
+        }
     }
 
     private fun runAudioLoop() {
@@ -371,113 +464,154 @@ object PlanetAudioEngine {
         }
 
         val dt = 1.0 / SAMPLE_RATE
-        var dronePhaseA = 0.0
-        var dronePhaseB = 0.0
-        var dronePhaseC = 0.0
-        var dronePhaseD = 0.0
-        var arpPhase = 0.0
-        var pulseClock = 0.0
-        var chordClock = 0.0
-        var stepClock = 0.0
-        var chordIdx = 0
+        // Buffer de eco/reverb cálido multi-tap (~0.42s)
+        val delayLen = (SAMPLE_RATE * 0.42).toInt()
+        val delayBuf = DoubleArray(delayLen)
+        var delayIdx = 0
+        var delayLp = 0.0
+
+        // Voces del piano suave (polifonía de 6 teclas para que las notas se sostengan y mezclen)
+        val pianoVoices = Array(6) { PianoVoice() }
+        var voiceCursor = 0
+
+        // Fases del pad cálido y del bajo
+        val padPhases = DoubleArray(4)
+        var bassPhase = 0.0
+        var padLp = 0.0
+        var masterLp = 0.0
+
+        var stepTimer = 0.0
         var stepIdx = 0
+        var lastChordIdx = -1
+        var envGain = 0.0
+        var chordFade = 0.0
         var lfoPhase = 0.0
-        var noiseSeed = 135792468L
-        var envGain = 0.65
 
         while (running && !Thread.currentThread().isInterrupted) {
             val e = ambient
-            // Música cálida y presente siempre — tanto activa como en Pausa (solo baja suavemente al ~65%)
-            val targetPauseGain = when {
+            val targetGain = when {
                 muted -> 0.0
-                e.simPaused -> 0.66
+                e.simPaused -> 0.72
                 else -> 1.0
             }
-            val trackProfile = trackForBiome(e.exoplanetType)
-            val starRootMult = when (e.starType) {
-                StarPreset.BLUE.id -> 1.122
-                StarPreset.RED.id -> 0.891
-                StarPreset.ORANGE.id -> 0.944
-                StarPreset.OFF.id -> 0.794
-                else -> 1.0
-            }
-            val rankRatio = 1.0 + (e.civRank.coerceIn(0, 12) * 0.008)
-            val root = trackProfile.rootHz * starRootMult * rankRatio
-            val chord = trackProfile.chords[chordIdx % trackProfile.chords.size]
+            val score = trackFor(e)
+            val speedFactor = if (e.simPaused) 0.90 else (0.96 + (e.speedMultiplier.coerceIn(1, 3) - 1) * 0.06)
+            val beatSec = (60.0 / score.bpm) / speedFactor
+            val stepSec = beatSec * 0.5 // corcheas relajadas
 
-            val speedBoost = if (e.simPaused) 0.72 else (0.90 + e.speedMultiplier.coerceIn(1, 3) * 0.14)
-            val chordCycleSec = (6.8 / trackProfile.tempoScale) / speedBoost
-            val stepCycleSec = (0.72 / trackProfile.tempoScale) / speedBoost
+            // Leve transposición armónica según la estrella (mantiene intervalos consonantes)
+            val starShift = when (e.starType) {
+                StarPreset.BLUE.id -> 2
+                StarPreset.RED.id -> -2
+                StarPreset.ORANGE.id -> -1
+                StarPreset.OFF.id -> -3
+                else -> 0
+            }
 
             for (i in 0 until bufSamples) {
-                envGain += (targetPauseGain - envGain) * 0.00055
-                chordClock += dt
-                stepClock += dt
-                pulseClock += dt
-                lfoPhase += TWO_PI * 0.18 * dt
+                envGain += (targetGain - envGain) * 0.00045
+                stepTimer += dt
+                lfoPhase += TWO_PI * 0.09 * dt
 
-                if (chordClock >= chordCycleSec) {
-                    chordClock -= chordCycleSec
-                    chordIdx = (chordIdx + 1) % trackProfile.chords.size
-                }
-                if (stepClock >= stepCycleSec) {
-                    stepClock -= stepCycleSec
-                    stepIdx = (stepIdx + 1) % trackProfile.arpSteps.size
-                }
-                if (pulseClock >= 1.2) pulseClock -= 1.2
-
-                val chordSwap = trackProfile.chords[chordIdx % trackProfile.chords.size]
-                val lfo = 0.55 + 0.45 * sin(lfoPhase)
-
-                val fA = root * chordSwap[0]
-                val fB = root * chordSwap[1]
-                val fC = root * chordSwap[2]
-                val fD = root * chordSwap[3]
-
-                dronePhaseA += TWO_PI * fA * dt
-                dronePhaseB += TWO_PI * fB * dt
-                dronePhaseC += TWO_PI * fC * dt
-                dronePhaseD += TWO_PI * fD * dt
-
-                fun waveSample(phase: Double, waveKind: Int): Double {
-                    val pNorm = (phase % TWO_PI) / TWO_PI
-                    return when (waveKind) {
-                        1 -> 4.0 * kotlin.math.abs(pNorm - 0.5) - 1.0 // suave triángulo
-                        2 -> (2.0 * pNorm - 1.0) * 0.55 + sin(phase) * 0.45 // sierra cálida
-                        else -> sin(phase)
+                if (stepTimer >= stepSec || lastChordIdx < 0) {
+                    if (lastChordIdx >= 0) {
+                        stepTimer -= stepSec
+                        stepIdx = (stepIdx + 1) % 32
+                    }
+                    val chordIdx = stepIdx / 4
+                    val note = score.melodyMidi[stepIdx]
+                    if (note >= 0) {
+                        val v = pianoVoices[voiceCursor]
+                        voiceCursor = (voiceCursor + 1) % pianoVoices.size
+                        v.active = true
+                        v.freq = noteFreq(note + starShift)
+                        v.phase = 0.0
+                        v.elapsed = 0.0
+                        v.duration = 2.6 + (if (e.civRank >= 6) 0.4 else 0.0)
+                        v.velocity = if (stepIdx % 4 == 0) 0.16 else 0.115
+                    }
+                    // Acorde arpegiado muy suave de fondo cuando cambia el compás
+                    if (chordIdx != lastChordIdx) {
+                        lastChordIdx = chordIdx
+                        chordFade = 0.0
+                        val chord = score.chordsMidi[chordIdx % score.chordsMidi.size]
+                        // Nota raíz adicional en octava alta del piano al iniciar frase
+                        if (chordIdx % 2 == 0) {
+                            val v = pianoVoices[voiceCursor]
+                            voiceCursor = (voiceCursor + 1) % pianoVoices.size
+                            v.active = true
+                            v.freq = noteFreq(chord[2] + 12 + starShift)
+                            v.phase = 0.0
+                            v.elapsed = 0.0
+                            v.duration = 3.2
+                            v.velocity = 0.065
+                        }
+                    }
+                    // Segundo golpe suave en guerras activas
+                    if (e.atWar && stepIdx % 2 == 0) {
+                        val chord = score.chordsMidi[(stepIdx / 4) % score.chordsMidi.size]
+                        val v = pianoVoices[voiceCursor]
+                        voiceCursor = (voiceCursor + 1) % pianoVoices.size
+                        v.active = true
+                        v.freq = noteFreq(chord[stepIdx % 3] + starShift)
+                        v.phase = 0.0
+                        v.elapsed = 0.0
+                        v.duration = 0.9
+                        v.velocity = 0.085
                     }
                 }
 
-                // Pad polifónico de 4 voces + sub-bajo del bioma
-                val pad = (
-                    waveSample(dronePhaseA, trackProfile.padWave) * trackProfile.subBassWeight +
-                        waveSample(dronePhaseB, 0) * 0.34 +
-                        waveSample(dronePhaseC, 1) * (0.24 + 0.08 * lfo) +
-                        sin(dronePhaseD) * 0.16
-                    ) * 0.24
+                chordFade = (chordFade + dt * 0.65).coerceAtMost(1.0)
+                val chord = score.chordsMidi[(lastChordIdx.coerceAtLeast(0)) % score.chordsMidi.size]
+                val bassMidi = score.bassMidi[(lastChordIdx.coerceAtLeast(0)) % score.bassMidi.size] + starShift
+                val lfo = 0.5 + 0.5 * sin(lfoPhase)
 
-                // Arpegio cristalino melódico (suena suavemente en Pausa también para dar atmósfera real)
-                val arpEnv = exp(-stepClock * 3.4)
-                val arpRatio = trackProfile.arpSteps[stepIdx]
-                val arpFreq = root * arpRatio * (if (e.civRank >= 6) 1.0 else 0.75)
-                arpPhase += TWO_PI * arpFreq * dt
-                val arpAmp = if (e.civRank >= 6) 0.13 else if (e.civRank >= 1) 0.10 else 0.08
-                val arpSample = (sin(arpPhase) * 0.75 + sin(arpPhase * 2.0) * 0.25) * arpEnv * arpAmp
+                // Pad cálido de sintetizador (sin sierra ni ruido, pura suavidad armónica)
+                var padSum = 0.0
+                for (c in 0 until 4) {
+                    val f = noteFreq(chord[c] + starShift)
+                    padPhases[c] += TWO_PI * f * dt
+                    val s = sin(padPhases[c]) * 0.80 + sin(padPhases[c] * 2.0) * 0.14 + sin(padPhases[c] * 0.5) * 0.06
+                    padSum += s * (0.24 + (if (c == 3) 0.08 * lfo else 0.0))
+                }
+                val padCutoff = 0.065 + 0.03 * lfo + (e.civRank.coerceIn(0, 12) * 0.004)
+                padLp += padCutoff * (padSum - padLp)
 
-                // Pulso rítmico sutil en eras activas avanzadas
-                val beatGain = if (!e.simPaused && e.civRank >= 6) {
-                    exp(-pulseClock * 5.2) * (0.04 + e.civRank * 0.004)
-                } else 0.0
-                val pulseSample = sin(dronePhaseA * 0.5) * beatGain
+                // Bajo suave y redondo
+                bassPhase += TWO_PI * noteFreq(bassMidi) * dt
+                val bass = (sin(bassPhase) * 0.85 + sin(bassPhase * 2.0) * 0.15) * (0.14 + 0.04 * chordFade)
 
-                // Brisa atmosférica sutil según contaminación/viento
-                noiseSeed = (noiseSeed * 1664525L + 1013904223L) and 0xFFFFFFFFL
-                val white = ((noiseSeed and 0xFFFFL).toDouble() / 32768.0) - 1.0
-                val smogHint = ((e.pollution / 100.0) * 0.03 + 0.012) * white
+                // Suma de voces del piano suave
+                var pianoSum = 0.0
+                for (v in pianoVoices) {
+                    if (!v.active) continue
+                    v.elapsed += dt
+                    if (v.elapsed >= v.duration) {
+                        v.active = false
+                        continue
+                    }
+                    v.phase += TWO_PI * v.freq * dt
+                    val attack = (v.elapsed / 0.018).coerceIn(0.0, 1.0)
+                    val decay1 = exp(-v.elapsed * 1.45)
+                    val decay2 = exp(-v.elapsed * 3.2)
+                    val decay3 = exp(-v.elapsed * 5.8)
+                    val raw = sin(v.phase) * decay1 * 0.72 +
+                        sin(v.phase * 2.0) * decay2 * 0.21 +
+                        sin(v.phase * 3.0) * decay3 * 0.07
+                    v.lpState += score.pianoBrightness * (raw - v.lpState)
+                    pianoSum += v.lpState * attack * v.velocity
+                }
 
-                var mix = (pad + arpSample + pulseSample + smogHint) * envGain
+                // Reverb/eco cálido espacial
+                val delayed = delayBuf[delayIdx]
+                delayLp += 0.24 * (delayed - delayLp)
+                val musicDry = padLp * score.padWarmth + bass + pianoSum * 1.45
+                delayBuf[delayIdx] = musicDry * 0.34 + delayLp * 0.42
+                delayIdx = (delayIdx + 1) % delayLen
 
-                // Efectos de sonido (SFX) superpuestos
+                var mix = (musicDry + delayLp * 0.40) * envGain
+
+                // Efectos de sonido (SFX) limpios superpuestos
                 val it = tones.iterator()
                 while (it.hasNext()) {
                     val t = it.next()
@@ -488,34 +622,31 @@ object PlanetAudioEngine {
                     val p = (t.elapsedSec / t.durationSec).coerceIn(0.0, 1.0)
                     val curFreq = t.freq + (t.freqEnd - t.freq) * p
                     t.phase += TWO_PI * curFreq * dt
-                    val attack = (t.elapsedSec / 0.012).coerceIn(0.0, 1.0)
+                    val attack = (t.elapsedSec / 0.016).coerceIn(0.0, 1.0)
                     val env = attack * (1.0 - p) * (1.0 - p)
-                    val w = when (t.wave) {
-                        1 -> {
-                            val norm = (t.phase % TWO_PI) / TWO_PI
-                            4.0 * kotlin.math.abs(norm - 0.5) - 1.0
-                        }
-                        2 -> {
-                            val norm = (t.phase % TWO_PI) / TWO_PI
-                            (2.0 * norm - 1.0) * 0.65 + sin(t.phase) * 0.35
-                        }
-                        3 -> white * 0.90
-                        else -> sin(t.phase)
+                    val w = when (t.timbre) {
+                        1 -> sin(t.phase) * 0.75 + sin(t.phase * 2.0) * 0.20 + sin(t.phase * 3.0) * 0.05
+                        2 -> sin(t.phase) * 0.88 + sin(t.phase * 0.5) * 0.12
+                        else -> sin(t.phase) * 0.80 + sin(t.phase * 2.0) * 0.20
                     }
                     mix += w * t.gain * env
                     t.elapsedSec += dt
                 }
 
-                // Limitador suave analógico sin distorsión abrupta
-                val limited = tanh(mix * 1.18)
-                pcm[i] = (limited * 29000.0).toInt().coerceIn(-32767, 32767).toShort()
+                // Filtro suave final para calidez absoluta y limitador analógico
+                masterLp += 0.46 * (mix - masterLp)
+                val limited = tanh(masterLp * 1.15)
+                pcm[i] = (limited * 26500.0).toInt().coerceIn(-32767, 32767).toShort()
             }
 
-            if (dronePhaseA > TWO_PI * 1000.0) dronePhaseA %= TWO_PI
-            if (dronePhaseB > TWO_PI * 1000.0) dronePhaseB %= TWO_PI
-            if (dronePhaseC > TWO_PI * 1000.0) dronePhaseC %= TWO_PI
-            if (dronePhaseD > TWO_PI * 1000.0) dronePhaseD %= TWO_PI
-            if (arpPhase > TWO_PI * 1000.0) arpPhase %= TWO_PI
+            // Mantener precisión numérica de fases
+            for (c in padPhases.indices) {
+                if (padPhases[c] > TWO_PI * 1000.0) padPhases[c] %= TWO_PI
+            }
+            if (bassPhase > TWO_PI * 1000.0) bassPhase %= TWO_PI
+            for (v in pianoVoices) {
+                if (v.active && v.phase > TWO_PI * 1000.0) v.phase %= TWO_PI
+            }
 
             val wrote = try {
                 track.write(pcm, 0, pcm.size)
