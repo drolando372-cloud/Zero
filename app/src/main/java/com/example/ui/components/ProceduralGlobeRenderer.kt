@@ -274,6 +274,33 @@ object ProceduralGlobeRenderer {
             }
         }
 
+        // Precomputar fallas tectónicas/fisuras volcánicas en coordenadas 3D de la esfera
+        val scars = planet.tectonicScars.map { sc ->
+            val sl = sc.lon.toFloat()
+            val sa = sc.lat.toFloat()
+            val px = cos(sa) * sin(sl)
+            val py = sin(sa)
+            val pz = cos(sa) * cos(sl)
+            // Tangente este-oeste y norte-sur en la esfera para orientar la grieta
+            val ex = cos(sl)
+            val ez = -sin(sl)
+            val nxLat = -sin(sa) * sin(sl)
+            val nyLat = cos(sa)
+            val nzLat = -sin(sa) * cos(sl)
+            val ca = cos(sc.angleRad.toFloat())
+            val saAng = sin(sc.angleRad.toFloat())
+            val tx = ex * ca + nxLat * saAng
+            val ty = nyLat * saAng
+            val tz = ez * ca + nzLat * saAng
+            FloatArray(9).also {
+                it[0] = px; it[1] = py; it[2] = pz
+                it[3] = tx; it[4] = ty; it[5] = tz
+                it[6] = sc.length.toFloat() * 0.5f
+                it[7] = sc.age.toFloat()
+                it[8] = if (sc.isVolcanic) 1f else 0f
+            }
+        }
+
         for (py in 0 until SIZE) {
             val ny = (py - half) * invR
             val ny2 = ny * ny
@@ -382,7 +409,7 @@ object ProceduralGlobeRenderer {
                         val eps = 0.020f
                         val eX = noise3((wx + eps) * 2.25f + seedShift + cWarp * 0.36f, wy * 2.25f, wz * 2.25f)
                         val eY = noise3(wx * 2.25f + seedShift + cWarp * 0.36f, (wy + eps) * 2.25f, wz * 2.25f)
-                        val bumpScale = (0.38f + hLand * 1.55f) * 2.6f
+                        val bumpScale = (0.48f + hLand * 1.85f) * 3.1f
                         val bnx = nx - (eX - elevation) * bumpScale
                         val bny = ny - (eY - elevation) * bumpScale
                         val bnLen = sqrt(bnx * bnx + bny * bny + nz * nz).coerceAtLeast(0.01f)
@@ -481,6 +508,36 @@ object ProceduralGlobeRenderer {
                     }
                 }
 
+                    // Fallas tectónicas y grietas de magma/criovapor que giran solidariamente con el planeta
+                    var lavaEmissiveB = 0f
+                    for (sc in scars) {
+                        val dx = wx - sc[0]
+                        val dy = wy - sc[1]
+                        val dz = wz - sc[2]
+                        val halfLen = sc[6]
+                        val proj = (dx * sc[3] + dy * sc[4] + dz * sc[5]).coerceIn(-halfLen, halfLen)
+                        val qx = dx - sc[3] * proj
+                        val qy = dy - sc[4] * proj
+                        val qz = dz - sc[5] * proj
+                        val zig = (noise3(wx * 18f + 3.7f, wy * 18f, wz * 18f) - 0.5f) * 0.032f
+                        val distLine = sqrt(qx * qx + qy * qy + qz * qz) + zig
+                        if (distLine < 0.036f) {
+                            val ageFade = (1f - sc[7] * 0.025f).coerceIn(0.32f, 1f)
+                            val scarCore = (1f - (distLine / 0.036f).coerceIn(0f, 1f)).pow(1.45f) * ageFade
+                            rr = mix(rr, 0.14f, scarCore * 0.72f)
+                            gg = mix(gg, 0.12f, scarCore * 0.72f)
+                            bb = mix(bb, 0.15f, scarCore * 0.72f)
+                            val glow = scarCore * (0.72f + 0.28f * lavaGlowBeat)
+                            if (isIce && sc[8] < 0.5f) {
+                                lavaEmissiveG = max(lavaEmissiveG, glow * 0.72f)
+                                lavaEmissiveB = max(lavaEmissiveB, glow * 0.96f)
+                            } else {
+                                lavaEmissiveR = max(lavaEmissiveR, glow * (if (sc[8] > 0.5f) 1.05f else 0.88f))
+                                lavaEmissiveG = max(lavaEmissiveG, glow * 0.36f)
+                            }
+                        }
+                    }
+
                 val diffuse = max(0f, shadeNdotL)
                 val baseDiffuse = max(0f, baseNdotL)
                 val ambient = 0.045f + (if (star.starType == StarPreset.OFF.id) 0.05f else 0.0f)
@@ -489,7 +546,7 @@ object ProceduralGlobeRenderer {
 
                 var outR = rr * light * sr + terminatorGlow * ar + lavaEmissiveR
                 var outG = gg * light * sg + terminatorGlow * ag * 0.78f + lavaEmissiveG
-                var outB = bb * light * sb + terminatorGlow * ab
+                var outB = bb * light * sb + terminatorGlow * ab + lavaEmissiveB
 
                 if (isOcean && frozen < 0.7f && star.starType != StarPreset.OFF.id) {
                     val hx = LX

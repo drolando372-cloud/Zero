@@ -96,14 +96,19 @@ fun SolarSystemCanvas(
     val bodyPositions = remember { mutableMapOf<String, Offset>() }
     var starCenter by remember { mutableStateOf(Offset.Zero) }
 
+    val currentSimSpeed by androidx.compose.runtime.rememberUpdatedState(simSpeed)
+
     LaunchedEffect(Unit) {
         lastFrameNanos = 0L
         while (true) {
             withFrameNanos { nanos ->
                 if (lastFrameNanos != 0L) {
                     val dt = ((nanos - lastFrameNanos) / 1_000_000_000.0).coerceIn(0.0, 0.05)
-                    val mult = if (simSpeed == SimSpeed.PAUSE) 0.55 else 0.55 + simSpeed.multiplier * 0.45
-                    simTimeSec += dt * mult
+                    val spd = currentSimSpeed
+                    val mult = if (spd == SimSpeed.PAUSE) 0.0 else 0.55 + spd.multiplier * 0.45
+                    if (mult > 0.0) {
+                        simTimeSec += dt * mult
+                    }
                 }
                 lastFrameNanos = nanos
             }

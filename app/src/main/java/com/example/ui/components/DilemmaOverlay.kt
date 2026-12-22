@@ -49,6 +49,9 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun DilemmaOverlay(
     dilemma: SimDilemma,
+    planetName: String = "",
+    planetBiome: String = "",
+    planetClock: String = "",
     onChoose: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -99,6 +102,26 @@ fun DilemmaOverlay(
                     StatusPill(text = dilemma.category.uppercase(), accent = accent)
                 }
                 Text("PAUSA ACTIVA", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+            }
+
+            if (planetName.isNotEmpty()) {
+                val contextText = buildString {
+                    append("Planeta afectado: $planetName")
+                    if (planetBiome.isNotEmpty()) append(" · $planetBiome")
+                    if (planetClock.isNotEmpty()) append(" · $planetClock")
+                }
+                Text(
+                    text = contextText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = accent,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accent.copy(alpha = 0.12f))
+                        .border(1.dp, accent.copy(alpha = 0.40f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .testTag("dilemma_planet_context")
+                )
             }
 
             Text(

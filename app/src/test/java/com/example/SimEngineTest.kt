@@ -289,4 +289,66 @@ class SimEngineTest {
         assertTrue(rp.clockEon.isNotEmpty())
         assertTrue(rp.clockDate.isNotEmpty())
     }
+
+    @Test
+    fun phase10ScarsColonizationAndDilemmaVfxWork() {
+        val world = SimEngine.createGenesisWorld(
+            starPreset = StarPreset.YELLOW,
+            firstPlanetPreset = ExoplanetPreset.VOLCANIC,
+            distanceAu = 0.88,
+            asMoon = false
+        )
+        val planet = world.planets[0]
+        assertEquals(1, world.systemIndex)
+        assertFalse("Colonización prohibida en Etapa 0", SimEngine.canColonizePlanets(world))
+        assertFalse("Viaje interestelar prohibido en Etapa 0", SimEngine.canLaunchInterstellar(world))
+
+        // Falla tectónica y calibración termal producen cicatrices y equilibrio físico
+        val scar = SimEngine.triggerTectonicFault(world, planet)
+        assertTrue("Planeta volcánico debe crear fisura magmática", scar.isVolcanic)
+        assertEquals(1, planet.tectonicScars.size)
+
+        val prevDiff = kotlin.math.abs(planet.avgTemp - 288.0)
+        SimEngine.calibrateThermalBalance(world, planet)
+        assertTrue("Calibración termal debe acercar temperatura a 288K", kotlin.math.abs(planet.avgTemp - 288.0) <= prevDiff + 0.01)
+
+        // Dilemas producen VFX visuales distintos (fallas, llamaradas, atmósfera)
+        val (_, flareVfx) = SimDilemmas.applyChoice(world, planet, "red_superflare", "magneto")
+        assertEquals(com.example.ui.components.PlanetVfxType.SOLAR_FLARE, flareVfx)
+
+        val (_, riftVfx) = SimDilemmas.applyChoice(world, planet, "continental_drift", "peaks")
+        assertEquals(com.example.ui.components.PlanetVfxType.TECTONIC_RIFT, riftVfx)
+        assertTrue("Dilema de falla debe registrar nueva grieta", planet.tectonicScars.size >= 2)
+
+        val (_, atmoVfx) = SimDilemmas.applyChoice(world, planet, "blue_uv_burst", "ozone")
+        assertEquals(com.example.ui.components.PlanetVfxType.ATMOSPHERE_WAVE, atmoVfx)
+
+        // Etapa 11 desbloquea colonización de otros planetas; Etapa 12 + Arca desbloquea nuevo sistema estelar
+        planet.civRank = 11
+        assertTrue("Etapa 11 debe habilitar colonización planetaria", SimEngine.canColonizePlanets(world))
+        assertFalse("Sin Etapa 12/Arca no debe habilitar salto interestelar", SimEngine.canLaunchInterstellar(world))
+
+        planet.civRank = 12
+        planet.unlockedTechs.add("tech_fusion_ark")
+        world.codexUnlocked.add("first_spark")
+        assertTrue("Etapa 12 + Arca debe habilitar expedición interestelar", SimEngine.canLaunchInterstellar(world))
+
+        val nextSys = SimEngine.launchInterstellarExpedition(
+            state = world,
+            starPreset = StarPreset.ORANGE,
+            firstPlanetPreset = ExoplanetPreset.OCEAN,
+            sizePreset = PlanetSizePreset.LARGE,
+            moonCount = 2,
+            hasRings = true,
+            magneticPreset = MagneticPreset.STRONG
+        )
+        assertEquals(2, nextSys.systemIndex)
+        assertTrue("Códice previo debe conservarse al viajar a otro sistema", nextSys.codexUnlocked.contains("first_spark"))
+        assertTrue("Nueva colonia debe tener rasgo interestelar", nextSys.planets[0].activeTraits.contains("Colonos Interestelares"))
+
+        // Serialización round-trip preserva cicatrices tectónicas y systemIndex
+        val restored = WorldState.fromJson(world.toJson())
+        assertEquals(planet.tectonicScars.size, restored.planets[0].tectonicScars.size)
+        assertEquals(world.systemIndex, restored.systemIndex)
+    }
 }

@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -67,7 +68,11 @@ enum class PlanetVfxType {
     WATER,
     WARM,
     COOL,
-    SHIELD
+    SHIELD,
+    TECTONIC_RIFT,
+    VOLCANIC_PLUME,
+    SOLAR_FLARE,
+    ATMOSPHERE_WAVE
 }
 
 private data class DustMote(
@@ -85,6 +90,7 @@ fun PlanetFocusCanvas(
     weather: WeatherState,
     zoom: Float,
     simSpeedMultiplier: Float,
+    isPaused: Boolean = false,
     vfxType: PlanetVfxType,
     vfxTick: Int,
     revision: Int,
@@ -102,7 +108,9 @@ fun PlanetFocusCanvas(
     val vfxProgress = remember { Animatable(1f) }
     val shakeAnim = remember { Animatable(0f) }
 
-    // Doble buffer fuera del hilo principal para mantener fluidez con 240x240 + bump mapping y ciclones orgánicos
+    val currentPaused by rememberUpdatedState(isPaused)
+    val currentSpeedMult by rememberUpdatedState(simSpeedMultiplier)
+
     val backBitmap = remember {
         Bitmap.createBitmap(ProceduralGlobeRenderer.SIZE, ProceduralGlobeRenderer.SIZE, Bitmap.Config.ARGB_8888)
     }
@@ -115,7 +123,6 @@ fun PlanetFocusCanvas(
     var useFront by remember { mutableStateOf(true) }
     var currentImageBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
 
-    // Motas de polvo cósmico deterministas con paralaje sutil
     val dustMotes = remember {
         List(28) { idx ->
             val h1 = ((idx * 9301 + 49297) % 233280) / 233280f
@@ -136,7 +143,10 @@ fun PlanetFocusCanvas(
             withFrameNanos { nanos ->
                 if (lastNanos != 0L) {
                     val dt = ((nanos - lastNanos) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.05f)
-                    timeSec += dt
+                    if (!currentPaused) {
+                        val spinRate = 0.90f + currentSpeedMult * 0.25f
+                        timeSec += dt * spinRate
+                    }
                 }
                 lastNanos = nanos
             }
@@ -146,33 +156,39 @@ fun PlanetFocusCanvas(
     LaunchedEffect(vfxTick) {
         if (vfxTick > 0 && vfxType != PlanetVfxType.NONE) {
             vfxProgress.snapTo(0f)
-            val dur = if (vfxType == PlanetVfxType.METEOR) 1150 else 850
+            val dur = when (vfxType) {
+                PlanetVfxType.METEOR -> 1200
+                PlanetVfxType.TECTONIC_RIFT, PlanetVfxType.VOLCANIC_PLUME -> 1050
+                else -> 900
+            }
             vfxProgress.animateTo(1f, tween(durationMillis = dur))
         }
     }
 
     LaunchedEffect(vfxTick, vfxType) {
-        if (vfxTick > 0 && vfxType == PlanetVfxType.METEOR) {
+        if (vfxTick > 0 && (vfxType == PlanetVfxType.METEOR || vfxType == PlanetVfxType.TECTONIC_RIFT)) {
             shakeAnim.snapTo(0f)
-            kotlinx.coroutines.delay(450L)
-            shakeAnim.snapTo(1f)
+            if (vfxType == PlanetVfxType.METEOR) kotlinx.coroutines.delay(420L)
+            shakeAnim.snapTo(if (vfxType == PlanetVfxType.METEOR) 1f else 0.65f)
             shakeAnim.animateTo(0f, tween(durationMillis = 520))
         }
     }
 
-    val spin = (timeSec * (0.28f + simSpeedMultiplier * 0.085f) + manualSpinOffset) % (2f * PI.toFloat())
-    val cloudSpin = (timeSec * (0.36f + simSpeedMultiplier * 0.105f + weather.windSpeed * 0.08f) + manualSpinOffset * 1.08f) % (2f * PI.toFloat())
-    val quantizedBucket = (timeSec * 22f).toInt()
+    val spin = (timeSec * 0.42f + manualSpinOffset) % (2f * PI.toFloat())
+    val cloudSpin = (timeSec * (0.54f + weather.windSpeed * 0.12f) + manualSpinOffset * 1.08f) % (2f * PI.toFloat())
+    val quantizedBucket = (timeSec * 24f).toInt()
+    val manualBucket = (manualSpinOffset * 65f).toInt()
 
-    // Render procedural asíncrono en hilo de fondo
     LaunchedEffect(
         quantizedBucket,
+        manualBucket,
         revision,
         planet.id,
         planet.unlockedTechs.size,
         planet.civRank,
         planet.species.size,
-        manualSpinOffset
+        planet.tectonicScars.size,
+        planet.craters.size
     ) {
         val target = if (useFront) backBitmap else frontBitmap
         val snapSpin = spin
@@ -195,7 +211,6 @@ fun PlanetFocusCanvas(
         useFront = !useFront
     }
 
-    // Primer frame inmediato si todavía no se ha dibujado
     var initializedOnce by remember { mutableIntStateOf(0) }
     if (currentImageBitmap == null && initializedOnce == 0) {
         ProceduralGlobeRenderer.renderInto(frontBitmap, pixelBuffer, star, planet, weather, spin, cloudSpin, 0f)
@@ -224,8 +239,8 @@ fun PlanetFocusCanvas(
                 }
         ) {
             val shakeAmt = shakeAnim.value * 11f
-            val shakeX = if (shakeAmt > 0.2f) sin(timeSec * 62f) * shakeAmt else 0f
-            val shakeY = if (shakeAmt > 0.2f) cos(timeSec * 53f) * shakeAmt * 0.7f else 0f
+            val shakeX = if (shakeAmt > 0.2f) sin((timeSec + vfxProgress.value * 3f) * 62f) * shakeAmt else 0f
+            val shakeY = if (shakeAmt > 0.2f) cos((timeSec + vfxProgress.value * 3f) * 53f) * shakeAmt * 0.7f else 0f
 
             translate(left = shakeX, top = shakeY) {
                 val cx = size.width * animatedBias
@@ -242,7 +257,7 @@ fun PlanetFocusCanvas(
                     else -> SolarAmber
                 }
 
-                // 0. Polvo estelar ambiental con paralaje
+                // 0. Polvo estelar ambiental
                 for (m in dustMotes) {
                     val mx = ((m.xFrac + timeSec * m.speed + manualSpinOffset * 0.015f) % 1f + 1f) % 1f * size.width
                     val my = m.yFrac * size.height
@@ -276,7 +291,7 @@ fun PlanetFocusCanvas(
                 }
                 drawNaturalMoons(cx, cy, planetRadius, planet, timeSec, frontHalf = false)
 
-                // 3. Halo atmosférico difuso externo (Rayleigh glow) + Magnetosfera protectora
+                // 3. Halo atmosférico difuso externo + Magnetosfera
                 val atmAlpha = (planet.atmosphere.toFloat() / 1.6f).coerceIn(0.08f, 0.76f)
                 val atmColor = when {
                     weather.smogDensity > 0.42f -> Color(0xFFE09F4B)
@@ -313,7 +328,7 @@ fun PlanetFocusCanvas(
                     )
                 }
 
-                // 4. Globo procedural 3D renderizado en alta calidad
+                // 4. Globo procedural 3D
                 val img = currentImageBitmap
                 if (img != null) {
                     val drawDiameter = (planetRadius * 2.08f).toInt().coerceAtLeast(16)
@@ -325,12 +340,12 @@ fun PlanetFocusCanvas(
                     )
                 }
 
-                // 5. Clima vivo a 60 FPS recortado sobre el disco del planeta
+                // 5. Clima vivo recortado sobre el disco (congelado cuando isPaused == true)
                 val diskPath = Path().apply {
                     addOval(Rect(cx - planetRadius * 0.995f, cy - planetRadius * 0.995f, cx + planetRadius * 0.995f, cy + planetRadius * 0.995f))
                 }
                 clipPath(diskPath) {
-                    drawLiveWeatherOverlay(cx, cy, planetRadius, weather, timeSec)
+                    drawLiveWeatherOverlay(cx, cy, planetRadius, weather, timeSec, isPaused)
                 }
 
                 // 6. Auroras magnéticas animadas sobre el polo
@@ -363,10 +378,10 @@ fun PlanetFocusCanvas(
                 }
                 drawNaturalMoons(cx, cy, planetRadius, planet, timeSec, frontHalf = true)
 
-                // 8. Artefactos tecnológicos orbitales: espejos, ascensor espacial, satélites y arcas de fusión
+                // 8. Artefactos tecnológicos orbitales
                 drawOrbitalCraft(cx, cy, planetRadius, planet, timeSec)
 
-                // 9. VFX dinámicos de acción
+                // 9. VFX dinámicos de acciones y decisiones
                 val p = vfxProgress.value
                 if (p < 0.99f && vfxType != PlanetVfxType.NONE) {
                     drawActionVfx(cx, cy, planetRadius, planet, spin, vfxType, p)
@@ -381,10 +396,10 @@ private fun DrawScope.drawLiveWeatherOverlay(
     cy: Float,
     r: Float,
     weather: WeatherState,
-    timeSec: Float
+    timeSec: Float,
+    isPaused: Boolean
 ) {
-    // 1. Relámpagos breves en el hemisferio nocturno (derecha-abajo)
-    if (weather.lightningRate > 0.26f) {
+    if (weather.lightningRate > 0.26f && !isPaused) {
         for (l in 0 until 2) {
             val cycle = (timeSec * (1.8f + l * 0.7f + weather.lightningRate * 1.4f) + l * 3.1f) % 4.0f
             if (cycle < 0.14f) {
@@ -404,7 +419,6 @@ private fun DrawScope.drawLiveWeatherOverlay(
         }
     }
 
-    // 2. Ventisca / ráfagas de hielo en latitudes polares
     if (weather.blizzardIntensity > 0.28f) {
         val streakCount = (6 + weather.blizzardIntensity * 14).toInt()
         for (k in 0 until streakCount) {
@@ -500,7 +514,6 @@ private fun DrawScope.drawNaturalMoons(
 private fun DrawScope.drawOrbitalCraft(cx: Float, cy: Float, r: Float, planet: PlanetData, timeSec: Float) {
     val unlocked = planet.unlockedTechs
 
-    // Espejos orbitales dorados (tech_orbital_mirrors)
     if (unlocked.contains("tech_orbital_mirrors")) {
         for (i in 0 until 4) {
             val ang = timeSec * 0.42f + i * (PI.toFloat() / 2f)
@@ -515,7 +528,6 @@ private fun DrawScope.drawOrbitalCraft(cx: Float, cy: Float, r: Float, planet: P
         }
     }
 
-    // Anillo orbital ecuatorial y ascensor espacial (tech_magneto_elevator)
     if (unlocked.contains("tech_magneto_elevator")) {
         drawOval(
             color = OrbitalCyan.copy(alpha = 0.36f),
@@ -537,7 +549,6 @@ private fun DrawScope.drawOrbitalCraft(cx: Float, cy: Float, r: Float, planet: P
         drawCircle(color = Color.White, radius = 3.5f, center = Offset(topX, topY))
     }
 
-    // Satélites artificiales (Era Espacial >= 11) con traza orbital sutil
     for (s in 0 until planet.satellites.coerceAtMost(8)) {
         val ox = r * (1.16f + (s % 2) * 0.10f)
         val oy = r * (0.56f - (s % 3) * 0.15f)
@@ -566,7 +577,6 @@ private fun DrawScope.drawOrbitalCraft(cx: Float, cy: Float, r: Float, planet: P
         drawCircle(OrbitalCyan.copy(alpha = 0.4f), radius = 5.5f, center = Offset(sx, sy))
     }
 
-    // Naves interplanetarias / arcas de fusión (Rango 12 o tech_fusion_ark)
     val shipCount = maxOf(planet.ships, if (unlocked.contains("tech_fusion_ark")) 3 else 0).coerceAtMost(5)
     for (n in 0 until shipCount) {
         val ox = r * (1.48f + n * 0.10f)
@@ -611,30 +621,115 @@ private fun DrawScope.drawActionVfx(
                 Offset(cx + relX * r * 0.62f, cy + relY * r * 0.62f)
             } else Offset(cx + r * 0.12f, cy - r * 0.08f)
 
-            if (p < 0.40f) {
-                val fly = p / 0.40f
-                val start = Offset(hit.x + r * 1.55f, hit.y - r * 1.35f)
-                val head = Offset(start.x + (hit.x - start.x) * fly, start.y + (hit.y - start.y) * fly)
-                val tail = Offset(head.x + 72f, head.y - 58f)
-                drawLine(
-                    brush = Brush.linearGradient(listOf(Color.White, SolarAmber, Color.Transparent), head, tail),
-                    start = head,
-                    end = tail,
-                    strokeWidth = 9.5f,
-                    cap = StrokeCap.Round
-                )
-                drawCircle(Color.White, radius = 10.5f, center = head)
-            } else {
-                val boom = (p - 0.40f) / 0.60f
-                drawCircle(Color.White.copy(alpha = (1f - boom) * 0.88f), r * (0.06f + boom * 0.46f), hit)
-                drawCircle(SolarCrimson.copy(alpha = (1f - boom) * 0.92f), r * (0.12f + boom * 0.92f), hit, style = Stroke(6.5f * (1f - boom) + 1.5f))
+            // Lluvia de 3 meteoros en secuencia diagonal
+            for (k in 0 until 3) {
+                val delay = k * 0.12f
+                val localP = ((p - delay) / (1f - delay)).coerceIn(0f, 1f)
+                val target = Offset(hit.x + (k - 1) * r * 0.18f, hit.y + (k - 1) * r * 0.10f)
+                if (localP > 0f && localP < 0.42f) {
+                    val fly = localP / 0.42f
+                    val start = Offset(target.x + r * 1.55f, target.y - r * 1.35f)
+                    val head = Offset(start.x + (target.x - start.x) * fly, start.y + (target.y - start.y) * fly)
+                    val tail = Offset(head.x + 76f, head.y - 62f)
+                    drawLine(
+                        brush = Brush.linearGradient(listOf(Color.White, SolarAmber, Color.Transparent), head, tail),
+                        start = head,
+                        end = tail,
+                        strokeWidth = if (k == 0) 10.5f else 6.5f,
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(Color.White, radius = if (k == 0) 10.5f else 6.5f, center = head)
+                } else if (localP >= 0.42f) {
+                    val boom = (localP - 0.42f) / 0.58f
+                    drawCircle(Color.White.copy(alpha = (1f - boom) * 0.72f), r * (0.05f + boom * 0.35f), target)
+                    drawCircle(SolarCrimson.copy(alpha = (1f - boom) * 0.85f), r * (0.10f + boom * 0.78f), target, style = Stroke(5.5f * (1f - boom) + 1.4f))
+                }
             }
         }
-        PlanetVfxType.BIO_BLOOM -> drawCircle(BioEmerald.copy(alpha = (1f - p) * 0.72f), r * (0.72f + p * 0.56f), Offset(cx, cy), style = Stroke(6f * (1f - p) + 1.5f))
-        PlanetVfxType.WATER -> drawCircle(OrbitalCyan.copy(alpha = (1f - p) * 0.70f), r * (0.86f + p * 0.44f), Offset(cx, cy), style = Stroke(5.5f * (1f - p) + 1.5f))
-        PlanetVfxType.WARM -> drawCircle(SolarAmber.copy(alpha = (1f - p) * 0.68f), r * (0.84f + p * 0.46f), Offset(cx, cy), style = Stroke(5.5f * (1f - p) + 1.5f))
-        PlanetVfxType.COOL -> drawCircle(PolarIce.copy(alpha = (1f - p) * 0.74f), r * (0.88f + p * 0.42f), Offset(cx, cy), style = Stroke(5.5f * (1f - p) + 1.5f))
-        PlanetVfxType.SHIELD -> drawCircle(HydroTeal.copy(alpha = (1f - p) * 0.72f), r * (1.06f + p * 0.24f), Offset(cx, cy), style = Stroke(5f * (1f - p) + 1.5f))
+        PlanetVfxType.TECTONIC_RIFT -> {
+            val sc = planet.tectonicScars.lastOrNull()
+            val epic = if (sc != null) {
+                val relX = sin(sc.lon.toFloat() + spin) * cos(sc.lat.toFloat())
+                val relY = sin(sc.lat.toFloat())
+                Offset(cx + relX * r * 0.62f, cy + relY * r * 0.62f)
+            } else Offset(cx, cy)
+            val fade = (1f - p).coerceIn(0f, 1f)
+            val riftCol = if (planet.exoplanetType == ExoplanetPreset.ICE.id && sc?.isVolcanic != true) PolarIce else SolarAmber
+            // Grieta luminosa central + ondas sísmicas
+            val crackPath = Path().apply {
+                moveTo(epic.x - r * 0.34f * p, epic.y - r * 0.14f * p)
+                lineTo(epic.x - r * 0.08f * p, epic.y + r * 0.06f * p)
+                lineTo(epic.x + r * 0.14f * p, epic.y - r * 0.08f * p)
+                lineTo(epic.x + r * 0.36f * p, epic.y + r * 0.16f * p)
+            }
+            drawPath(crackPath, color = riftCol.copy(alpha = fade * 0.92f), style = Stroke(width = 6.5f * fade + 2f, cap = StrokeCap.Round))
+            drawCircle(riftCol.copy(alpha = fade * 0.72f), r * (0.18f + p * 0.72f), epic, style = Stroke(4.5f * fade + 1.2f))
+            drawCircle(SolarCrimson.copy(alpha = fade * 0.45f), r * (0.08f + p * 0.45f), epic, style = Stroke(3.0f * fade + 1f))
+        }
+        PlanetVfxType.VOLCANIC_PLUME -> {
+            val fade = (1f - p).coerceIn(0f, 1f)
+            for (k in 0 until 6) {
+                val ang = k * 1.05f + 0.3f
+                val px = cx + cos(ang) * r * (0.28f + p * 0.52f)
+                val py = cy + sin(ang) * r * (0.22f + p * 0.45f) - p * r * 0.25f
+                drawCircle(SolarAmber.copy(alpha = fade * 0.85f), radius = (9f - k * 0.8f) * (0.4f + fade), center = Offset(px, py))
+            }
+            drawCircle(SolarCrimson.copy(alpha = fade * 0.65f), r * (0.78f + p * 0.48f), Offset(cx, cy), style = Stroke(6.5f * fade + 1.5f))
+        }
+        PlanetVfxType.SOLAR_FLARE -> {
+            val fade = (1f - p).coerceIn(0f, 1f)
+            val sunOrig = Offset(cx - r * 1.7f, cy - r * 1.2f)
+            for (k in -1..1) {
+                val beamEnd = Offset(cx - r * 0.42f + k * r * 0.22f, cy - r * 0.28f - k * r * 0.16f)
+                drawLine(
+                    brush = Brush.linearGradient(listOf(Color.White.copy(alpha = fade * 0.8f), SolarAmber.copy(alpha = fade * 0.9f), Color.Transparent), sunOrig, beamEnd),
+                    start = sunOrig,
+                    end = beamEnd,
+                    strokeWidth = 5.5f * fade + 1.5f,
+                    cap = StrokeCap.Round
+                )
+            }
+            // Arco protector de la magnetosfera absorbiendo el impacto solar
+            drawArc(
+                color = HydroTeal.copy(alpha = fade * 0.90f),
+                startAngle = 128f,
+                sweepAngle = 112f,
+                useCenter = false,
+                topLeft = Offset(cx - r * 1.24f, cy - r * 1.16f),
+                size = Size(r * 2.48f, r * 2.32f),
+                style = Stroke(width = 7f * fade + 2f, cap = StrokeCap.Round)
+            )
+        }
+        PlanetVfxType.ATMOSPHERE_WAVE -> {
+            val fade = (1f - p).coerceIn(0f, 1f)
+            for (k in 0 until 3) {
+                val localP = ((p + k * 0.16f) % 1f)
+                drawOval(
+                    color = OrbitalCyan.copy(alpha = fade * 0.65f),
+                    topLeft = Offset(cx - r * (1.02f + localP * 0.28f), cy - r * (0.42f + k * 0.18f)),
+                    size = Size(r * 2f * (1.02f + localP * 0.28f), r * (0.84f + k * 0.36f)),
+                    style = Stroke(width = 4.2f * fade + 1f)
+                )
+            }
+        }
+        PlanetVfxType.BIO_BLOOM -> {
+            val fade = (1f - p)
+            drawCircle(BioEmerald.copy(alpha = fade * 0.78f), r * (0.72f + p * 0.56f), Offset(cx, cy), style = Stroke(6.5f * fade + 1.5f))
+            for (k in 0 until 6) {
+                val ang = k * (PI.toFloat() / 3f) + p * 1.4f
+                val bx = cx + cos(ang) * r * (0.55f + p * 0.48f)
+                val by = cy + sin(ang) * r * (0.55f + p * 0.48f)
+                drawCircle(BioEmerald.copy(alpha = fade * 0.85f), radius = 5.5f * fade + 1.5f, center = Offset(bx, by))
+            }
+        }
+        PlanetVfxType.WATER -> {
+            val fade = (1f - p)
+            drawCircle(OrbitalCyan.copy(alpha = fade * 0.74f), r * (0.86f + p * 0.44f), Offset(cx, cy), style = Stroke(5.8f * fade + 1.5f))
+            drawCircle(HydroTeal.copy(alpha = fade * 0.55f), r * (0.55f + p * 0.50f), Offset(cx, cy), style = Stroke(3.5f * fade + 1f))
+        }
+        PlanetVfxType.WARM -> drawCircle(SolarAmber.copy(alpha = (1f - p) * 0.72f), r * (0.84f + p * 0.46f), Offset(cx, cy), style = Stroke(6f * (1f - p) + 1.5f))
+        PlanetVfxType.COOL -> drawCircle(PolarIce.copy(alpha = (1f - p) * 0.78f), r * (0.88f + p * 0.42f), Offset(cx, cy), style = Stroke(6f * (1f - p) + 1.5f))
+        PlanetVfxType.SHIELD -> drawCircle(HydroTeal.copy(alpha = (1f - p) * 0.76f), r * (1.06f + p * 0.26f), Offset(cx, cy), style = Stroke(5.5f * (1f - p) + 1.5f))
         PlanetVfxType.NONE -> Unit
     }
 }

@@ -1,8 +1,13 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,17 +15,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Eco
+import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -28,24 +38,38 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.core.PlanetData
 import com.example.core.PlanetaryTech
 import com.example.core.ProgressionPhase
 import com.example.core.SimEngine
+import com.example.core.SimLifeBranches
 import com.example.core.SimTechTree
 import com.example.core.TechCategory
 import com.example.ui.theme.BioEmerald
 import com.example.ui.theme.CosmicGlass
 import com.example.ui.theme.CosmicGlassHairline
 import com.example.ui.theme.CosmicOutline
+import com.example.ui.theme.CosmicVoid
 import com.example.ui.theme.HydroTeal
 import com.example.ui.theme.OrbitalCyan
 import com.example.ui.theme.SolarAmber
@@ -53,6 +77,7 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun TechTreeTab(
@@ -66,12 +91,28 @@ fun TechTreeTab(
     val techUnlocked = SimTechTree.techNodes.count { planet.unlockedTechs.contains(it.id) }
     val livingSpecies = planet.species.filter { !it.extinct }
     val nicheCost = SimEngine.nicheCostFor(planet)
+    val planetType = planet.exoplanetType
+    val branch = SimLifeBranches.getById(planet.lifeBranchId)
+    val branchColor = branch?.let { Color(it.floraRgb.first, it.floraRgb.second, it.floraRgb.third) }
+        ?: planetAccentColor(planetType)
+
+    var showTreeGraph by remember { mutableStateOf(true) }
+    var showGuide by remember { mutableStateOf(false) }
+
+    val defaultSelectedId = remember(planet.id, planet.civRank, planet.unlockedTechs.size) {
+        SimTechTree.all.firstOrNull { !planet.unlockedTechs.contains(it.id) && SimTechTree.canUnlock(planet, it) }?.id
+            ?: SimTechTree.all.firstOrNull { !planet.unlockedTechs.contains(it.id) && planet.civRank >= it.minCivRank }?.id
+            ?: if (planet.civRank < 6) SimTechTree.biologyNodes.first().id else SimTechTree.techNodes.first().id
+    }
+    var selectedTechId by remember(planet.id) { mutableStateOf(defaultSelectedId) }
+    val selectedTech = SimTechTree.getById(selectedTechId) ?: SimTechTree.biologyNodes.first()
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        item {
+        // 1. Recursos (Biomasa + Ciencia)
+        item(key = "resources_row") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -82,6 +123,7 @@ fun TechTreeTab(
                     rate = if (planet.civRank >= 1) String.format(Locale.US, "+%.1f/era", planet.biomassPerEra) else "Estéril",
                     accent = BioEmerald,
                     isBio = true,
+                    planetType = planetType,
                     locked = planet.civRank < 1,
                     modifier = Modifier.weight(1f)
                 )
@@ -91,12 +133,116 @@ fun TechTreeTab(
                     rate = if (planet.civRank >= 6) String.format(Locale.US, "+%.1f/era", planet.sciencePerEra) else "Etapa 6+",
                     accent = OrbitalCyan,
                     isBio = false,
+                    planetType = planetType,
                     locked = planet.civRank < 6,
                     modifier = Modifier.weight(1f)
                 )
             }
         }
 
+        // 2. Selector de vista Árbol / Lista + botón de Guía Clara
+        item(key = "tree_controls") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(50))
+                        .background(CosmicVoid.copy(alpha = 0.6f))
+                        .border(1.dp, CosmicGlassHairline, RoundedCornerShape(50))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    ModeTogglePill(
+                        label = "Árbol",
+                        icon = Icons.Filled.AccountTree,
+                        selected = showTreeGraph,
+                        accent = BioEmerald,
+                        onClick = { showTreeGraph = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("tech_view_tree")
+                    )
+                    ModeTogglePill(
+                        label = "Lista",
+                        icon = Icons.Filled.ViewAgenda,
+                        selected = !showTreeGraph,
+                        accent = OrbitalCyan,
+                        onClick = { showTreeGraph = false },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("tech_view_list")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (showGuide) SolarAmber.copy(alpha = 0.22f) else CosmicGlass)
+                        .border(1.dp, if (showGuide) SolarAmber else CosmicGlassHairline, RoundedCornerShape(50))
+                        .clickable { showGuide = !showGuide }
+                        .padding(horizontal = 10.dp)
+                        .testTag("tech_guide_toggle"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(Icons.Filled.HelpOutline, contentDescription = "Guía de evolución", tint = SolarAmber, modifier = Modifier.size(14.dp))
+                    Text(
+                        text = "Guía",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = SolarAmber
+                    )
+                }
+            }
+        }
+
+        // 3. Guía explicativa clara (desplegable)
+        if (showGuide) {
+            item(key = "evolution_guide_card") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(SolarAmber.copy(alpha = 0.08f))
+                        .border(1.dp, SolarAmber.copy(alpha = 0.42f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "¿Cómo funciona la Evolución?",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = SolarAmber
+                    )
+                    Text(
+                        text = "• Biomasa (verde): nutre adaptaciones biológicas (Etapas 1–5) y crea nuevos nichos.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                    Text(
+                        text = "• Nuevo Nicho: añade otra especie al planeta (+14% Biomasa/era, hasta 4 activas).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                    Text(
+                        text = "• Genomas: amplía tolerancia térmica y capacidad de refugio ante crisis.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                    Text(
+                        text = "• Ciencia (cian): despierta en Etapa 6 (Paleolítica) para tecnologías hasta Arcas Espaciales.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                }
+            }
+        }
+
+        // 4. Ecosistema y Nichos con emblemas e iconos coherentes al planeta
         if (planet.civRank >= 1) {
             item(key = "ecosystem_niches_card") {
                 Column(
@@ -113,22 +259,60 @@ fun TechTreeTab(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Ecosistema y Nichos (${livingSpecies.size}/4 activos)",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = HydroTeal
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            LifeEmblemCanvas(
+                                branchId = planet.lifeBranchId,
+                                planetType = planetType,
+                                primaryColor = branchColor,
+                                secondaryColor = SolarAmber,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Ecosistema y Nichos (${livingSpecies.size}/4)",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = HydroTeal
+                            )
+                        }
                         StatusPill(text = "+14% Bio/nicho", accent = BioEmerald)
                     }
+
                     if (livingSpecies.isNotEmpty()) {
-                        Text(
-                            text = livingSpecies.joinToString(" · ") { "${it.name} (${it.population.toInt()})" },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            livingSpecies.forEach { sp ->
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(CosmicGlass)
+                                        .border(1.dp, branchColor.copy(alpha = 0.42f), RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = speciesIcon(sp, planetType),
+                                        contentDescription = null,
+                                        tint = branchColor,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "${sp.name} (${sp.population.toInt()})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextPrimary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
                     }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -150,7 +334,7 @@ fun TechTreeTab(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                         ) {
                             Text(
-                                text = if (livingSpecies.size < 4) "Nuevo Nicho · $nicheCost Bio" else "Expandir · $nicheCost Bio",
+                                text = if (livingSpecies.size < 4) "Nuevo Nicho · $nicheCost B" else "Expandir · $nicheCost B",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 maxLines = 1
                             )
@@ -172,7 +356,7 @@ fun TechTreeTab(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                         ) {
                             Text(
-                                text = "Genomas · 35 Bio",
+                                text = "Genomas · 35 B",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 maxLines = 1
                             )
@@ -182,66 +366,306 @@ fun TechTreeTab(
             }
         }
 
-        // === SECCIÓN 1: EVOLUCIÓN BIOLÓGICA (Etapas 1–5) ===
-        item(key = "header_biology") {
-            PhaseHeader(
-                title = ProgressionPhase.BIOLOGY.label,
-                subtitle = ProgressionPhase.BIOLOGY.subtitle,
-                countText = "$bioUnlocked/${SimTechTree.biologyNodes.size}",
-                accent = BioEmerald
-            )
+        if (showTreeGraph) {
+            // 5A. ÁRBOL VISUAL CON RAMAS CONECTADAS + TARJETA DE NODO SELECCIONADO
+            item(key = "selected_node_detail") {
+                EvolutionNodeCard(
+                    planet = planet,
+                    tech = selectedTech,
+                    onPurchase = { onPurchaseTech(selectedTech.id) }
+                )
+            }
+
+            item(key = "bio_branch_graph") {
+                PhaseHeader(
+                    title = ProgressionPhase.BIOLOGY.label,
+                    subtitle = "Toca un nodo para ver detalle y evolucionar",
+                    countText = "$bioUnlocked/${SimTechTree.biologyNodes.size}",
+                    accent = BioEmerald
+                )
+                Spacer(Modifier.height(4.dp))
+                ConnectedBranchGraph(
+                    nodes = SimTechTree.biologyNodes,
+                    planet = planet,
+                    selectedId = selectedTech.id,
+                    accent = BioEmerald,
+                    onSelect = { selectedTechId = it }
+                )
+            }
+
+            item(key = "tech_branch_graph") {
+                Spacer(Modifier.height(4.dp))
+                PhaseHeader(
+                    title = ProgressionPhase.TECHNOLOGY.label,
+                    subtitle = if (planet.civRank < 6) "Se desbloquea en Etapa 6 (Paleolítica)" else "Rama cívica, ecológica y espacial",
+                    countText = "$techUnlocked/${SimTechTree.techNodes.size}",
+                    accent = OrbitalCyan
+                )
+                Spacer(Modifier.height(4.dp))
+                ConnectedBranchGraph(
+                    nodes = SimTechTree.techNodes,
+                    planet = planet,
+                    selectedId = selectedTech.id,
+                    accent = OrbitalCyan,
+                    onSelect = { selectedTechId = it }
+                )
+            }
+        } else {
+            // 5B. VISTA DE LISTA COMPLETA
+            item(key = "header_biology") {
+                PhaseHeader(
+                    title = ProgressionPhase.BIOLOGY.label,
+                    subtitle = ProgressionPhase.BIOLOGY.subtitle,
+                    countText = "$bioUnlocked/${SimTechTree.biologyNodes.size}",
+                    accent = BioEmerald
+                )
+            }
+
+            items(SimTechTree.biologyNodes, key = { it.id }) { node ->
+                EvolutionNodeCard(
+                    planet = planet,
+                    tech = node,
+                    onPurchase = { onPurchaseTech(node.id) }
+                )
+            }
+
+            item(key = "header_technology") {
+                Spacer(Modifier.height(2.dp))
+                PhaseHeader(
+                    title = ProgressionPhase.TECHNOLOGY.label,
+                    subtitle = ProgressionPhase.TECHNOLOGY.subtitle,
+                    countText = "$techUnlocked/${SimTechTree.techNodes.size}",
+                    accent = OrbitalCyan
+                )
+            }
+
+            if (planet.civRank < 6) {
+                item(key = "tech_locked_notice") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(SolarAmber.copy(alpha = 0.08f))
+                            .border(1.dp, SolarAmber.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Lock, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = "Las tecnologías y Ciencia despiertan en la Etapa Paleolítica (Etapa 6).",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SolarAmber
+                        )
+                    }
+                }
+            }
+
+            items(SimTechTree.techNodes, key = { it.id }) { node ->
+                EvolutionNodeCard(
+                    planet = planet,
+                    tech = node,
+                    onPurchase = { onPurchaseTech(node.id) }
+                )
+            }
         }
 
-        items(SimTechTree.biologyNodes, key = { it.id }) { node ->
-            EvolutionNodeCard(
-                planet = planet,
-                tech = node,
-                onPurchase = { onPurchaseTech(node.id) }
-            )
+        item { Spacer(Modifier.height(6.dp)) }
+    }
+}
+
+@Composable
+private fun ConnectedBranchGraph(
+    nodes: List<PlanetaryTech>,
+    planet: PlanetData,
+    selectedId: String,
+    accent: Color,
+    onSelect: (String) -> Unit
+) {
+    // Organizamos por filas de nivel (tier) preservando conexiones padre -> hijo
+    val tiers = remember(nodes) { nodes.groupBy { it.tier }.toSortedMap() }
+    val tierList = remember(tiers) { tiers.entries.toList() }
+    val rowHeightDp = 70.dp
+    val totalHeightDp = (tierList.size * 70 + 12).dp
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(totalHeightDp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(CosmicVoid.copy(alpha = 0.45f))
+            .border(1.dp, CosmicGlassHairline, RoundedCornerShape(14.dp))
+            .padding(vertical = 6.dp)
+    ) {
+        val density = LocalDensity.current
+        val widthPx = with(density) { maxWidth.toPx() }
+        val rowHeightPx = with(density) { rowHeightDp.toPx() }
+        val nodeCenters = remember(nodes, widthPx, rowHeightPx) {
+            val map = LinkedHashMap<String, Offset>()
+            tierList.forEachIndexed { rowIdx, (_, rowNodes) ->
+                val y = (rowIdx + 0.5f) * rowHeightPx
+                val cols = rowNodes.size.coerceAtLeast(1)
+                rowNodes.forEachIndexed { colIdx, node ->
+                    val x = widthPx * ((colIdx + 0.5f) / cols.toFloat())
+                    map[node.id] = Offset(x, y)
+                }
+            }
+            map
         }
 
-        // === SECCIÓN 2: TECNOLOGÍA DE CIVILIZACIÓN (Etapas 6–12) ===
-        item(key = "header_technology") {
-            Spacer(Modifier.height(2.dp))
-            PhaseHeader(
-                title = ProgressionPhase.TECHNOLOGY.label,
-                subtitle = ProgressionPhase.TECHNOLOGY.subtitle,
-                countText = "$techUnlocked/${SimTechTree.techNodes.size}",
-                accent = OrbitalCyan
-            )
+        // Líneas de conexión entre requisitos y nodos hijos
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+            nodes.forEach { node ->
+                val reqId = node.requiresId ?: return@forEach
+                val from = nodeCenters[reqId] ?: return@forEach
+                val to = nodeCenters[node.id] ?: return@forEach
+                val childUnlocked = planet.unlockedTechs.contains(node.id)
+                val parentUnlocked = planet.unlockedTechs.contains(reqId)
+                val canBuyChild = SimTechTree.canUnlock(planet, node)
+
+                val lineColor = when {
+                    childUnlocked -> BioEmerald.copy(alpha = 0.90f)
+                    canBuyChild || parentUnlocked -> accent.copy(alpha = 0.72f)
+                    else -> TextMuted.copy(alpha = 0.35f)
+                }
+                val midY = (from.y + to.y) * 0.5f
+                val path = Path().apply {
+                    moveTo(from.x, from.y)
+                    cubicTo(from.x, midY, to.x, midY, to.x, to.y)
+                }
+                drawPath(
+                    path = path,
+                    color = lineColor,
+                    style = Stroke(
+                        width = if (childUnlocked || canBuyChild) 3.2f else 2.0f,
+                        cap = StrokeCap.Round,
+                        pathEffect = if (!parentUnlocked && !childUnlocked) dashEffect else null
+                    )
+                )
+            }
         }
 
-        if (planet.civRank < 6) {
-            item(key = "tech_locked_notice") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(SolarAmber.copy(alpha = 0.08f))
-                        .border(1.dp, SolarAmber.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+        // Nodos interactivos colocados sobre sus coordenadas exactas
+        val chipW = 86.dp
+        val chipH = 54.dp
+        val chipWPx = with(density) { chipW.toPx() }
+        val chipHPx = with(density) { chipH.toPx() }
+
+        nodes.forEach { node ->
+            val center = nodeCenters[node.id] ?: return@forEach
+            val unlocked = planet.unlockedTechs.contains(node.id)
+            val canBuy = SimTechTree.canUnlock(planet, node)
+            val isSelected = node.id == selectedId
+            val stageMet = planet.civRank >= node.minCivRank
+            val nodeAccent = when {
+                unlocked -> BioEmerald
+                canBuy -> accent
+                stageMet -> accent.copy(alpha = 0.60f)
+                else -> TextMuted
+            }
+
+            Box(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (center.x - chipWPx * 0.5f).roundToInt(),
+                            (center.y - chipHPx * 0.5f).roundToInt()
+                        )
+                    }
+                    .size(width = chipW, height = chipH)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        when {
+                            isSelected -> nodeAccent.copy(alpha = 0.28f)
+                            unlocked -> BioEmerald.copy(alpha = 0.18f)
+                            canBuy -> nodeAccent.copy(alpha = 0.16f)
+                            else -> Color(0xCC0D1628)
+                        }
+                    )
+                    .border(
+                        width = if (isSelected) 1.8.dp else 1.dp,
+                        color = when {
+                            isSelected -> Color.White.copy(alpha = 0.90f)
+                            unlocked -> BioEmerald
+                            canBuy -> accent
+                            else -> CosmicGlassHairline
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    .clickable { onSelect(node.id) }
+                    .padding(horizontal = 5.dp, vertical = 4.dp)
+                    .testTag("tree_node_${node.id}"),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Icon(Icons.Filled.Lock, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(16.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = when {
+                                unlocked -> Icons.Filled.CheckCircle
+                                !stageMet -> Icons.Filled.Lock
+                                else -> techCategoryIcon(node, planet.exoplanetType)
+                            },
+                            contentDescription = null,
+                            tint = nodeAccent,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        val costLabel = if (node.scienceCost > 0) "${node.scienceCost}S" else "${node.biomassCost}B"
+                        Text(
+                            text = if (unlocked) "OK" else costLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = nodeAccent,
+                            maxLines = 1
+                        )
+                    }
                     Text(
-                        text = "Las tecnologías y Puntos de Ciencia despiertan cuando la Fauna alcanza inteligencia Paleolítica (Etapa 6).",
+                        text = node.name,
                         style = MaterialTheme.typography.labelSmall,
-                        color = SolarAmber
+                        color = if (unlocked || canBuy || isSelected) TextPrimary else TextMuted,
+                        maxLines = 2,
+                        textAlign = TextAlign.Center,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
         }
+    }
+}
 
-        items(SimTechTree.techNodes, key = { it.id }) { node ->
-            EvolutionNodeCard(
-                planet = planet,
-                tech = node,
-                onPurchase = { onPurchaseTech(node.id) }
-            )
-        }
-
-        item { Spacer(Modifier.height(6.dp)) }
+@Composable
+private fun ModeTogglePill(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .height(30.dp)
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) accent.copy(alpha = 0.22f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = if (selected) accent else TextMuted, modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium),
+            color = if (selected) accent else TextSecondary,
+            maxLines = 1
+        )
     }
 }
 
@@ -282,6 +706,7 @@ private fun ResourceSummaryCard(
     rate: String,
     accent: Color,
     isBio: Boolean,
+    planetType: String,
     locked: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -296,7 +721,7 @@ private fun ResourceSummaryCard(
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Icon(
-            imageVector = if (locked) Icons.Filled.Lock else if (isBio) Icons.Filled.Eco else Icons.Filled.Science,
+            imageVector = if (locked) Icons.Filled.Lock else if (isBio) lifeBranchIcon("", planetType) else Icons.Filled.Science,
             contentDescription = null,
             tint = activeAccent,
             modifier = Modifier.size(16.dp)
@@ -377,8 +802,7 @@ private fun EvolutionNodeCard(
                     imageVector = when {
                         unlocked -> Icons.Filled.CheckCircle
                         !stageMet || !reqMet -> Icons.Filled.Lock
-                        tech.phase == ProgressionPhase.BIOLOGY -> Icons.Filled.Eco
-                        else -> Icons.Filled.Science
+                        else -> techCategoryIcon(tech, planet.exoplanetType)
                     },
                     contentDescription = null,
                     tint = when {
@@ -409,7 +833,7 @@ private fun EvolutionNodeCard(
         )
 
         Text(
-            text = "Cambio visual: ${tech.visualImpact}",
+            text = "Impacto en globo: ${tech.visualImpact}",
             style = MaterialTheme.typography.labelSmall,
             color = accent.copy(alpha = if (stageMet) 0.90f else 0.55f),
             maxLines = 1,

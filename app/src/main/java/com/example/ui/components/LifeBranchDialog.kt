@@ -48,6 +48,7 @@ import java.util.Locale
 fun LifeBranchDialog(
     planetName: String,
     planetTypeLabel: String,
+    planetType: String = "",
     branches: List<LifeBranch>,
     onSelectBranch: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -81,7 +82,12 @@ fun LifeBranchDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Filled.Eco, contentDescription = null, tint = BioEmerald, modifier = Modifier.size(20.dp))
+                    Icon(
+                        imageVector = lifeBranchIcon(branches.firstOrNull()?.id ?: "", planetType),
+                        contentDescription = null,
+                        tint = planetAccentColor(planetType),
+                        modifier = Modifier.size(22.dp)
+                    )
                     Column {
                         Text(
                             text = "Elige el linaje de $planetName",
@@ -129,12 +135,12 @@ fun LifeBranchDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .clip(CircleShape)
-                                    .background(swatch)
-                                    .border(2.dp, citySwatch, CircleShape)
+                            LifeEmblemCanvas(
+                                branchId = branch.id,
+                                planetType = planetType,
+                                primaryColor = swatch,
+                                secondaryColor = citySwatch,
+                                modifier = Modifier.size(26.dp)
                             )
                             Text(
                                 text = branch.name,

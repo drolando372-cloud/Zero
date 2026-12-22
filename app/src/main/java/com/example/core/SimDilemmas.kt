@@ -830,7 +830,7 @@ object SimDilemmas {
         when (dilemmaId to choiceId) {
             "red_superflare" to "magneto" -> {
                 planet.magneticField = SimConstants.clampf(planet.magneticField + 12.0, 0.0, 100.0)
-                addSci(18.0); msg = "Escudo magnético reforzado frente a la llamarada"
+                addSci(18.0); msg = "Escudo magnético reforzado frente a la llamarada"; vfx = PlanetVfxType.SOLAR_FLARE
             }
             "red_superflare" to "submerge" -> {
                 planet.addTrait("Refugio Profundo"); addBio(18.0)
@@ -840,12 +840,12 @@ object SimDilemmas {
             "red_superflare" to "ignore" -> {
                 planet.stageProgress = (planet.stageProgress + 20.0).coerceAtMost(99.0)
                 planet.stability = (planet.stability - 20.0).coerceAtLeast(0.0)
-                addSci(25.0); msg = "Energía absorbida: gran avance científico"; vfx = PlanetVfxType.WARM
+                addSci(25.0); msg = "Energía absorbida: gran avance científico"; vfx = PlanetVfxType.SOLAR_FLARE
             }
             "blue_uv_burst" to "ozone" -> {
                 planet.atmosphere = (planet.atmosphere + 0.22).coerceAtMost(2.8)
                 planet.stability = (planet.stability + 10.0).coerceAtMost(100.0)
-                addBio(15.0); msg = "Capa de ozono reforzada contra UV"
+                addBio(15.0); msg = "Capa de ozono reforzada contra UV"; vfx = PlanetVfxType.ATMOSPHERE_WAVE
             }
             "blue_uv_burst" to "mutate" -> {
                 planet.stageProgress = (planet.stageProgress + 28.0).coerceAtMost(99.0)
@@ -854,8 +854,9 @@ object SimDilemmas {
                 msg = "Rasgo adquirido: Hipermutación"; vfx = PlanetVfxType.BIO_BLOOM
             }
             "remnant_vent_fade" to "tectonic" -> {
-                shiftTemp(16.0); planet.tectonics = (planet.tectonics + 15.0).coerceAtMost(100.0)
-                addBio(18.0); msg = "Fumarolas reactivadas con energía geotérmica"; vfx = PlanetVfxType.WARM
+                SimEngine.triggerTectonicFault(state, planet, volcanic = true)
+                shiftTemp(14.0); planet.tectonics = (planet.tectonics + 10.0).coerceAtMost(100.0)
+                addBio(18.0); msg = "Fumarolas reactivadas con fisuras geotérmicas"; vfx = PlanetVfxType.VOLCANIC_PLUME
             }
             "remnant_vent_fade" to "adapt" -> {
                 planet.addTrait("Criosueño"); planet.stability = (planet.stability + 16.0).coerceAtMost(100.0)
@@ -864,7 +865,7 @@ object SimDilemmas {
             "orange_long_winter" to "ghg" -> {
                 shiftTemp(12.0); planet.greenhouse = (planet.greenhouse + 0.18).coerceAtMost(4.5)
                 planet.atmosphere = (planet.atmosphere + 0.16).coerceAtMost(2.8); addBio(12.0)
-                msg = "Efecto invernadero suave frena la glaciación"; vfx = PlanetVfxType.WARM
+                msg = "Efecto invernadero suave frena la glaciación"; vfx = PlanetVfxType.ATMOSPHERE_WAVE
             }
             "orange_long_winter" to "adapt_cold" -> {
                 planet.addTrait("Sangre Glacial"); planet.stability = (planet.stability + 10.0).coerceAtMost(100.0)
@@ -872,11 +873,11 @@ object SimDilemmas {
             }
             "yellow_solar_cycle" to "study" -> {
                 addSci(26.0); planet.stageProgress = (planet.stageProgress + 10.0).coerceAtMost(99.0)
-                msg = "Estudio del máximo solar (+26 Ciencia)"
+                msg = "Estudio del máximo solar (+26 Ciencia)"; vfx = PlanetVfxType.SOLAR_FLARE
             }
             "yellow_solar_cycle" to "calm" -> {
                 planet.stability = (planet.stability + 12.0).coerceAtMost(100.0); addBio(16.0)
-                msg = "Atmósfera estabilizada (+16 Biomasa)"; vfx = PlanetVfxType.BIO_BLOOM
+                msg = "Atmósfera estabilizada (+16 Biomasa)"; vfx = PlanetVfxType.ATMOSPHERE_WAVE
             }
             "cometary_shower" to "harvest" -> {
                 planet.waterResources = (planet.waterResources + 18.0).coerceAtMost(100.0)
@@ -885,7 +886,7 @@ object SimDilemmas {
             }
             "cometary_shower" to "deflect" -> {
                 planet.stability = (planet.stability + 14.0).coerceAtMost(100.0); addSci(22.0)
-                msg = "Trayectorias desviadas con éxito (+22 Ciencia)"
+                msg = "Trayectorias desviadas con éxito (+22 Ciencia)"; vfx = PlanetVfxType.SHIELD
             }
             "rogue_moon_tides" to "mix" -> {
                 addBio(26.0); planet.floraLevel = (planet.floraLevel + 12.0).coerceAtMost(100.0)
@@ -894,7 +895,7 @@ object SimDilemmas {
             }
             "rogue_moon_tides" to "anchor" -> {
                 planet.stability = (planet.stability + 14.0).coerceAtMost(100.0); addSci(18.0)
-                msg = "Hábitats interiores asegurados"
+                msg = "Hábitats interiores asegurados"; vfx = PlanetVfxType.SHIELD
             }
             "cosmic_dust_cloud" to "seed" -> {
                 addBio(24.0); addSci(20.0); shiftTemp(-8.0)
@@ -914,22 +915,25 @@ object SimDilemmas {
                 msg = "Nutrientes oceánicos aceleran la biosfera"; vfx = PlanetVfxType.BIO_BLOOM
             }
             "ice_shell_rift" to "seal" -> {
+                SimEngine.triggerTectonicFault(state, planet, volcanic = false)
                 planet.stability = (planet.stability + 14.0).coerceAtMost(100.0)
                 planet.waterResources = (planet.waterResources + 6.0).coerceAtMost(100.0); addBio(14.0)
-                msg = "Bóveda glacial sellada"; vfx = PlanetVfxType.COOL
+                msg = "Bóveda glacial sellada sobre la grieta"; vfx = PlanetVfxType.TECTONIC_RIFT
             }
             "ice_shell_rift" to "explore" -> {
+                SimEngine.triggerTectonicFault(state, planet, volcanic = false)
                 planet.atmosphere = (planet.atmosphere + 0.18).coerceAtMost(2.8); addSci(24.0)
                 planet.waterResources = (planet.waterResources - 8.0).coerceAtLeast(5.0)
-                msg = "Vapor subglacial crea atmósfera tenue"; vfx = PlanetVfxType.WATER
+                msg = "Vapor subglacial crea atmósfera tenue"; vfx = PlanetVfxType.ATMOSPHERE_WAVE
             }
             "volcanic_caldera" to "ash_survive" -> {
                 planet.addTrait("Ceniza Fértil"); addBio(22.0); shiftTemp(-10.0)
-                msg = "Rasgo adquirido: Ceniza Fértil"; vfx = PlanetVfxType.COOL
+                msg = "Rasgo adquirido: Ceniza Fértil"; vfx = PlanetVfxType.VOLCANIC_PLUME
             }
             "volcanic_caldera" to "lava_push" -> {
-                shiftTemp(14.0); addSci(24.0); planet.stability = (planet.stability - 12.0).coerceAtLeast(0.0)
-                msg = "Energía magmática aprovechada"; vfx = PlanetVfxType.WARM
+                SimEngine.triggerTectonicFault(state, planet, volcanic = true)
+                shiftTemp(11.0); addSci(24.0); planet.stability = (planet.stability - 12.0).coerceAtLeast(0.0)
+                msg = "Fisura magmática y energía volcánica aprovechada"; vfx = PlanetVfxType.VOLCANIC_PLUME
             }
             "arid_great_drought" to "aquifer" -> {
                 planet.waterResources = (planet.waterResources + 12.0).coerceAtMost(100.0)
@@ -943,19 +947,21 @@ object SimDilemmas {
             }
             "magnetic_reversal" to "shield" -> {
                 planet.magneticField = (planet.magneticField + 14.0).coerceAtMost(100.0); addSci(18.0)
-                msg = "Dínamo planetaria reforzada"
+                msg = "Dínamo planetaria reforzada"; vfx = PlanetVfxType.SOLAR_FLARE
             }
             "magnetic_reversal" to "adapt_nav" -> {
                 addBio(20.0); planet.stability = (planet.stability + 10.0).coerceAtMost(100.0)
-                msg = "Especies desarrollan magnetorrecepción"
+                msg = "Especies desarrollan magnetorrecepción"; vfx = PlanetVfxType.SOLAR_FLARE
             }
             "continental_drift" to "peaks" -> {
+                SimEngine.triggerTectonicFault(state, planet, volcanic = false)
                 planet.floraLevel = (planet.floraLevel + 16.0).coerceAtMost(100.0); addBio(24.0)
-                msg = "Nuevos ecosistemas alpinos florecen"; vfx = PlanetVfxType.BIO_BLOOM
+                msg = "Nuevas cordilleras y ecosistemas alpinos florecen"; vfx = PlanetVfxType.TECTONIC_RIFT
             }
             "continental_drift" to "minerals" -> {
-                addSci(28.0); planet.tectonics = (planet.tectonics + 14.0).coerceAtMost(100.0)
-                msg = "Ricas vetas minerales descubiertas"
+                SimEngine.triggerTectonicFault(state, planet, volcanic = false)
+                addSci(28.0); planet.tectonics = (planet.tectonics + 10.0).coerceAtMost(100.0)
+                msg = "Falla tectónica expone vetas minerales"; vfx = PlanetVfxType.TECTONIC_RIFT
             }
             "acid_rain_band" to "buffer" -> {
                 planet.stability = (planet.stability + 12.0).coerceAtMost(100.0)
@@ -964,7 +970,7 @@ object SimDilemmas {
             }
             "acid_rain_band" to "chemo" -> {
                 addSci(26.0); planet.stageProgress = (planet.stageProgress + 16.0).coerceAtMost(99.0)
-                msg = "Microbios extremófilos prosperan"
+                msg = "Microbios extremófilos prosperan"; vfx = PlanetVfxType.ATMOSPHERE_WAVE
             }
             "greenhouse_feedback" to "capture" -> {
                 addBio(28.0); planet.pollution = (planet.pollution - 8.0).coerceAtLeast(0.0)
@@ -976,12 +982,12 @@ object SimDilemmas {
             }
             "polar_aurora_storm" to "inspire" -> {
                 addSci(24.0); planet.societyUnity = (planet.societyUnity + 8.0).coerceAtMost(100.0)
-                msg = "Las auroras inspiran observación astronómica"
+                msg = "Las auroras inspiran observación astronómica"; vfx = PlanetVfxType.SOLAR_FLARE
             }
             "polar_aurora_storm" to "protect" -> {
                 planet.atmosphere = (planet.atmosphere + 0.12).coerceAtMost(2.8)
                 planet.stability = (planet.stability + 14.0).coerceAtMost(100.0)
-                msg = "Atmósfera superior estabilizada"
+                msg = "Atmósfera superior estabilizada"; vfx = PlanetVfxType.ATMOSPHERE_WAVE
             }
             "prebiotic_soup" to "stable_cell" -> {
                 planet.stageProgress = (planet.stageProgress + 24.0).coerceAtMost(99.0)
@@ -999,7 +1005,7 @@ object SimDilemmas {
             }
             "microbial_bloom" to "symbio" -> {
                 addSci(26.0); planet.stageProgress = (planet.stageProgress + 22.0).coerceAtMost(99.0)
-                msg = "Simbiosis celular acelera la evolución"
+                msg = "Simbiosis celular acelera la evolución"; vfx = PlanetVfxType.BIO_BLOOM
             }
             "cambrian_spark" to "diversity" -> {
                 addBio(30.0); planet.stability = (planet.stability + 12.0).coerceAtMost(100.0)
@@ -1007,7 +1013,7 @@ object SimDilemmas {
             }
             "cambrian_spark" to "neural" -> {
                 addSci(32.0); planet.stageProgress = (planet.stageProgress + 22.0).coerceAtMost(99.0)
-                msg = "Primeras redes nerviosas complejas"
+                msg = "Primeras redes nerviosas complejas"; vfx = PlanetVfxType.BIO_BLOOM
             }
             "oxygen_crisis" to "balance_o2" -> {
                 planet.oxygenPct = (planet.oxygenPct + 4.0).coerceAtMost(38.0)
@@ -1017,7 +1023,7 @@ object SimDilemmas {
             "oxygen_crisis" to "oxygen_boom" -> {
                 planet.oxygenPct = (planet.oxygenPct + 8.0).coerceAtMost(38.0)
                 shiftTemp(-10.0); addSci(28.0); planet.stability = (planet.stability - 12.0).coerceAtLeast(0.0)
-                msg = "Explosión de oxígeno global"; vfx = PlanetVfxType.COOL
+                msg = "Explosión de oxígeno global"; vfx = PlanetVfxType.ATMOSPHERE_WAVE
             }
             "biolum_forests" to "grow" -> {
                 planet.floraLevel = (planet.floraLevel + 16.0).coerceAtMost(100.0); addBio(28.0)
@@ -1101,7 +1107,7 @@ object SimDilemmas {
             "industrial_energy" to "clean_slow" -> {
                 planet.pollution = (planet.pollution - 18.0).coerceAtLeast(0.0)
                 planet.stability = (planet.stability + 12.0).coerceAtMost(100.0)
-                planet.addTrait("Industria Verde"); msg = "Rasgo adquirido: Industria Verde"; vfx = PlanetVfxType.BIO_BLOOM
+                planet.addTrait("Industria Verde"); msg = "Rasgo adquirido: Industria Verde"; vfx = PlanetVfxType.ATMOSPHERE_WAVE
             }
             "industrial_energy" to "coal_rush" -> {
                 planet.stageProgress = (planet.stageProgress + 32.0).coerceAtMost(99.0)
@@ -1131,7 +1137,7 @@ object SimDilemmas {
             }
             "alien_signal" to "decode" -> {
                 addSci(55.0); planet.stageProgress = (planet.stageProgress + 16.0).coerceAtMost(99.0)
-                msg = "¡Secuencia parcialmente descifrada! (+55 Ciencia)"
+                msg = "¡Secuencia parcialmente descifrada! (+55 Ciencia)"; vfx = PlanetVfxType.SOLAR_FLARE
             }
             "alien_signal" to "listen" -> {
                 planet.societyUnity = (planet.societyUnity + 16.0).coerceAtMost(100.0)
@@ -1145,7 +1151,7 @@ object SimDilemmas {
             }
             "pollution_emergency" to "geoengineer" -> {
                 shiftTemp(-16.0); planet.pollution = (planet.pollution - 14.0).coerceAtLeast(0.0); addSci(18.0)
-                msg = "Aerosoles enfriaron el cielo global"; vfx = PlanetVfxType.COOL
+                msg = "Aerosoles enfriaron el cielo global"; vfx = PlanetVfxType.ATMOSPHERE_WAVE
             }
             "unity_revolt" to "reform" -> {
                 planet.societyUnity = (planet.societyUnity + 26.0).coerceAtMost(100.0)
@@ -1153,10 +1159,11 @@ object SimDilemmas {
                 msg = "Nuevo pacto social restaura la unidad"
             }
             "unity_revolt" to "iron_hand" -> {
+                SimEngine.triggerTectonicFault(state, planet, volcanic = false)
                 planet.societyUnity = (planet.societyUnity + 12.0).coerceAtMost(100.0)
                 planet.stageProgress = (planet.stageProgress + 14.0).coerceAtMost(99.0)
                 planet.stability = (planet.stability - 18.0).coerceAtLeast(0.0)
-                msg = "Autoridad impuesta con tensión social"; vfx = PlanetVfxType.WARM
+                msg = "Autoridad impuesta con fractura interna"; vfx = PlanetVfxType.TECTONIC_RIFT
             }
             "no_moon_tilt" to "migratory" -> {
                 planet.addTrait("Eje Errante"); addBio(26.0)
@@ -1169,7 +1176,7 @@ object SimDilemmas {
             }
             "no_moon_calm_seas" to "wind_mix" -> {
                 addBio(24.0); planet.floraLevel = (planet.floraLevel + 10.0).coerceAtMost(100.0)
-                msg = "Corrientes eólicas oxigenan costas"; vfx = PlanetVfxType.BIO_BLOOM
+                msg = "Corrientes eólicas oxigenan costas"; vfx = PlanetVfxType.ATMOSPHERE_WAVE
             }
             "no_moon_calm_seas" to "abyssal_pump" -> {
                 addSci(28.0); planet.stageProgress = (planet.stageProgress + 10.0).coerceAtMost(99.0)
@@ -1181,8 +1188,9 @@ object SimDilemmas {
                 msg = "Mareas gigantes nutren los estuarios"; vfx = PlanetVfxType.WATER
             }
             "multi_moon_resonance" to "geo_warm" -> {
-                shiftTemp(8.0); addSci(24.0); planet.tectonics = (planet.tectonics + 8.0).coerceAtMost(100.0)
-                msg = "Fricción lunar eleva calor interno"; vfx = PlanetVfxType.WARM
+                SimEngine.triggerTectonicFault(state, planet, volcanic = true)
+                shiftTemp(6.0); addSci(24.0); planet.tectonics = (planet.tectonics + 6.0).coerceAtMost(100.0)
+                msg = "Fricción lunar abre fisuras y eleva calor interno"; vfx = PlanetVfxType.TECTONIC_RIFT
             }
             "multi_moon_eclipse" to "ritual_unity" -> {
                 planet.societyUnity = (planet.societyUnity + 16.0).coerceAtMost(100.0); addSci(22.0)
@@ -1198,7 +1206,7 @@ object SimDilemmas {
             }
             "ring_ice_rain" to "upper_clouds" -> {
                 shiftTemp(-8.0); planet.stability = (planet.stability + 10.0).coerceAtMost(100.0); addSci(20.0)
-                msg = "Bruma de cristales modera el calor"; vfx = PlanetVfxType.COOL
+                msg = "Bruma de cristales modera el calor"; vfx = PlanetVfxType.ATMOSPHERE_WAVE
             }
             "ring_winter_shadow" to "shift_lat" -> {
                 planet.stability = (planet.stability + 14.0).coerceAtMost(100.0); addBio(22.0)
@@ -1219,8 +1227,9 @@ object SimDilemmas {
                 msg = "Astilleros en el anillo (+1 Nave)"
             }
             "small_core_cooling" to "preserve_heat" -> {
-                planet.atmosphere = (planet.atmosphere + 0.18).coerceAtMost(2.8); shiftTemp(8.0); addBio(18.0)
-                msg = "Manto térmico preservado"; vfx = PlanetVfxType.WARM
+                SimEngine.triggerTectonicFault(state, planet, volcanic = true)
+                planet.atmosphere = (planet.atmosphere + 0.14).coerceAtMost(2.8); shiftTemp(6.0); addBio(18.0)
+                msg = "Manto térmico preservado mediante fracturas"; vfx = PlanetVfxType.TECTONIC_RIFT
             }
             "small_core_cooling" to "low_grav_adapt" -> {
                 addSci(26.0); planet.stageProgress = (planet.stageProgress + 14.0).coerceAtMost(99.0)
@@ -1228,15 +1237,15 @@ object SimDilemmas {
             }
             "small_gas_escape" to "nitrogen_fix" -> {
                 planet.atmosphere = (planet.atmosphere + 0.16).coerceAtMost(2.8); addBio(28.0)
-                msg = "Bacterias fijan el nitrógeno atmosférico"; vfx = PlanetVfxType.BIO_BLOOM
+                msg = "Bacterias fijan el nitrógeno atmosférico"; vfx = PlanetVfxType.ATMOSPHERE_WAVE
             }
             "small_gas_escape" to "mag_boost" -> {
                 planet.magneticField = (planet.magneticField + 16.0).coerceAtMost(100.0); addSci(18.0)
-                msg = "Campo magnético estabilizado"
+                msg = "Campo magnético estabilizado"; vfx = PlanetVfxType.SOLAR_FLARE
             }
             "giant_pressure_crush" to "sky_floaters" -> {
                 addBio(32.0); planet.floraLevel = (planet.floraLevel + 14.0).coerceAtMost(100.0)
-                msg = "Organismos planeadores pueblan los cielos"; vfx = PlanetVfxType.BIO_BLOOM
+                msg = "Organismos planeadores pueblan los cielos"; vfx = PlanetVfxType.ATMOSPHERE_WAVE
             }
             "giant_pressure_crush" to "pressure_shell" -> {
                 planet.stability = (planet.stability + 14.0).coerceAtMost(100.0); addSci(26.0)
@@ -1253,11 +1262,11 @@ object SimDilemmas {
             "weak_mag_solar_strip" to "melanin_shield" -> {
                 planet.addTrait("Melanina Cósmica"); addBio(24.0)
                 planet.stability = (planet.stability + 10.0).coerceAtMost(100.0)
-                msg = "Rasgo adquirido: Melanina Cósmica"
+                msg = "Rasgo adquirido: Melanina Cósmica"; vfx = PlanetVfxType.SOLAR_FLARE
             }
             "weak_mag_solar_strip" to "core_pulse" -> {
                 planet.magneticField = (planet.magneticField + 18.0).coerceAtMost(100.0); addSci(20.0)
-                msg = "Dínamo planetaria intensificada"
+                msg = "Dínamo planetaria intensificada"; vfx = PlanetVfxType.SOLAR_FLARE
             }
             "strong_mag_compass" to "bio_compass" -> {
                 addBio(30.0); planet.faunaLevel = (planet.faunaLevel + 12.0).coerceAtMost(100.0)
@@ -1265,15 +1274,16 @@ object SimDilemmas {
             }
             "strong_mag_compass" to "harvest_auroras" -> {
                 addSci(34.0); planet.stability = (planet.stability + 10.0).coerceAtMost(100.0)
-                msg = "Corrientes geomagnéticas cartografiadas"
+                msg = "Corrientes geomagnéticas cartografiadas"; vfx = PlanetVfxType.SOLAR_FLARE
             }
             "rocky_mineral_vein" to "bio_phosphorus" -> {
                 addBio(30.0); planet.floraLevel = (planet.floraLevel + 12.0).coerceAtMost(100.0)
                 msg = "Suelos ricos disparan la flora"; vfx = PlanetVfxType.BIO_BLOOM
             }
             "rocky_mineral_vein" to "mine_veins" -> {
+                SimEngine.triggerTectonicFault(state, planet, volcanic = false)
                 addSci(36.0); planet.stageProgress = (planet.stageProgress + 10.0).coerceAtMost(99.0)
-                msg = "Metales raros impulsan la tecnología"
+                msg = "Falla minera expone metales raros"; vfx = PlanetVfxType.TECTONIC_RIFT
             }
             "ocean_biolum_reef" to "reef_boom" -> {
                 addBio(36.0); planet.oxygenPct = (planet.oxygenPct + 4.0).coerceAtMost(42.0)
@@ -1289,7 +1299,7 @@ object SimDilemmas {
             }
             "ice_cryovolcano" to "vapor_atmo" -> {
                 planet.atmosphere = (planet.atmosphere + 0.18).coerceAtMost(2.8); addSci(24.0)
-                msg = "Gases criovolcánicos densifican el aire"
+                msg = "Gases criovolcánicos densifican el aire"; vfx = PlanetVfxType.ATMOSPHERE_WAVE
             }
             "volcanic_obsidian_shelf" to "cool_soil" -> {
                 planet.floraLevel = (planet.floraLevel + 16.0).coerceAtMost(100.0); addBio(26.0); shiftTemp(-8.0)
@@ -1297,7 +1307,7 @@ object SimDilemmas {
             }
             "volcanic_obsidian_shelf" to "geothermal_tap" -> {
                 addSci(30.0); planet.stability = (planet.stability + 10.0).coerceAtMost(100.0)
-                msg = "Gradientes térmicos aprovechados"
+                msg = "Gradientes térmicos aprovechados"; vfx = PlanetVfxType.VOLCANIC_PLUME
             }
             "arid_oasis_bloom" to "deep_roots" -> {
                 planet.waterResources = (planet.waterResources + 14.0).coerceAtMost(100.0)
@@ -1306,7 +1316,7 @@ object SimDilemmas {
             }
             "arid_oasis_bloom" to "canal_memory" -> {
                 addSci(30.0); planet.stability = (planet.stability + 12.0).coerceAtMost(100.0)
-                msg = "Hidrología antigua documentada"
+                msg = "Hidrología antigua documentada"; vfx = PlanetVfxType.WATER
             }
             "niche_symbiosis" to "mutualism" -> {
                 planet.stability = (planet.stability + 14.0).coerceAtMost(100.0); addBio(34.0)
@@ -1314,7 +1324,7 @@ object SimDilemmas {
             }
             "niche_symbiosis" to "coevolve" -> {
                 planet.stageProgress = (planet.stageProgress + 22.0).coerceAtMost(99.0); addSci(28.0)
-                msg = "Coevolución acelerada entre nichos"
+                msg = "Coevolución acelerada entre nichos"; vfx = PlanetVfxType.BIO_BLOOM
             }
             "niche_pollinators" to "emerald_wave" -> {
                 planet.floraLevel = (planet.floraLevel + 20.0).coerceAtMost(100.0)
@@ -1382,7 +1392,7 @@ object SimDilemmas {
             "space_lagrange_colony" to "solar_power" -> {
                 planet.pollution = (planet.pollution - 16.0).coerceAtLeast(0.0)
                 planet.stability = (planet.stability + 14.0).coerceAtMost(100.0); addSci(36.0)
-                msg = "Energía solar orbital limpia al planeta"
+                msg = "Energía solar orbital limpia al planeta"; vfx = PlanetVfxType.ATMOSPHERE_WAVE
             }
             "space_lagrange_colony" to "deep_yard" -> {
                 planet.stageProgress = (planet.stageProgress + 22.0).coerceAtMost(99.0)
@@ -1392,7 +1402,7 @@ object SimDilemmas {
             "interstellar_probe_launch" to "ark_fleet" -> {
                 planet.ships = (planet.ships + 1).coerceAtMost(8); addSci(55.0)
                 planet.societyUnity = (planet.societyUnity + 14.0).coerceAtMost(100.0)
-                msg = "¡Sondas interestelares parten hacia otros soles!"
+                msg = "¡Sondas interestelares parten hacia otros soles!"; vfx = PlanetVfxType.SOLAR_FLARE
             }
             "interstellar_probe_launch" to "garden_world" -> {
                 planet.floraLevel = (planet.floraLevel + 20.0).coerceAtMost(100.0)

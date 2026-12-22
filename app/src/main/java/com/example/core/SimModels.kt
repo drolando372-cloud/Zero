@@ -388,6 +388,38 @@ data class CraterMark(
     }
 }
 
+data class TectonicScar(
+    val id: String = "",
+    val lon: Double = 0.0,
+    val lat: Double = 0.0,
+    val angleRad: Double = 0.4,
+    val length: Double = 0.42,
+    val age: Int = 0,
+    val isVolcanic: Boolean = false
+) {
+    fun toDict(): Map<String, Any?> = linkedMapOf(
+        "id" to id,
+        "lon" to lon,
+        "lat" to lat,
+        "angle_rad" to angleRad,
+        "length" to length,
+        "age" to age,
+        "is_volcanic" to isVolcanic
+    )
+
+    companion object {
+        fun fromDict(d: Map<String, Any?>): TectonicScar = TectonicScar(
+            id = d["id"]?.toString() ?: "",
+            lon = SimConstants.safeDouble(d["lon"], 0.0),
+            lat = SimConstants.safeDouble(d["lat"], 0.0),
+            angleRad = SimConstants.safeDouble(d["angle_rad"], 0.4),
+            length = SimConstants.clampf(SimConstants.safeDouble(d["length"], 0.42), 0.15, 0.85),
+            age = SimConstants.safeDouble(d["age"], 0.0).toInt().coerceAtLeast(0),
+            isVolcanic = d["is_volcanic"] as? Boolean ?: false
+        )
+    }
+}
+
 data class DilemmaChoice(
     val id: String,
     val label: String,
@@ -588,6 +620,7 @@ data class PlanetData(
     val seenDilemmaIds: MutableList<String> = mutableListOf(),
     val activeTraits: MutableList<String> = mutableListOf(),
     val craters: MutableList<CraterMark> = mutableListOf(),
+    val tectonicScars: MutableList<TectonicScar> = mutableListOf(),
     val events: MutableList<String> = mutableListOf(),
     val cells: MutableList<BiomeCell> = mutableListOf(),
     val species: MutableList<SpeciesData> = mutableListOf()
@@ -665,6 +698,7 @@ data class PlanetData(
         "seen_dilemma_ids" to seenDilemmaIds.toList(),
         "active_traits" to activeTraits.toList(),
         "craters" to craters.map { it.toDict() },
+        "tectonic_scars" to tectonicScars.map { it.toDict() },
         "events" to events.toList(),
         "cells" to cells.map { it.toDict() },
         "species" to species.map { it.toDict() }
@@ -675,6 +709,7 @@ data class PlanetData(
             val rawCells = d["cells"] as? List<*> ?: emptyList<Any>()
             val rawSpecies = d["species"] as? List<*> ?: emptyList<Any>()
             val rawCraters = d["craters"] as? List<*> ?: emptyList<Any>()
+            val rawScars = d["tectonic_scars"] as? List<*> ?: emptyList<Any>()
             return PlanetData(
                 id = d["id"]?.toString() ?: "",
                 name = d["name"]?.toString() ?: "",
@@ -733,6 +768,7 @@ data class PlanetData(
                 seenDilemmaIds = SimConstants.safeStringList(d["seen_dilemma_ids"]),
                 activeTraits = SimConstants.safeStringList(d["active_traits"]),
                 craters = rawCraters.mapNotNull { (it as? Map<String, Any?>)?.let(CraterMark::fromDict) }.toMutableList(),
+                tectonicScars = rawScars.mapNotNull { (it as? Map<String, Any?>)?.let(TectonicScar::fromDict) }.toMutableList(),
                 events = SimConstants.safeStringList(d["events"]),
                 cells = rawCells.mapNotNull { (it as? Map<String, Any?>)?.let(BiomeCell::fromDict) }.toMutableList(),
                 species = rawSpecies.mapNotNull { (it as? Map<String, Any?>)?.let(SpeciesData::fromDict) }.toMutableList()
@@ -789,6 +825,7 @@ data class EpochSnapshot(
 data class WorldState(
     var seedValue: Int = 42077,
     var epoch: Int = 0,
+    var systemIndex: Int = 1,
     var nextPlanetIndex: Int = 2,
     var previousStarType: String = "YELLOW",
     var starLocked: Boolean = true,
@@ -802,6 +839,7 @@ data class WorldState(
     fun toDict(): Map<String, Any?> = linkedMapOf(
         "seed_value" to seedValue,
         "epoch" to epoch,
+        "system_index" to systemIndex,
         "next_planet_index" to nextPlanetIndex,
         "previous_star_type" to previousStarType,
         "star_locked" to starLocked,
@@ -823,6 +861,7 @@ data class WorldState(
             return WorldState(
                 seedValue = SimConstants.safeDouble(d["seed_value"], 42077.0).toInt(),
                 epoch = SimConstants.safeDouble(d["epoch"], 0.0).toInt(),
+                systemIndex = SimConstants.safeDouble(d["system_index"], 1.0).toInt().coerceAtLeast(1),
                 nextPlanetIndex = SimConstants.safeDouble(d["next_planet_index"], 2.0).toInt().coerceAtLeast(1),
                 previousStarType = d["previous_star_type"]?.toString() ?: "YELLOW",
                 starLocked = d["star_locked"] as? Boolean ?: true,

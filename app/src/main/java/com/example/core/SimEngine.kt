@@ -151,6 +151,11 @@ object SimEngine {
             planet.craters.clear()
             planet.craters.addAll(updated.takeLast(16))
         }
+        if (planet.tectonicScars.isNotEmpty()) {
+            val updatedScars = planet.tectonicScars.map { it.copy(age = it.age + 1) }
+            planet.tectonicScars.clear()
+            planet.tectonicScars.addAll(updatedScars.takeLast(12))
+        }
 
         planet.cells.forEach { cell ->
             val targetAlbedo = when {
@@ -799,7 +804,7 @@ object SimEngine {
             0 -> {
                 val ready = isHabitablyPrepared(star, planet)
                 planet.currentGoalTitle = "Rumbo a $nextName"
-                planet.currentGoalHint = if (ready) "Entorno apto: usa 3x–5x o «Sembrar Vida» para iniciar Microbios"
+                planet.currentGoalHint = if (ready) "Entorno apto: avanza en 3x–5x o inicia «Chispa Prebiótica»"
                 else "Ajusta Agua (≥14%), Atmósfera (≥0.2) y T° (${planet.avgTempC.toInt()}°C)"
             }
             1 -> {
@@ -1581,5 +1586,118 @@ object SimEngine {
         state.planets.remove(target)
         appendGlobalEvent(state, "Era ${state.epoch}: ${target.name} salió del sistema")
         return true
+    }
+
+    fun triggerTectonicFault(
+        state: WorldState,
+        planet: PlanetData,
+        volcanic: Boolean = false
+    ): TectonicScar {
+        val seed = (state.epoch * 43 + planet.tectonicScars.size * 67 + state.seedValue + 19).toDouble()
+        val lon = sin(seed * 1.27) * 1.20
+        val lat = cos(seed * 0.83) * 0.65
+        val angleRad = sin(seed * 2.13) * 1.15
+        val length = 0.34 + abs(cos(seed * 1.71)) * 0.36
+        val isVolc = volcanic || planet.exoplanetType == ExoplanetPreset.VOLCANIC.id
+        val scar = TectonicScar(
+            id = "scar_${state.epoch}_${planet.tectonicScars.size}",
+            lon = lon,
+            lat = lat,
+            angleRad = angleRad,
+            length = length,
+            age = 0,
+            isVolcanic = isVolc
+        )
+        planet.tectonicScars.add(scar)
+        while (planet.tectonicScars.size > 12) planet.tectonicScars.removeAt(0)
+
+        planet.tectonics = SimConstants.clampf(planet.tectonics + 9.0, 0.0, 100.0)
+        planet.atmosphere = SimConstants.clampf(planet.atmosphere + 0.08, 0.0, 2.8)
+        planet.waterResources = SimConstants.clampf(planet.waterResources + 3.0, 0.0, 100.0)
+        val heatShift = if (isVolc) 4.0 else 2.5
+        planet.cells.forEach { cell ->
+            cell.temp = SimConstants.clampf(cell.temp + heatShift, SimConstants.TEMP_MIN, SimConstants.TEMP_MAX)
+        }
+        val msg = if (isVolc) "Era ${state.epoch}: Fisura magmática y desgasificación en ${planet.name}"
+        else "Era ${state.epoch}: Falla tectónica abre cordillera en ${planet.name}"
+        appendPlanetEvent(planet, msg)
+        appendGlobalEvent(state, msg)
+        state.stars.firstOrNull()?.let { updateArchetypeAndCivilization(state, it, planet, logEvents = false) }
+        return scar
+    }
+
+    fun calibrateThermalBalance(state: WorldState, planet: PlanetData): String {
+        val diff = (288.0 - planet.avgTemp).coerceIn(-12.0, 12.0)
+        val ghgTarget = if (planet.avgTemp < 282.0) 0.16 else -0.14
+        planet.greenhouse = SimConstants.clampf(planet.greenhouse + ghgTarget, 0.10, 4.5)
+        planet.cells.forEach { c ->
+            c.temp = SimConstants.clampf(c.temp + diff, SimConstants.TEMP_MIN, SimConstants.TEMP_MAX)
+        }
+        planet.stability = SimConstants.clampf(planet.stability + 4.0, 0.0, 100.0)
+        val msg = "Era ${state.epoch}: Equilibrio termal en ${planet.name} (${planet.avgTempC.toInt()}°C)"
+        appendPlanetEvent(planet, msg)
+        appendGlobalEvent(state, msg)
+        state.stars.firstOrNull()?.let { updateArchetypeAndCivilization(state, it, planet, logEvents = false) }
+        return msg
+    }
+
+    fun magneticCorePulse(state: WorldState, planet: PlanetData): String {
+        planet.magneticField = SimConstants.clampf(planet.magneticField + 14.0, 0.0, 100.0)
+        planet.radiation = SimConstants.clampf(planet.radiation * 0.84, 0.0, 100.0)
+        planet.stability = SimConstants.clampf(planet.stability + 5.0, 0.0, 100.0)
+        val msg = "Era ${state.epoch}: Escudo magnético reforzado en ${planet.name} (${planet.magneticField.toInt()}%)"
+        appendPlanetEvent(planet, msg)
+        appendGlobalEvent(state, msg)
+        state.stars.firstOrNull()?.let { updateArchetypeAndCivilization(state, it, planet, logEvents = false) }
+        return msg
+    }
+
+    fun canColonizePlanets(state: WorldState): Boolean =
+        state.planets.any { it.civRank >= 11 }
+
+    fun canLaunchInterstellar(state: WorldState): Boolean =
+        state.planets.any {
+            it.civRank >= 12 && (it.unlockedTechs.contains("tech_fusion_ark") || it.ships >= 4)
+        }
+
+    fun launchInterstellarExpedition(
+        state: WorldState,
+        starPreset: StarPreset,
+        firstPlanetPreset: ExoplanetPreset,
+        distanceAu: Double = firstPlanetPreset.defaultDistanceAu,
+        sizePreset: PlanetSizePreset = PlanetSizePreset.MEDIUM,
+        moonCount: Int? = null,
+        hasRings: Boolean? = null,
+        magneticPreset: MagneticPreset = MagneticPreset.MODERATE
+    ): WorldState {
+        val nextSys = state.systemIndex + 1
+        val nextWorld = createGenesisWorld(
+            starPreset = starPreset,
+            firstPlanetPreset = firstPlanetPreset,
+            distanceAu = distanceAu,
+            asMoon = false,
+            sizePreset = sizePreset,
+            moonCount = moonCount,
+            hasRings = hasRings,
+            magneticPreset = magneticPreset
+        )
+        nextWorld.systemIndex = nextSys
+        nextWorld.seedValue = state.seedValue + nextSys * 137
+        nextWorld.boomBustCycles = state.boomBustCycles
+        nextWorld.codexUnlocked.addAll(state.codexUnlocked)
+        nextWorld.codexUnlocked.add("starships")
+
+        nextWorld.stars.firstOrNull()?.let { st ->
+            st.name = "Aurelia-$nextSys"
+        }
+        nextWorld.planets.firstOrNull()?.let { col ->
+            col.addTrait("Colonos Interestelares")
+            col.sciencePoints = 25.0
+            col.biomass = 40.0
+            appendPlanetEvent(col, "Sistema $nextSys: Expedición interestelar funda nueva colonia en ${col.name}.")
+        }
+        nextWorld.globalLog.add(0, "Sistema $nextSys: Nueva estrella ${starPreset.label} colonizada por la flota de Fusión.")
+        evaluateCodex(nextWorld)
+        return nextWorld
     }
 }

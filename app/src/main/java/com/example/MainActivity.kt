@@ -150,6 +150,8 @@ private fun TabContent(
                 onOpenTelemetry = { viewModel.selectTab(AppTab.TELEMETRY) },
                 onToggleAudio = { viewModel.toggleAudio() },
                 onOpenGenesis = { viewModel.openGenesis() },
+                onOpenTutorial = { viewModel.openTutorial() },
+                onDismissTutorial = { viewModel.dismissTutorial() },
                 onZoomIn = { viewModel.zoomIn() },
                 onZoomOut = { viewModel.zoomOut() },
                 onZoomChange = { viewModel.setPlanetZoom(it) },
@@ -157,8 +159,9 @@ private fun TabContent(
                 onSelectInspectorTab = { viewModel.selectInspectorTab(it) },
                 onToggleInspectorCollapsed = { viewModel.toggleInspectorCollapsed() },
                 onResolveDilemma = { viewModel.resolveDilemmaChoice(it) },
-                onWarm = { viewModel.warmSelectedPlanet() },
-                onCool = { viewModel.coolSelectedPlanet() },
+                onThermalCalibrate = { viewModel.calibrateThermalSelectedPlanet() },
+                onTectonicFault = { viewModel.triggerTectonicOutgassingSelectedPlanet() },
+                onMagneticPulse = { viewModel.magneticPulseSelectedPlanet() },
                 onAddWater = { viewModel.addWaterSelectedPlanet() },
                 onEnrichAtmosphere = { viewModel.enrichAtmosphereSelectedPlanet() },
                 onStabilize = { viewModel.stabilizeSelectedPlanet() },
@@ -180,7 +183,11 @@ private fun TabContent(
                 onAddPlanet = { preset, size, moons, rings, mag ->
                     viewModel.addPlanet(preset, size, moons, rings, mag)
                 },
-                onMeteor = { viewModel.strikeMeteorSelectedPlanet() },
+                onOpenInterstellar = { viewModel.openInterstellarDialog() },
+                onDismissInterstellar = { viewModel.dismissInterstellarDialog() },
+                onLaunchInterstellar = { star, preset, size, moons, rings, mag ->
+                    viewModel.launchInterstellarSystem(star, preset, size, moons, rings, mag)
+                },
                 onSave = { viewModel.saveWorldJson(context) },
                 onLoad = { viewModel.loadWorldJson(context) }
             )

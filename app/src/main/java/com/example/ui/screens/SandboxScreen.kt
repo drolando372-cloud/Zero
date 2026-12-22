@@ -43,18 +43,21 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CrisisAlert
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WaterDrop
@@ -107,11 +110,15 @@ import com.example.ui.ZeroEpochUiState
 import com.example.ui.components.DilemmaOverlay
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassSegmentPill
+import com.example.ui.components.IntroTutorialOverlay
 import com.example.ui.components.LifeBranchDialog
 import com.example.ui.components.PlanetFocusCanvas
 import com.example.ui.components.SolarSystemCanvas
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TechTreeTab
+import com.example.ui.components.lifeBranchIcon
+import com.example.ui.components.planetAccentColor
+import com.example.ui.components.speciesIcon
 import com.example.ui.theme.BioEmerald
 import com.example.ui.theme.CosmicBackground
 import com.example.ui.theme.CosmicGlass
@@ -137,6 +144,8 @@ fun SandboxScreen(
     onOpenTelemetry: () -> Unit,
     onToggleAudio: () -> Unit,
     onOpenGenesis: () -> Unit,
+    onOpenTutorial: () -> Unit,
+    onDismissTutorial: () -> Unit,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onZoomChange: (Float) -> Unit,
@@ -144,8 +153,9 @@ fun SandboxScreen(
     onSelectInspectorTab: (InspectorTab) -> Unit,
     onToggleInspectorCollapsed: () -> Unit,
     onResolveDilemma: (String) -> Unit,
-    onWarm: () -> Unit,
-    onCool: () -> Unit,
+    onThermalCalibrate: () -> Unit,
+    onTectonicFault: () -> Unit,
+    onMagneticPulse: () -> Unit,
     onAddWater: () -> Unit,
     onEnrichAtmosphere: () -> Unit,
     onStabilize: () -> Unit,
@@ -165,17 +175,19 @@ fun SandboxScreen(
     onOpenAddPlanet: () -> Unit,
     onDismissAddPlanet: () -> Unit,
     onAddPlanet: (ExoplanetPreset, PlanetSizePreset, Int, Boolean, MagneticPreset) -> Unit,
-    onMeteor: () -> Unit,
+    onOpenInterstellar: () -> Unit,
+    onDismissInterstellar: () -> Unit,
+    onLaunchInterstellar: (StarPreset, ExoplanetPreset, PlanetSizePreset, Int, Boolean, MagneticPreset) -> Unit,
     onSave: () -> Unit,
     onLoad: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val star = uiState.world.stars.firstOrNull() ?: StarData()
     val planet = uiState.selectedPlanet ?: uiState.world.planets.firstOrNull() ?: PlanetData()
-    val starPreset = StarPreset.fromId(star.starType)
     val planetPreset = ExoplanetPreset.fromId(planet.exoplanetType)
     val vital = SimEngine.evaluateVitalSummary(star, planet)
     val canvasBias = if (uiState.isInspectorCollapsed) 0.50f else 0.34f
+    val isPaused = uiState.simSpeed == SimSpeed.PAUSE
 
     Box(modifier = modifier.fillMaxSize().background(CosmicVoid)) {
         // === CAPA 0: ESCENA ESPACIAL A PANTALLA COMPLETA (100% edge-to-edge) ===
@@ -186,6 +198,7 @@ fun SandboxScreen(
                 weather = uiState.weather,
                 zoom = uiState.planetZoom,
                 simSpeedMultiplier = uiState.simSpeed.multiplier,
+                isPaused = isPaused,
                 vfxType = uiState.vfxType,
                 vfxTick = uiState.vfxTick,
                 revision = uiState.revision,
@@ -305,6 +318,33 @@ fun SandboxScreen(
                                 else -> OrbitalCyan
                             }
                         )
+                        if (uiState.world.systemIndex > 1) {
+                            StatusPill(
+                                text = "Sist. ${uiState.world.systemIndex}",
+                                accent = HydroTeal
+                            )
+                        }
+                        if (isPaused && uiState.activeDilemma == null) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(SolarAmber.copy(alpha = 0.22f))
+                                    .border(1.dp, SolarAmber.copy(alpha = 0.80f), RoundedCornerShape(50))
+                                    .clickable { onSelectSpeed(SimSpeed.ONE_X) }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    .testTag("paused_indicator_pill"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Filled.Pause, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(11.dp))
+                                Text(
+                                    text = "EN PAUSA · Pulsa 1x–5x",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = SolarAmber,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -364,6 +404,9 @@ fun SandboxScreen(
                         }
                         IconButton(onClick = onLoad, modifier = Modifier.testTag("sandbox_load_button")) {
                             Icon(Icons.Filled.Download, contentDescription = "Cargar partida", tint = SolarAmber, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = onOpenTutorial, modifier = Modifier.testTag("help_tutorial_button")) {
+                            Icon(Icons.Filled.HelpOutline, contentDescription = "Guía de juego", tint = OrbitalCyan, modifier = Modifier.size(18.dp))
                         }
                         IconButton(onClick = onOpenGenesis, modifier = Modifier.testTag("open_genesis_button")) {
                             Icon(Icons.Filled.AutoAwesome, contentDescription = "Nuevo mundo (Génesis)", tint = SolarAmber, modifier = Modifier.size(18.dp))
@@ -557,8 +600,9 @@ fun SandboxScreen(
                                 InspectorTab.CLIMATE -> StageActionsTab(
                                     planet = planet,
                                     vital = vital,
-                                    onWarm = onWarm,
-                                    onCool = onCool,
+                                    onThermalCalibrate = onThermalCalibrate,
+                                    onTectonicFault = onTectonicFault,
+                                    onMagneticPulse = onMagneticPulse,
                                     onAddWater = onAddWater,
                                     onEnrichAtmosphere = onEnrichAtmosphere,
                                     onStabilize = onStabilize,
@@ -571,8 +615,7 @@ fun SandboxScreen(
                                     onCivicAccord = onCivicAccord,
                                     onEcoTransition = onEcoTransition,
                                     onSymposium = onSymposium,
-                                    onOrbitalClimate = onOrbitalClimate,
-                                    onMeteor = onMeteor
+                                    onOrbitalClimate = onOrbitalClimate
                                 )
                                 InspectorTab.EVOLUTION -> TechTreeTab(
                                     planet = planet,
@@ -619,7 +662,12 @@ fun SandboxScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.testTag("resource_pill_biomass")
                         ) {
-                            Icon(Icons.Filled.Eco, contentDescription = null, tint = BioEmerald, modifier = Modifier.size(14.dp))
+                            Icon(
+                                imageVector = lifeBranchIcon(planet.lifeBranchId, planet.exoplanetType),
+                                contentDescription = null,
+                                tint = BioEmerald,
+                                modifier = Modifier.size(14.dp)
+                            )
                             Text(
                                 text = String.format(Locale.US, "%.0f Bio (+%.1f)", planet.biomass, planet.biomassPerEra),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
@@ -698,38 +746,74 @@ fun SandboxScreen(
                     }
                 }
 
-                // Botón flotante "+ Planeta" visible en vista Sistema Solar
-                if (uiState.viewMode == ViewMode.SYSTEM && uiState.world.planets.size < 8) {
-                    GlassPanel(
-                        shape = RoundedCornerShape(50),
-                        accentBorder = BioEmerald.copy(alpha = 0.72f)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clickable { onOpenAddPlanet() }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                .testTag("add_planet_button"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                // Colonización orbital (Etapa 11+) y Expansión Interestelar (Etapa 12 + Arca) en Sistema Solar
+                if (uiState.viewMode == ViewMode.SYSTEM) {
+                    if (!uiState.canColonizePlanets) {
+                        StatusPill(
+                            text = "Colonización en Etapa 11 (Espacial)",
+                            accent = TextMuted,
+                            modifier = Modifier.testTag("colonization_locked_pill")
+                        )
+                    } else if (uiState.world.planets.size < 8) {
+                        GlassPanel(
+                            shape = RoundedCornerShape(50),
+                            accentBorder = BioEmerald.copy(alpha = 0.72f)
                         ) {
-                            Icon(Icons.Filled.Add, contentDescription = "Añadir planeta", tint = BioEmerald, modifier = Modifier.size(16.dp))
-                            Text(
-                                text = "Planeta",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = BioEmerald,
-                                maxLines = 1
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { onOpenAddPlanet() }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .testTag("add_planet_button"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Filled.Add, contentDescription = "Colonizar planeta", tint = BioEmerald, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "Colonizar",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = BioEmerald,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    if (uiState.canLaunchInterstellar) {
+                        GlassPanel(
+                            shape = RoundedCornerShape(50),
+                            accentBorder = SolarAmber.copy(alpha = 0.85f)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { onOpenInterstellar() }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .testTag("interstellar_launch_button"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(Icons.Filled.RocketLaunch, contentDescription = "Viajar a otro sistema estelar", tint = SolarAmber, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "Nuevo Sistema",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = SolarAmber,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Diálogo de Evento de Decisión
+        // Diálogo de Evento de Decisión con contexto de planeta
         uiState.activeDilemma?.let { dilemma ->
             DilemmaOverlay(
                 dilemma = dilemma,
+                planetName = planet.name,
+                planetBiome = planetPreset.label,
+                planetClock = "${vital.clockEon} · ${vital.clockDate}",
                 onChoose = onResolveDilemma
             )
         }
@@ -739,6 +823,7 @@ fun SandboxScreen(
             LifeBranchDialog(
                 planetName = planet.name,
                 planetTypeLabel = planetPreset.label,
+                planetType = planet.exoplanetType,
                 branches = uiState.availableBranches,
                 onSelectBranch = onConfirmSeedLife,
                 onDismiss = onDismissBranchPicker
@@ -748,9 +833,25 @@ fun SandboxScreen(
         // Selector de nuevo planeta desde la vista del Sistema Solar
         if (uiState.showAddPlanetPicker) {
             AddPlanetDialog(
+                title = "Colonizar nuevo planeta del sistema",
+                confirmPrefix = "Colonizar",
                 onConfirmAdd = onAddPlanet,
                 onDismiss = onDismissAddPlanet
             )
+        }
+
+        // Expedición interestelar hacia otra estrella
+        if (uiState.showInterstellarDialog) {
+            InterstellarDialog(
+                nextSystemNumber = uiState.world.systemIndex + 1,
+                onConfirmLaunch = onLaunchInterstellar,
+                onDismiss = onDismissInterstellar
+            )
+        }
+
+        // Tutorial corto introductorio (reabrible desde '?')
+        if (uiState.showIntroTutorial) {
+            IntroTutorialOverlay(onDismiss = onDismissTutorial)
         }
     }
 }
@@ -759,8 +860,9 @@ fun SandboxScreen(
 private fun StageActionsTab(
     planet: PlanetData,
     vital: VitalSummary,
-    onWarm: () -> Unit,
-    onCool: () -> Unit,
+    onThermalCalibrate: () -> Unit,
+    onTectonicFault: () -> Unit,
+    onMagneticPulse: () -> Unit,
     onAddWater: () -> Unit,
     onEnrichAtmosphere: () -> Unit,
     onStabilize: () -> Unit,
@@ -773,8 +875,7 @@ private fun StageActionsTab(
     onCivicAccord: () -> Unit,
     onEcoTransition: () -> Unit,
     onSymposium: () -> Unit,
-    onOrbitalClimate: () -> Unit,
-    onMeteor: () -> Unit
+    onOrbitalClimate: () -> Unit
 ) {
     val vitalAccent = when (vital.level) {
         0 -> BioEmerald
@@ -784,6 +885,8 @@ private fun StageActionsTab(
         else -> TextMuted
     }
     val nicheCost = SimEngine.nicheCostFor(planet)
+    val planetType = planet.exoplanetType
+    val branchIcon = lifeBranchIcon(planet.lifeBranchId, planetType)
 
     Column(
         modifier = Modifier
@@ -855,12 +958,11 @@ private fun StageActionsTab(
             }
         }
 
-        // Acciones contextuales según la etapa actual del planeta
+        // Proyectos guiados según la etapa actual del planeta
         when {
             planet.civRank == 0 -> {
-                // Etapa 0 (Estéril): Terraformación climática + Sembrar Vida
                 Text(
-                    text = "ETAPA GEOLÓGICA · TERRAFORMACIÓN",
+                    text = "PROYECTOS GEOLÓGICOS · PREPARAR HABITABILIDAD",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = SolarAmber
                 )
@@ -876,26 +978,62 @@ private fun StageActionsTab(
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     )
                 ) {
-                    Icon(Icons.Filled.Eco, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(branchIcon, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Sembrar Vida (Elegir Linaje)", style = MaterialTheme.typography.labelLarge)
+                    Text("Chispa Prebiótica (Elegir Linaje)", style = MaterialTheme.typography.labelLarge)
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn("Calentar +14°C", Icons.Filled.Whatshot, SolarAmber, onWarm, "action_warm", Modifier.weight(1f))
-                    PlanetActionBtn("Enfriar -14°C", Icons.Filled.AcUnit, PolarIce, onCool, "action_cool", Modifier.weight(1f))
+                    PlanetActionBtn(
+                        label = "Equilibrio Termal",
+                        subtitle = "Ajusta T° hacia 15°C",
+                        icon = Icons.Filled.Whatshot,
+                        accent = SolarAmber,
+                        onClick = onThermalCalibrate,
+                        testTag = "action_thermal_calibrate",
+                        modifier = Modifier.weight(1f)
+                    )
+                    PlanetActionBtn(
+                        label = "Falla Tectónica",
+                        subtitle = "Grieta y desgasificación",
+                        icon = Icons.Filled.Layers,
+                        accent = SolarCrimson,
+                        onClick = onTectonicFault,
+                        testTag = "action_tectonic_fault",
+                        modifier = Modifier.weight(1f)
+                    )
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn("+ Océanos", Icons.Filled.WaterDrop, OrbitalCyan, onAddWater, "action_water", Modifier.weight(1f))
-                    PlanetActionBtn("+ Atmósfera", Icons.Filled.Air, HydroTeal, onEnrichAtmosphere, "action_atmosphere", Modifier.weight(1f))
+                    PlanetActionBtn(
+                        label = "Condensar Océanos",
+                        subtitle = "+14% agua líquida",
+                        icon = Icons.Filled.WaterDrop,
+                        accent = OrbitalCyan,
+                        onClick = onAddWater,
+                        testTag = "action_water",
+                        modifier = Modifier.weight(1f)
+                    )
+                    PlanetActionBtn(
+                        label = "Siembra Atmosférica",
+                        subtitle = "+0.20 bar y +O₂",
+                        icon = Icons.Filled.Air,
+                        accent = HydroTeal,
+                        onClick = onEnrichAtmosphere,
+                        testTag = "action_atmosphere",
+                        modifier = Modifier.weight(1f)
+                    )
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn("Estabilizar", Icons.Filled.Shield, BioEmerald, onStabilize, "action_stabilize", Modifier.weight(1f))
-                    PlanetActionBtn("Asteroide", Icons.Filled.CrisisAlert, SolarCrimson, onMeteor, "action_meteor", Modifier.weight(1f))
-                }
+                PlanetActionBtn(
+                    label = "Escudo Magnético",
+                    subtitle = "+14% campo protector y -radiación solar",
+                    icon = Icons.Filled.Shield,
+                    accent = BioEmerald,
+                    onClick = onMagneticPulse,
+                    testTag = "action_magnetic_pulse",
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             planet.civRank in 1..5 -> {
-                // Etapas 1–5 (Biología): Sembrar / Diversificar Nicho / Mutación / Genomas / Bio-clima
                 Text(
                     text = "ERA BIOLÓGICA · GESTIÓN DE BIOSFERA",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
@@ -913,7 +1051,7 @@ private fun StageActionsTab(
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     )
                 ) {
-                    Icon(Icons.Filled.Spa, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(branchIcon, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     val living = planet.species.count { !it.extinct }
                     Text(
@@ -922,21 +1060,20 @@ private fun StageActionsTab(
                     )
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn("Mutación · 30B", Icons.Filled.AutoAwesome, OrbitalCyan, onBoostMutation, "action_mutation", Modifier.weight(1f))
-                    PlanetActionBtn("Genomas · 35B", Icons.Filled.Shield, HydroTeal, onReinforceGenomes, "action_genomes", Modifier.weight(1f))
+                    PlanetActionBtn("Mutación · 30B", "+11% salto evolutivo", Icons.Filled.AutoAwesome, OrbitalCyan, onBoostMutation, "action_mutation", Modifier.weight(1f))
+                    PlanetActionBtn("Genomas · 35B", "+Refugio y tolerancia", Icons.Filled.Shield, HydroTeal, onReinforceGenomes, "action_genomes", Modifier.weight(1f))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn("Bio-Clima · 26B", Icons.Filled.ThermostatAutoFallback(), SolarAmber, onBioBalance, "action_bio_balance", Modifier.weight(1f))
-                    PlanetActionBtn("Fertilizar · 32B", Icons.Filled.Eco, BioEmerald, onFertilizeBiosphere, "action_fertilize", Modifier.weight(1f))
+                    PlanetActionBtn("Bio-Clima · 26B", "Termorregulación viva", Icons.Filled.Whatshot, SolarAmber, onBioBalance, "action_bio_balance", Modifier.weight(1f))
+                    PlanetActionBtn("Fertilizar · 32B", "+10% bioma y +O₂", branchIcon, BioEmerald, onFertilizeBiosphere, "action_fertilize", Modifier.weight(1f))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn("Nutrir Vida", Icons.Filled.WaterDrop, OrbitalCyan, onSeedLife, "action_seed_life", Modifier.weight(1f))
-                    PlanetActionBtn("Asteroide", Icons.Filled.CrisisAlert, SolarCrimson, onMeteor, "action_meteor", Modifier.weight(1f))
+                    PlanetActionBtn("Nutrir Vida", "Impulsa colonia actual", Icons.Filled.WaterDrop, OrbitalCyan, onSeedLife, "action_seed_life", Modifier.weight(1f))
+                    PlanetActionBtn("Escudo Magnético", "-Radiación cósmica", Icons.Filled.Shield, HydroTeal, onMagneticPulse, "action_magnetic_pulse", Modifier.weight(1f))
                 }
             }
 
             else -> {
-                // Etapas 6–12 (Civilización y Era Espacial): Sociedad, Ecología, Simposios y Regulación Orbital
                 Text(
                     text = "CIVILIZACIÓN · SOCIEDAD Y ÓRBITA",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
@@ -959,23 +1096,21 @@ private fun StageActionsTab(
                     Text("Pacto Cívico (+Unidad) · 20 Bio", style = MaterialTheme.typography.labelLarge)
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn("Eco-Transición", Icons.Filled.Eco, BioEmerald, onEcoTransition, "action_eco_transition", Modifier.weight(1f))
-                    PlanetActionBtn("Simposio · 35B", Icons.Filled.Psychology, SolarAmber, onSymposium, "action_symposium", Modifier.weight(1f))
+                    PlanetActionBtn("Eco-Transición", "-22% Polución global", branchIcon, BioEmerald, onEcoTransition, "action_eco_transition", Modifier.weight(1f))
+                    PlanetActionBtn("Simposio · 35B", "+26 Ciencia mundial", Icons.Filled.Psychology, SolarAmber, onSymposium, "action_symposium", Modifier.weight(1f))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn("Órbita Clima · 30C", Icons.Filled.Public, HydroTeal, onOrbitalClimate, "action_orbital_climate", Modifier.weight(1f))
-                    PlanetActionBtn("Nicho · ${nicheCost}B", Icons.Filled.Spa, BioEmerald, onDiversifyNiche, "action_diversify_niche", Modifier.weight(1f))
+                    PlanetActionBtn("Órbita Clima · 30S", "Corrige T° desde órbita", Icons.Filled.Public, HydroTeal, onOrbitalClimate, "action_orbital_climate", Modifier.weight(1f))
+                    PlanetActionBtn("Nicho · ${nicheCost}B", "Sostiene ecosistemas", branchIcon, BioEmerald, onDiversifyNiche, "action_diversify_niche", Modifier.weight(1f))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanetActionBtn("Estabilizar", Icons.Filled.Shield, OrbitalCyan, onStabilize, "action_stabilize", Modifier.weight(1f))
-                    PlanetActionBtn("Asteroide", Icons.Filled.CrisisAlert, SolarCrimson, onMeteor, "action_meteor", Modifier.weight(1f))
+                    PlanetActionBtn("Estabilizar", "-Polución y +Estab.", Icons.Filled.Shield, OrbitalCyan, onStabilize, "action_stabilize", Modifier.weight(1f))
+                    PlanetActionBtn("Escudo Magnético", "Defensa solar orbital", Icons.Filled.AutoAwesome, SolarAmber, onMagneticPulse, "action_magnetic_pulse", Modifier.weight(1f))
                 }
             }
         }
     }
 }
-
-private fun Icons.Filled.ThermostatAutoFallback(): ImageVector = Icons.Filled.Whatshot
 
 @Composable
 private fun WorldOverviewTab(
@@ -1025,6 +1160,7 @@ private fun WorldOverviewTab(
         }
 
         if (planet.species.isNotEmpty()) {
+            val worldAccent = planetAccentColor(planet.exoplanetType)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1032,17 +1168,28 @@ private fun WorldOverviewTab(
                     .background(CosmicGlass)
                     .border(1.dp, BioEmerald.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
                     .padding(horizontal = 9.dp, vertical = 7.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text("Especies y Nichos (${planet.species.count { !it.extinct }} vivas)", style = MaterialTheme.typography.labelSmall, color = BioEmerald)
                 planet.species.take(4).forEach { sp ->
-                    Text(
-                        text = if (sp.extinct) "• ${sp.name} (Extinta)" else "• ${sp.name}: ${sp.population.toInt()} ind.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (sp.extinct) SolarCrimson else TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = speciesIcon(sp, planet.exoplanetType),
+                            contentDescription = null,
+                            tint = if (sp.extinct) SolarCrimson else worldAccent,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = if (sp.extinct) "${sp.name} (Extinta)" else "${sp.name}: ${sp.population.toInt()} ind.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (sp.extinct) SolarCrimson else TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -1179,6 +1326,8 @@ private fun OptimalRangeBar(
 
 @Composable
 private fun AddPlanetDialog(
+    title: String = "Configurar nuevo exoplaneta",
+    confirmPrefix: String = "Crear",
     onConfirmAdd: (ExoplanetPreset, PlanetSizePreset, Int, Boolean, MagneticPreset) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1215,7 +1364,7 @@ private fun AddPlanetDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Public, contentDescription = null, tint = OrbitalCyan, modifier = Modifier.size(20.dp))
                     Text(
-                        text = "Configurar nuevo exoplaneta",
+                        text = title,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = TextPrimary
                     )
@@ -1311,8 +1460,154 @@ private fun AddPlanetDialog(
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "Crear ${selectedPreset.label} (${selectedSize.label} · $selectedMoons lunas)",
+                    text = "$confirmPrefix ${selectedPreset.label} (${selectedSize.label} · $selectedMoons lunas)",
                     style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InterstellarDialog(
+    nextSystemNumber: Int,
+    onConfirmLaunch: (StarPreset, ExoplanetPreset, PlanetSizePreset, Int, Boolean, MagneticPreset) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedStar by remember { mutableStateOf(StarPreset.ORANGE) }
+    var selectedPreset by remember { mutableStateOf(ExoplanetPreset.SUPER_EARTH) }
+    var selectedSize by remember { mutableStateOf(PlanetSizePreset.MEDIUM) }
+    var selectedMoons by remember { mutableIntStateOf(ExoplanetPreset.SUPER_EARTH.moonCount) }
+    var hasRings by remember { mutableStateOf(ExoplanetPreset.SUPER_EARTH.hasRings) }
+    var selectedMag by remember { mutableStateOf(MagneticPreset.MODERATE) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF03060E).copy(alpha = 0.74f))
+            .clickable(enabled = false) { }
+            .padding(16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 580.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xEE111D34), Color(0xE608101E))))
+                .border(1.2.dp, SolarAmber.copy(alpha = 0.78f), RoundedCornerShape(22.dp))
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.RocketLaunch, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(20.dp))
+                    Column {
+                        Text(
+                            text = "Expedición al Sistema Estelar $nextSystemNumber",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Conservas tu Códice y fundas una nueva colonia",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.testTag("interstellar_close")) {
+                    Icon(Icons.Filled.Close, contentDescription = "Cerrar expedición", tint = TextMuted)
+                }
+            }
+
+            Text("Estrella destino", style = MaterialTheme.typography.labelSmall, color = SolarAmber)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                StarPreset.entries.filter { it != StarPreset.OFF }.forEach { st ->
+                    DialogOptionChip(st.label.substringBefore(" "), selectedStar == st, SolarAmber, { selectedStar = st }, Modifier.weight(1f))
+                }
+            }
+
+            Text("Mundo colonial", style = MaterialTheme.typography.labelSmall, color = OrbitalCyan)
+            ExoplanetPreset.entries.chunked(3).forEach { row ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    row.forEach { preset ->
+                        DialogOptionChip(
+                            label = preset.label.substringBefore("/"),
+                            selected = selectedPreset == preset,
+                            accent = OrbitalCyan,
+                            onClick = {
+                                selectedPreset = preset
+                                selectedMoons = preset.moonCount
+                                hasRings = preset.hasRings
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Tamaño", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        PlanetSizePreset.entries.forEach { sz ->
+                            DialogOptionChip(sz.label, selectedSize == sz, OrbitalCyan, { selectedSize = sz }, Modifier.weight(1f))
+                        }
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Magnetismo", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        MagneticPreset.entries.forEach { mg ->
+                            DialogOptionChip(mg.label, selectedMag == mg, HydroTeal, { selectedMag = mg }, Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Lunas ($selectedMoons)", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (m in 0..4) {
+                            DialogOptionChip("$m", selectedMoons == m, SolarAmber, { selectedMoons = m }, Modifier.weight(1f))
+                        }
+                    }
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Anillos", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                    Switch(
+                        checked = hasRings,
+                        onCheckedChange = { hasRings = it },
+                        colors = SwitchDefaults.colors(checkedThumbColor = SolarAmber, checkedTrackColor = SolarAmber.copy(alpha = 0.35f))
+                    )
+                }
+            }
+
+            Button(
+                onClick = { onConfirmLaunch(selectedStar, selectedPreset, selectedSize, selectedMoons, hasRings, selectedMag) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("interstellar_confirm"),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = SolarAmber, contentColor = Color(0xFF06101D))
+            ) {
+                Icon(Icons.Filled.RocketLaunch, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "Zarpar hacia ${selectedStar.label}",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                 )
             }
         }
@@ -1350,6 +1645,7 @@ private fun DialogOptionChip(
 @Composable
 private fun PlanetActionBtn(
     label: String,
+    subtitle: String,
     icon: ImageVector,
     accent: Color,
     onClick: () -> Unit,
@@ -1358,25 +1654,34 @@ private fun PlanetActionBtn(
 ) {
     Row(
         modifier = modifier
-            .height(48.dp)
+            .minimumInteractiveComponentSize()
+            .height(50.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(accent.copy(alpha = 0.13f))
             .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp)
+            .padding(horizontal = 9.dp, vertical = 5.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(5.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = accent,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
