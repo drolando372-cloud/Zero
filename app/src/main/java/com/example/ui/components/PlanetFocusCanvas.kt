@@ -89,8 +89,14 @@ fun PlanetFocusCanvas(
     vfxTick: Int,
     revision: Int,
     onZoomChange: (Float) -> Unit,
+    horizontalBias: Float = 0.50f,
     modifier: Modifier = Modifier
 ) {
+    val animatedBias by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = horizontalBias.coerceIn(0.25f, 0.75f),
+        animationSpec = androidx.compose.animation.core.spring(stiffness = 220f, dampingRatio = 0.85f),
+        label = "planet_bias"
+    )
     var timeSec by remember { mutableFloatStateOf(0f) }
     var manualSpinOffset by remember { mutableFloatStateOf(0f) }
     val vfxProgress = remember { Animatable(1f) }
@@ -214,9 +220,9 @@ fun PlanetFocusCanvas(
             val shakeY = if (shakeAmt > 0.2f) cos(timeSec * 53f) * shakeAmt * 0.7f else 0f
 
             translate(left = shakeX, top = shakeY) {
-                val cx = size.width * 0.50f
+                val cx = size.width * animatedBias
                 val cy = size.height * 0.50f
-                val baseRadius = min(size.width, size.height) * 0.36f
+                val baseRadius = min(size.width, size.height) * 0.38f
                 val planetRadius = baseRadius * zoom.coerceIn(0.75f, 2.55f)
 
                 val starColor = when (star.starType) {

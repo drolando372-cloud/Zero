@@ -63,7 +63,7 @@ fun DilemmaOverlay(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF03060E).copy(alpha = 0.72f))
+            .background(Color(0xFF03060E).copy(alpha = 0.62f))
             .clickable(enabled = false) { }
             .padding(18.dp),
         contentAlignment = Alignment.Center
@@ -72,16 +72,16 @@ fun DilemmaOverlay(
             modifier = Modifier
                 .widthIn(max = 560.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .background(
                     Brush.verticalGradient(
-                        listOf(CosmicSurfaceHigh, CosmicSurface)
+                        listOf(Color(0xE8101A30), Color(0xDC09101E))
                     )
                 )
-                .border(1.5.dp, accent.copy(alpha = 0.85f), RoundedCornerShape(20.dp))
+                .border(1.dp, accent.copy(alpha = 0.68f), RoundedCornerShape(22.dp))
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
             // Cabecera del dilema
             Row(

@@ -433,16 +433,24 @@ object SimDilemmas {
             }
         }
 
+        val socIds = setOf(
+            "paleo_fire", "cave_astronomy", "agri_famine", "classical_war", "great_library",
+            "industrial_energy", "digital_ai_choice", "space_debris", "alien_signal",
+            "pollution_emergency", "unity_revolt"
+        )
         val unseen = candidates.distinctBy { it.id }.filter { !planet.seenDilemmaIds.contains(it.id) }
         val pool = if (unseen.isNotEmpty()) {
             unseen
         } else {
             val globalUnseen = allDilemmas.values.filter {
-                !planet.seenDilemmaIds.contains(it.id) && it.id != "pollution_emergency" && it.id != "unity_revolt"
+                !planet.seenDilemmaIds.contains(it.id) &&
+                    it.id != "pollution_emergency" &&
+                    it.id != "unity_revolt" &&
+                    (planet.civRank >= 6 || !socIds.contains(it.id))
             }
             if (globalUnseen.isNotEmpty()) globalUnseen
             else {
-                // Solo si ya vio TODOS los 34 eventos, limpiar historial salvo el último
+                // Solo si ya vio los eventos de su era, limpiar historial salvo el último
                 val prevLast = planet.seenDilemmaIds.lastOrNull()
                 planet.seenDilemmaIds.clear()
                 if (prevLast != null) planet.seenDilemmaIds.add(prevLast)
@@ -472,7 +480,14 @@ object SimDilemmas {
             }
         }
         fun addBio(amount: Double) { planet.biomass = (planet.biomass + amount).coerceAtMost(9999.0) }
-        fun addSci(amount: Double) { planet.sciencePoints = (planet.sciencePoints + amount).coerceAtMost(9999.0) }
+        fun addSci(amount: Double) {
+            if (planet.civRank >= 6) {
+                planet.sciencePoints = (planet.sciencePoints + amount).coerceAtMost(9999.0)
+            } else {
+                // Sin civilización inteligente, el estímulo evolutivo se traduce en Biomasa
+                addBio(amount * 0.65)
+            }
+        }
 
         when (dilemmaId to choiceId) {
             "red_superflare" to "magneto" -> {

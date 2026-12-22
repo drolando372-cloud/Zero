@@ -65,9 +65,13 @@ fun TelemetryLineChart(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(CosmicSurface)
-            .border(1.dp, CosmicOutline, RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(22.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xC20E172A), Color(0xAA091120))
+                )
+            )
+            .border(1.dp, Color(0x5231466D), RoundedCornerShape(22.dp))
             .padding(16.dp)
             .semantics { contentDescription = contentDesc }
     ) {

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,11 +38,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.PlanetData
 import com.example.core.PlanetaryTech
+import com.example.core.ProgressionPhase
+import com.example.core.SimEngine
 import com.example.core.SimTechTree
 import com.example.core.TechCategory
 import com.example.ui.theme.BioEmerald
+import com.example.ui.theme.CosmicGlass
+import com.example.ui.theme.CosmicGlassHairline
 import com.example.ui.theme.CosmicOutline
-import com.example.ui.theme.CosmicSurfaceHigh
 import com.example.ui.theme.HydroTeal
 import com.example.ui.theme.OrbitalCyan
 import com.example.ui.theme.SolarAmber
@@ -56,13 +60,12 @@ fun TechTreeTab(
     onPurchaseTech: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val unlockedCount = planet.unlockedTechs.size
-    val totalCount = SimTechTree.all.size
-    val grouped = SimTechTree.all.groupBy { it.tier }.toSortedMap()
+    val bioUnlocked = SimTechTree.biologyNodes.count { planet.unlockedTechs.contains(it.id) }
+    val techUnlocked = SimTechTree.techNodes.count { planet.unlockedTechs.contains(it.id) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
             Row(
@@ -72,64 +75,114 @@ fun TechTreeTab(
                 ResourceSummaryCard(
                     label = "Biomasa",
                     value = String.format(Locale.US, "%.0f", planet.biomass),
-                    rate = String.format(Locale.US, "+%.1f/era", planet.biomassPerEra),
+                    rate = if (planet.civRank >= 1) String.format(Locale.US, "+%.1f/era", planet.biomassPerEra) else "Estéril",
                     accent = BioEmerald,
                     isBio = true,
+                    locked = planet.civRank < 1,
                     modifier = Modifier.weight(1f)
                 )
                 ResourceSummaryCard(
                     label = "Ciencia",
-                    value = String.format(Locale.US, "%.0f", planet.sciencePoints),
-                    rate = String.format(Locale.US, "+%.1f/era", planet.sciencePerEra),
+                    value = if (planet.civRank >= 6) String.format(Locale.US, "%.0f", planet.sciencePoints) else "0",
+                    rate = if (planet.civRank >= 6) String.format(Locale.US, "+%.1f/era", planet.sciencePerEra) else "Etapa 6+",
                     accent = OrbitalCyan,
                     isBio = false,
+                    locked = planet.civRank < 6,
                     modifier = Modifier.weight(1f)
                 )
             }
         }
 
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Investigaciones ($unlockedCount/$totalCount)",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = SolarAmber
-                )
-                Text(
-                    text = "Sin anuncios ni esperas",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = HydroTeal
-                )
+        // === SECCIÓN 1: EVOLUCIÓN BIOLÓGICA (Etapas 1–5) ===
+        item(key = "header_biology") {
+            PhaseHeader(
+                title = ProgressionPhase.BIOLOGY.label,
+                subtitle = ProgressionPhase.BIOLOGY.subtitle,
+                countText = "$bioUnlocked/${SimTechTree.biologyNodes.size}",
+                accent = BioEmerald
+            )
+        }
+
+        items(SimTechTree.biologyNodes, key = { it.id }) { node ->
+            EvolutionNodeCard(
+                planet = planet,
+                tech = node,
+                onPurchase = { onPurchaseTech(node.id) }
+            )
+        }
+
+        // === SECCIÓN 2: TECNOLOGÍA DE CIVILIZACIÓN (Etapas 6–12) ===
+        item(key = "header_technology") {
+            Spacer(Modifier.height(2.dp))
+            PhaseHeader(
+                title = ProgressionPhase.TECHNOLOGY.label,
+                subtitle = ProgressionPhase.TECHNOLOGY.subtitle,
+                countText = "$techUnlocked/${SimTechTree.techNodes.size}",
+                accent = OrbitalCyan
+            )
+        }
+
+        if (planet.civRank < 6) {
+            item(key = "tech_locked_notice") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(SolarAmber.copy(alpha = 0.08f))
+                        .border(1.dp, SolarAmber.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.Lock, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = "Las tecnologías y Puntos de Ciencia despiertan cuando la Fauna alcanza inteligencia Paleolítica (Etapa 6).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SolarAmber
+                    )
+                }
             }
         }
 
-        grouped.forEach { (tier, techs) ->
-            item(key = "tier_$tier") {
-                Text(
-                    text = when (tier) {
-                        1 -> "NIVEL 1 · FUNDACIONES"
-                        2 -> "NIVEL 2 · INGENIERÍA"
-                        else -> "NIVEL 3 · ERA AVANZADA"
-                    },
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = TextMuted,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-            items(techs, key = { it.id }) { tech ->
-                TechCard(
-                    planet = planet,
-                    tech = tech,
-                    onPurchase = { onPurchaseTech(tech.id) }
-                )
-            }
+        items(SimTechTree.techNodes, key = { it.id }) { node ->
+            EvolutionNodeCard(
+                planet = planet,
+                tech = node,
+                onPurchase = { onPurchaseTech(node.id) }
+            )
         }
 
         item { Spacer(Modifier.height(6.dp)) }
+    }
+}
+
+@Composable
+private fun PhaseHeader(
+    title: String,
+    subtitle: String,
+    countText: String,
+    accent: Color
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = accent
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted
+            )
+        }
+        StatusPill(text = countText, accent = accent)
     }
 }
 
@@ -140,21 +193,23 @@ private fun ResourceSummaryCard(
     rate: String,
     accent: Color,
     isBio: Boolean,
+    locked: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val activeAccent = if (locked) TextMuted else accent
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(accent.copy(alpha = 0.12f))
-            .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(activeAccent.copy(alpha = 0.10f))
+            .border(1.dp, activeAccent.copy(alpha = 0.42f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 9.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Icon(
-            imageVector = if (isBio) Icons.Filled.Eco else Icons.Filled.Science,
+            imageVector = if (locked) Icons.Filled.Lock else if (isBio) Icons.Filled.Eco else Icons.Filled.Science,
             contentDescription = null,
-            tint = accent,
+            tint = activeAccent,
             modifier = Modifier.size(16.dp)
         )
         Column(modifier = Modifier.weight(1f)) {
@@ -163,7 +218,7 @@ private fun ResourceSummaryCard(
                 Text(
                     text = value,
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = accent,
+                    color = activeAccent,
                     maxLines = 1
                 )
                 Text(
@@ -178,41 +233,45 @@ private fun ResourceSummaryCard(
 }
 
 @Composable
-private fun TechCard(
+private fun EvolutionNodeCard(
     planet: PlanetData,
     tech: PlanetaryTech,
     onPurchase: () -> Unit
 ) {
     val unlocked = planet.unlockedTechs.contains(tech.id)
+    val stageMet = planet.civRank >= tech.minCivRank
     val reqMet = tech.requiresId == null || planet.unlockedTechs.contains(tech.requiresId)
-    val canBuy = SimTechTree.canUnlock(planet, tech)
-    val catAccent = when (tech.category) {
-        TechCategory.CLIMATE -> SolarAmber
-        TechCategory.BIOSPHERE -> BioEmerald
-        TechCategory.SCIENCE -> OrbitalCyan
+    val lockReason = SimTechTree.lockReason(planet, tech)
+    val canBuy = lockReason == null && !unlocked
+
+    val accent = when {
+        tech.phase == ProgressionPhase.BIOLOGY -> BioEmerald
+        tech.category == TechCategory.CLIMATE -> SolarAmber
+        tech.category == TechCategory.BIOSPHERE -> HydroTeal
+        else -> OrbitalCyan
     }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(
                 when {
                     unlocked -> BioEmerald.copy(alpha = 0.12f)
-                    canBuy -> catAccent.copy(alpha = 0.10f)
-                    else -> CosmicSurfaceHigh.copy(alpha = 0.65f)
+                    canBuy -> accent.copy(alpha = 0.11f)
+                    else -> CosmicGlass
                 }
             )
             .border(
-                1.dp,
-                when {
-                    unlocked -> BioEmerald.copy(alpha = 0.7f)
-                    canBuy -> catAccent.copy(alpha = 0.75f)
-                    else -> CosmicOutline.copy(alpha = 0.45f)
+                width = 1.dp,
+                color = when {
+                    unlocked -> BioEmerald.copy(alpha = 0.65f)
+                    canBuy -> accent.copy(alpha = 0.72f)
+                    else -> CosmicGlassHairline
                 },
-                RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(14.dp)
             )
-            .padding(horizontal = 9.dp, vertical = 7.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(
@@ -228,32 +287,36 @@ private fun TechCard(
                 Icon(
                     imageVector = when {
                         unlocked -> Icons.Filled.CheckCircle
-                        !reqMet -> Icons.Filled.Lock
+                        !stageMet || !reqMet -> Icons.Filled.Lock
+                        tech.phase == ProgressionPhase.BIOLOGY -> Icons.Filled.Eco
                         else -> Icons.Filled.Science
                     },
                     contentDescription = null,
                     tint = when {
                         unlocked -> BioEmerald
-                        !reqMet -> TextMuted
-                        else -> catAccent
+                        !stageMet || !reqMet -> TextMuted
+                        else -> accent
                     },
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
                     text = tech.name,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = if (unlocked || reqMet) TextPrimary else TextMuted,
+                    color = if (unlocked || (stageMet && reqMet)) TextPrimary else TextMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            StatusPill(text = tech.category.label, accent = catAccent)
+            StatusPill(
+                text = SimEngine.stageLabel(tech.minCivRank),
+                accent = if (stageMet) accent else TextMuted
+            )
         }
 
         Text(
             text = tech.effectSummary,
             style = MaterialTheme.typography.labelSmall,
-            color = TextSecondary
+            color = if (stageMet) TextSecondary else TextMuted
         )
 
         Row(
@@ -261,7 +324,11 @@ private fun TechCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
                 if (tech.biomassCost > 0) {
                     val hasBio = planet.biomass + 0.001 >= tech.biomassCost
                     Text(
@@ -278,10 +345,9 @@ private fun TechCard(
                         color = if (unlocked || hasSci) OrbitalCyan else TextMuted
                     )
                 }
-                if (!reqMet && tech.requiresId != null) {
-                    val reqName = SimTechTree.getById(tech.requiresId)?.name ?: tech.requiresId
+                if (!unlocked && lockReason != null && (!stageMet || !reqMet)) {
                     Text(
-                        text = "Req: $reqName",
+                        text = lockReason,
                         style = MaterialTheme.typography.labelSmall,
                         color = SolarAmber.copy(alpha = 0.85f),
                         maxLines = 1,
@@ -305,16 +371,16 @@ private fun TechCard(
                         .height(34.dp)
                         .testTag("buy_tech_${tech.id}"),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = catAccent,
+                        containerColor = accent,
                         contentColor = Color(0xFF06101D),
-                        disabledContainerColor = CosmicOutline.copy(alpha = 0.35f),
+                        disabledContainerColor = CosmicOutline.copy(alpha = 0.30f),
                         disabledContentColor = TextMuted
                     ),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
                 ) {
                     Spacer(Modifier.width(1.dp))
                     Text(
-                        text = "Investigar",
+                        text = if (tech.phase == ProgressionPhase.BIOLOGY) "Evolucionar" else "Investigar",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1
                     )

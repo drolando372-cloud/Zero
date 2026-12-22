@@ -5,9 +5,12 @@ import com.example.core.ExoplanetPreset
 import com.example.core.SimConstants
 import com.example.core.SimDilemmas
 import com.example.core.SimEngine
+import com.example.core.SimLifeBranches
+import com.example.core.SimTechTree
 import com.example.core.SimTestRunner
 import com.example.core.StarData
 import com.example.core.StarPreset
+import com.example.core.WeatherState
 import com.example.core.WorldState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,13 +38,15 @@ class SimEngineTest {
         assertTrue("Debe incluir rasgo de estrella", planet.activeTraits.contains("Bajo Luz Roja"))
         assertTrue("Debe incluir rasgo de planeta", planet.activeTraits.contains("Bóveda Glacial"))
 
-        // Sembrar vida inicia Microbiana (rango 2)
+        // Sembrar vida inicia Prebiótica (1) o Microbiana (2) sin Ciencia gratuita
         SimEngine.seedLifeOnPlanet(world, planet)
-        assertEquals(2, planet.civRank)
+        assertTrue("Debe iniciar en etapa temprana (1..2)", planet.civRank in 1..2)
+        assertEquals("Sin civilización no debe regalar Ciencia", 0.0, planet.sciencePoints, 0.001)
 
-        // En solo 10 eras NO debe saltar a Era Espacial (ritmo realista y profundo)
+        // En solo 10 eras NO debe saltar a Paleolítica ni generar Ciencia
         repeat(10) { SimEngine.advanceEpoch(world, 1.0) }
-        assertTrue("En 10 eras NO debe ser civilización espacial (actual=${planet.civRank})", planet.civRank < 6)
+        assertTrue("En 10 eras NO debe haber civilización (actual=${planet.civRank})", planet.civRank < 6)
+        assertEquals("Ciencia debe seguir en 0 antes de Etapa 6", 0.0, planet.sciencePoints, 0.001)
         assertTrue("La edad geológica debe avanzar", planet.geologicalAgeMya > 0.0)
 
         // Al llegar el cooldown debe disparar un dilema contextual
@@ -55,6 +60,7 @@ class SimEngineTest {
         SimDilemmas.applyChoice(world, planet, dilemma.id, firstChoice.id)
         assertEquals(null, planet.pendingDilemmaId)
         assertEquals(1, planet.decisionsMade)
+        assertEquals("Antes de Etapa 6, dilemas convierten Ciencia en Biomasa", 0.0, planet.sciencePoints, 0.001)
 
         // Serialización round-trip preserva rasgos, edad geológica y decisiones
         val restored = WorldState.fromJson(world.toJson())
@@ -117,7 +123,7 @@ class SimEngineTest {
             val world = SimEngine.createGenesisWorld(starPreset, planetPreset, planetPreset.defaultDistanceAu, false)
             val star = world.stars.first()
             val planet = world.planets.first()
-            val w = com.example.core.WeatherState.from(star, planet)
+            val w = WeatherState.from(star, planet)
             assertTrue(w.cloudDensity.isFinite() && w.cloudDensity in 0f..1f)
             assertTrue(w.stormIntensity.isFinite() && w.stormIntensity in 0f..1f)
             assertTrue(w.lightningRate.isFinite() && w.lightningRate in 0f..1f)
@@ -129,19 +135,19 @@ class SimEngineTest {
         }
         val pollutedWorld = SimEngine.createGenesisWorld(StarPreset.YELLOW, ExoplanetPreset.ROCKY, 1.0, false)
         pollutedWorld.planets[0].pollution = 85.0
-        val smogW = com.example.core.WeatherState.from(pollutedWorld.stars[0], pollutedWorld.planets[0])
+        val smogW = WeatherState.from(pollutedWorld.stars[0], pollutedWorld.planets[0])
         assertEquals("Smog denso", smogW.label)
         assertEquals(2, smogW.severity)
     }
 
     @Test
-    fun phase7LifeBranchesTechTreeAndNonRepeatingDilemmasWork() {
+    fun phase8DualBiologyAndStageGatedTechWork() {
         val world = SimEngine.createGenesisWorld(StarPreset.YELLOW, ExoplanetPreset.OCEAN, 1.05, false)
         val star = world.stars[0]
         val planet = world.planets[0]
 
         // Ramas de vida específicas del planeta y clima
-        val branches = com.example.core.SimLifeBranches.branchesFor(star, planet)
+        val branches = SimLifeBranches.branchesFor(star, planet)
         assertTrue("Debe ofrecer al menos 2 ramas evolutivas", branches.size >= 2)
         val chosen = branches.first()
         SimEngine.seedLifeOnPlanet(world, planet, chosen.id)
@@ -149,24 +155,39 @@ class SimEngineTest {
         assertEquals(chosen.name, planet.lifeBranchName)
         assertTrue("Debe registrar el rasgo del linaje", planet.activeTraits.contains(chosen.traitLabel))
 
-        // Producción de Biomasa y Ciencia por era
-        repeat(5) { SimEngine.advanceEpoch(world, 1.0) }
-        assertTrue("Debe generar Biomasa", planet.biomass > 0.0)
-        assertTrue("Debe generar Puntos de Ciencia", planet.sciencePoints > 0.0)
+        // En etapas tempranas genera Biomasa pero NO Ciencia
+        repeat(6) { SimEngine.advanceEpoch(world, 1.0) }
+        assertTrue("Debe generar Biomasa en etapa biológica", planet.biomass > 0.0)
+        assertEquals("Ciencia/era debe ser 0 antes de Etapa 6", 0.0, planet.sciencePerEra, 0.001)
+        assertEquals("Ciencia acumulada debe ser 0 antes de Etapa 6", 0.0, planet.sciencePoints, 0.001)
 
-        // Árbol de tecnologías: requisito bloquea nivel 2, nivel 1 se compra al instante y aplica efecto
-        val tier2 = com.example.core.SimTechTree.getById("magneto_coil")!!
+        // Espejos orbitales o Fuego NO deben poder comprarse con microbios (aunque haya recursos)
+        planet.sciencePoints = 500.0
+        planet.biomass = 200.0
+        assertFalse("Espejos Orbitales prohibidos en etapa microbiana", SimTechTree.canUnlock(planet, SimTechTree.getById("tech_orbital_mirrors")!!))
+        assertFalse("Fuego prohibido antes de Paleolítica", SimTechTree.canUnlock(planet, SimTechTree.getById("tech_hearth")!!))
+
+        // Sí se pueden evolucionar adaptaciones biológicas con Biomasa según etapa
+        val (okBio1, _) = SimTechTree.purchase(world, planet, "bio_membranes")
+        assertTrue("Debe desbloquear Membranas Extremófilas en Etapa 1+", okBio1)
+        assertTrue(planet.unlockedTechs.contains("bio_membranes"))
+
+        val prevO2 = planet.oxygenPct
+        val (okBio2, _) = SimTechTree.purchase(world, planet, "bio_photosynthesis")
+        assertTrue("Debe desbloquear Fotosíntesis Basal en Etapa 2", okBio2)
+        assertTrue("Fotosíntesis debe elevar O₂", planet.oxygenPct > prevO2)
+
+        // Al despertar inteligencia (Etapa 6+), empieza la generación de Ciencia y se habilitan tecnologías de época
+        planet.sciencePoints = 0.0
+        planet.civRank = 6
+        SimEngine.advanceEpoch(world, 1.0)
+        assertTrue("En Etapa 6+ debe generar Ciencia/era", planet.sciencePerEra > 0.0)
+        assertTrue("En Etapa 6+ debe acumular Ciencia", planet.sciencePoints > 0.0)
+
         planet.sciencePoints = 100.0
-        planet.biomass = 100.0
-        assertFalse("Nivel 2 no debe comprarse sin requisito", com.example.core.SimTechTree.canUnlock(planet, tier2))
-        val (ok1, _) = com.example.core.SimTechTree.purchase(world, planet, "thermal_mirrors")
-        assertTrue("Debe comprar tech Nivel 1", ok1)
-        assertTrue("Debe marcar tech como activa", planet.unlockedTechs.contains("thermal_mirrors"))
-        assertTrue("Tras requisito debe poder comprarse Nivel 2", com.example.core.SimTechTree.canUnlock(planet, tier2))
-        val prevMag = planet.magneticField
-        val (ok2, _) = com.example.core.SimTechTree.purchase(world, planet, "magneto_coil")
-        assertTrue(ok2)
-        assertTrue("Anillo Magnetosférico debe aumentar escudo magnético", planet.magneticField > prevMag)
+        val (okHearth, _) = SimTechTree.purchase(world, planet, "tech_hearth")
+        assertTrue("En Paleolítica debe desbloquear Fuego y Refugios", okHearth)
+        assertFalse("Irrigación sigue bloqueada hasta Etapa Agrícola (7)", SimTechTree.canUnlock(planet, SimTechTree.getById("tech_irrigation")!!))
 
         // Dilemas no repetitivos consecutivos (seenDilemmaIds)
         val pickedIds = mutableListOf<String>()
@@ -178,7 +199,7 @@ class SimEngineTest {
         }
         assertEquals("No debe repetir dilemas mientras haya inéditos", pickedIds.size, pickedIds.toSet().size)
 
-        // Serialización round-trip preserva campos de Fase 7
+        // Serialización round-trip preserva campos de Fase 8
         val restored = WorldState.fromJson(world.toJson())
         val rp = restored.planets[0]
         assertEquals(chosen.id, rp.lifeBranchId)

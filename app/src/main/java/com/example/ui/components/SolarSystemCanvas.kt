@@ -79,8 +79,14 @@ fun SolarSystemCanvas(
     meteorTick: Int,
     eclipseFlashTick: Int,
     onSelectBody: (String) -> Unit,
+    horizontalBias: Float = 0.50f,
     modifier: Modifier = Modifier
 ) {
+    val animatedBias by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = horizontalBias.coerceIn(0.28f, 0.72f),
+        animationSpec = androidx.compose.animation.core.spring(stiffness = 220f, dampingRatio = 0.85f),
+        label = "solar_bias"
+    )
     val textMeasurer = rememberTextMeasurer()
     var simTimeSec by remember { mutableStateOf(0.0) }
     var lastFrameNanos by remember { mutableLongStateOf(0L) }
@@ -195,11 +201,11 @@ fun SolarSystemCanvas(
             val _rev = revision + epoch
             val w = size.width
             val h = size.height
-            val cx = w * 0.5f
+            val cx = w * animatedBias
             val cy = h * 0.50f
             starCenter = Offset(cx, cy)
-            val maxOrbitR = min(w, h) * 0.44f
-            val minOrbitR = min(w, h) * 0.15f
+            val maxOrbitR = min(w * 0.58f, h) * 0.43f
+            val minOrbitR = min(w * 0.58f, h) * 0.14f
 
             val maxAu = (planets.maxOfOrNull { it.distanceAu } ?: 2.4).coerceAtLeast(2.4)
             fun auToRadius(au: Double): Float {
@@ -506,7 +512,7 @@ fun SolarSystemCanvas(
             if (_rev < 0) drawCircle(color = VioletDebt, radius = 0f, center = Offset.Zero)
         }
 
-        // Guía sutil inferior izquierda (sin solaparse con el pill superior del planeta)
+        // Guía sutil inferior izquierda (sin solaparse con los controles flotantes)
         Text(
             text = if (star.starType == "OFF") "Sin luz solar · Refugios geotérmicos"
             else "Zona habitable en verde · ${planets.size} cuerpos",
@@ -514,7 +520,7 @@ fun SolarSystemCanvas(
             color = TextMuted,
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 12.dp, bottom = 58.dp)
+                .padding(start = 16.dp, bottom = 72.dp)
         )
     }
 }

@@ -43,10 +43,10 @@ enum class AppTab {
 
 enum class SimSpeed(val label: String, val multiplier: Float, val intervalMs: Long) {
     PAUSE("II", 0f, 0L),
-    ONE_X("1x", 1f, 1200L),
-    TWO_X("2x", 2f, 650L),
-    THREE_X("3x", 3f, 380L),
-    FIVE_X("5x", 5f, 140L)
+    ONE_X("1x", 1f, 1800L),
+    TWO_X("2x", 2f, 1050L),
+    THREE_X("3x", 3f, 650L),
+    FIVE_X("5x", 5f, 320L)
 }
 
 enum class ViewMode(val label: String) {
@@ -55,11 +55,9 @@ enum class ViewMode(val label: String) {
 }
 
 enum class InspectorTab(val label: String) {
-    ACTIONS("Acción"),
-    SCIENCE("Ciencia"),
-    DATA("Datos"),
-    EVENTS("Log"),
-    CODEX("Códice")
+    CLIMATE("Clima"),
+    EVOLUTION("Evolución"),
+    WORLD("Mundo")
 }
 
 data class ZeroEpochUiState(
@@ -72,7 +70,8 @@ data class ZeroEpochUiState(
     val currentTab: AppTab = AppTab.SANDBOX,
     val viewMode: ViewMode = ViewMode.PLANET,
     val planetZoom: Float = 1.04f,
-    val inspectorTab: InspectorTab = InspectorTab.ACTIONS,
+    val inspectorTab: InspectorTab = InspectorTab.CLIMATE,
+    val isInspectorCollapsed: Boolean = false,
     val world: WorldState = SimEngine.createGenesisWorld(StarPreset.YELLOW, ExoplanetPreset.ROCKY, 1.0, false),
     val selectedBodyId: String = "planet_1",
     val simSpeed: SimSpeed = SimSpeed.PAUSE,
@@ -238,7 +237,8 @@ class ZeroEpochViewModel : ViewModel() {
                 currentTab = AppTab.SANDBOX,
                 viewMode = ViewMode.PLANET,
                 planetZoom = 1.04f,
-                inspectorTab = InspectorTab.ACTIONS,
+                inspectorTab = InspectorTab.CLIMATE,
+                isInspectorCollapsed = false,
                 world = world,
                 selectedBodyId = firstPlanet.id,
                 simSpeed = SimSpeed.PAUSE,
@@ -272,7 +272,11 @@ class ZeroEpochViewModel : ViewModel() {
     fun zoomOut() = setPlanetZoom(_uiState.value.planetZoom - 0.22f)
 
     fun selectInspectorTab(tab: InspectorTab) {
-        _uiState.update { it.copy(inspectorTab = tab) }
+        _uiState.update { it.copy(inspectorTab = tab, isInspectorCollapsed = false) }
+    }
+
+    fun toggleInspectorCollapsed() {
+        _uiState.update { it.copy(isInspectorCollapsed = !it.isInspectorCollapsed) }
     }
 
     fun selectBody(bodyId: String) {

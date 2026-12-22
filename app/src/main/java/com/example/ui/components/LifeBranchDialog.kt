@@ -56,7 +56,7 @@ fun LifeBranchDialog(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF03060E).copy(alpha = 0.78f))
+            .background(Color(0xFF03060E).copy(alpha = 0.65f))
             .clickable(enabled = false) { }
             .padding(16.dp),
         contentAlignment = Alignment.Center
@@ -65,11 +65,11 @@ fun LifeBranchDialog(
             modifier = Modifier
                 .widthIn(max = 580.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(Brush.verticalGradient(listOf(CosmicSurfaceHigh, CosmicSurface)))
-                .border(1.5.dp, BioEmerald.copy(alpha = 0.8f), RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(22.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xE8101A30), Color(0xDC09101E))))
+                .border(1.dp, BioEmerald.copy(alpha = 0.65f), RoundedCornerShape(22.dp))
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
