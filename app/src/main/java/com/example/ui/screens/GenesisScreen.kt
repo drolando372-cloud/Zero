@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -102,6 +103,7 @@ fun GenesisScreen(
     onSelectNeighbors: (Int) -> Unit,
     onStartEraZero: () -> Unit,
     onLoadSaved: () -> Unit,
+    onOpenLanLobby: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val selected = uiState.genesisStar
@@ -380,7 +382,19 @@ fun GenesisScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
+                OutlinedButton(
+                    onClick = onOpenLanLobby,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("genesis_lan_button"),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Filled.Wifi, contentDescription = null, tint = OrbitalCyan, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Multijugador Wi-Fi", color = OrbitalCyan, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                }
+                Spacer(Modifier.width(10.dp))
                 Button(
                     onClick = {
                         onSelectPlanet(ExoplanetPreset.STERILE)

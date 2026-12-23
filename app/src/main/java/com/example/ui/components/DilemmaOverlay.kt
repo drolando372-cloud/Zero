@@ -77,6 +77,8 @@ fun DilemmaOverlay(
     planetName: String = planet.name,
     planetBiome: String = "",
     planetClock: String = "",
+    countdownSecondsRemaining: Int = 0,
+    countdownTotalSeconds: Int = 20,
     onChoose: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -187,6 +189,49 @@ fun DilemmaOverlay(
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis
                 )
+
+                // Barra de cuenta regresiva de 20s para multijugador sin pausas
+                if (countdownSecondsRemaining > 0 && countdownTotalSeconds > 0) {
+                    val frac = (countdownSecondsRemaining.toFloat() / countdownTotalSeconds.toFloat()).coerceIn(0f, 1f)
+                    val timerColor = when {
+                        countdownSecondsRemaining <= 5 -> SolarCrimson
+                        countdownSecondsRemaining <= 10 -> SolarAmber
+                        else -> OrbitalCyan
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Modo en vivo · decisión al azar si expira:",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = timerColor
+                            )
+                            Text(
+                                text = "${countdownSecondsRemaining}s",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = timerColor
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.14f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(frac)
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(timerColor)
+                            )
+                        }
+                    }
+                }
 
                 // Opciones claras estilo tarjeta
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {

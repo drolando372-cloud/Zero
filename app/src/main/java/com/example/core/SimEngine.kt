@@ -350,8 +350,9 @@ object SimEngine {
             StarPreset.OFF.id -> 0.80
             else -> 1.0
         }
-        val maxPlanetaryEnergy = 12000.0 + (planet.civRank * 6000.0) + (planet.tectonics * 80.0)
-        planet.planetaryEnergyPerEra = (3.5 * starEnergyMult + (planet.tectonics / 60.0)) * (speciesTrait?.energyMult ?: 1.0)
+        val maxPlanetaryEnergy = 6000.0 + (planet.civRank * 4000.0) + (planet.tectonics * 40.0)
+        // Ritmo de energía equilibrado con la biomasa (~1.0–1.65/era inicial)
+        planet.planetaryEnergyPerEra = (0.95 * starEnergyMult + (planet.tectonics / 140.0)) * (speciesTrait?.energyMult ?: 1.0)
         if (logEvents) {
             planet.planetaryEnergy = (planet.planetaryEnergy + planet.planetaryEnergyPerEra).coerceAtMost(maxPlanetaryEnergy)
         }
@@ -495,10 +496,10 @@ object SimEngine {
 
             val stageBioMult = when (planet.civRank) {
                 0 -> 0.0
-                1 -> 0.28
-                2 -> 0.95
-                3 -> 3.6
-                4 -> 14.5
+                1 -> 0.44
+                2 -> 1.25
+                3 -> 4.0
+                4 -> 15.0
                 5 -> 58.0
                 6 -> 210.0
                 7 -> 680.0
@@ -538,12 +539,19 @@ object SimEngine {
                 else -> 240.0
             }
 
-            val envQuality = (planet.stability / 80.0).coerceIn(0.25, 1.35)
-            val bioRaw = if (planet.civRank >= 1) {
-                (0.55 + planet.floraLevel * 0.012 + planet.waterResources * 0.005 + speciesExpoSum * 0.04) *
+            val envQuality = (0.60 + (planet.stability / 100.0) * 0.72).coerceIn(0.62, 1.35)
+            val bioTarget = if (planet.civRank >= 1) {
+                (0.62 + planet.floraLevel * 0.014 + planet.waterResources * 0.006 + speciesExpoSum * 0.042) *
                     stageBioMult * envQuality * branchBio * techBio * sizeBioMult * moonTideBio *
                     nicheBonus * infraBioMult * docBioMult * bldBioMult
             } else 0.0
+            // Suaviza caídas abruptas de biomasa entre eras (máx -18% por era)
+            val prevBio = planet.biomassPerEra
+            val bioRaw = if (prevBio > 0.25 && bioTarget < prevBio * 0.82 && planet.civRank >= 1) {
+                prevBio * 0.82
+            } else {
+                bioTarget
+            }
 
             val genomeRaw = if (planet.civRank >= 3) {
                 val dinoBonus = if (planet.unlockedTechs.contains("bio_predation")) 1.55 else 1.0
@@ -555,7 +563,7 @@ object SimEngine {
                 val decisionBonus = 1.0 + (planet.decisionsMade.coerceAtMost(12) * 0.05)
                 stageCultureMult * (0.65 + planet.societyUnity * 0.005) * decisionBonus *
                     starPreset.evolutionFactor * branchSci * techSci * docCulMult * bldCulMult *
-                    (planet.stability / 78.0).coerceIn(0.40, 1.30)
+                    (planet.stability / 78.0).coerceIn(0.50, 1.30)
             } else 0.0
 
             val energyRaw = if (planet.civRank >= 10) {
@@ -564,7 +572,7 @@ object SimEngine {
                     (if (planet.unlockedTechs.contains("tech_fusion_ark")) 2.50 else 1.0) *
                     (1.0 + planet.orbitalStations * 0.25) *
                     (1.0 + state.dysonSegments * 0.65)
-                stageEnergyMult * gridBonus * docEneMult * (planet.stability / 78.0).coerceIn(0.40, 1.35)
+                stageEnergyMult * gridBonus * docEneMult * (planet.stability / 78.0).coerceIn(0.50, 1.35)
             } else 0.0
 
             planet.biomassPerEra = SimConstants.clampf(bioRaw, 0.0, 1e10)
@@ -1315,8 +1323,8 @@ object SimEngine {
         )
         firstPlanet.isPlayerControlled = true
         firstPlanet.planetFormed = (firstPlanetPreset != ExoplanetPreset.STERILE)
-        firstPlanet.planetaryEnergy = 42.0
-        firstPlanet.planetaryEnergyPerEra = 3.2
+        firstPlanet.planetaryEnergy = 22.0
+        firstPlanet.planetaryEnergyPerEra = 1.25
         firstPlanet.addTrait(starPreset.startingTrait)
         firstPlanet.addTrait(firstPlanetPreset.planetTrait)
         state.planets.add(firstPlanet)
@@ -2038,26 +2046,26 @@ object SimEngine {
             val bioCost = def.biomassCostForLevel(next)
             val culCost = def.cultureCostForLevel(next)
             val availCulture = maxOf(planet.culture, planet.sciencePoints)
-            // Permitir pagar con Energía si no hay suficiente Biomasa (conversión de energía térmica/geotérmica)
-            if (planet.civRank == 0 && next == 1) {
-                val eCost = 10.0
+            // Costos mixtos progresivos: solo Energía al inicio; luego Energía + Biomasa (+ Cultura)
+            if (planet.civRank == 0) {
+                val eCost = 8.0 + (next - 1) * 6.0
                 if (planet.planetaryEnergy + 0.001 < eCost) {
                     return false to "Necesitas ${SimFormat.compact(eCost)} Energía Planetaria"
                 }
                 planet.planetaryEnergy = (planet.planetaryEnergy - eCost).coerceAtLeast(0.0)
             } else {
-                val eEquiv = bioCost * 0.75
-                if (planet.biomass + 0.001 >= bioCost) {
-                    planet.biomass = (planet.biomass - bioCost).coerceAtLeast(0.0)
-                } else if (planet.energy + 0.001 >= eEquiv) {
-                    planet.spendUnifiedEnergy(eEquiv)
-                } else {
-                    return false to "Necesitas ${SimFormat.compact(bioCost)} Biomasa o ${SimFormat.compact(eEquiv)} Energía"
+                val bPart = kotlin.math.ceil(bioCost * 0.65)
+                val ePart = kotlin.math.ceil(bioCost * 0.45)
+                val missing = mutableListOf<String>()
+                if (planet.biomass + 0.001 < bPart) missing += "${SimFormat.compact(bPart)} Biomasa"
+                if (planet.energy + 0.001 < ePart) missing += "${SimFormat.compact(ePart)} Energía"
+                if (culCost > 0 && availCulture + 0.001 < culCost) missing += "${SimFormat.compact(culCost)} Ciencia"
+                if (missing.isNotEmpty()) {
+                    return false to "Necesitas ${missing.joinToString(" · ")}"
                 }
+                planet.biomass = (planet.biomass - bPart).coerceAtLeast(0.0)
+                planet.spendUnifiedEnergy(ePart)
                 if (culCost > 0) {
-                    if (availCulture + 0.001 < culCost) {
-                        return false to "Necesitas ${SimFormat.compact(culCost)} Cultura"
-                    }
                     val rem = (availCulture - culCost).coerceAtLeast(0.0)
                     planet.culture = rem
                     planet.sciencePoints = rem

@@ -769,7 +769,8 @@ data class StarData(
     var lum: Double = 1.0,
     var targetLum: Double = 1.0,
     var mass: Double = 1.0,
-    var orbitalDebt: Double = 0.0
+    var orbitalDebt: Double = 0.0,
+    var ownerPlayerId: String = ""
 ) {
     fun toDict(): Map<String, Any?> = linkedMapOf(
         "id" to id,
@@ -779,7 +780,8 @@ data class StarData(
         "lum" to SimConstants.clampf(SimConstants.safeDouble(lum, 1.0), SimConstants.L_MIN, SimConstants.L_MAX),
         "target_lum" to SimConstants.clampf(SimConstants.safeDouble(targetLum, 1.0), SimConstants.L_MIN, SimConstants.L_MAX),
         "mass" to max(SimConstants.safeDouble(mass, 1.0), 0.05),
-        "orbital_debt" to SimConstants.clampf(SimConstants.safeDouble(orbitalDebt, 0.0), 0.0, 100.0)
+        "orbital_debt" to SimConstants.clampf(SimConstants.safeDouble(orbitalDebt, 0.0), 0.0, 100.0),
+        "owner_player_id" to ownerPlayerId
     )
 
     companion object {
@@ -791,7 +793,8 @@ data class StarData(
             lum = SimConstants.clampf(SimConstants.safeDouble(d["lum"], 1.0), SimConstants.L_MIN, SimConstants.L_MAX),
             targetLum = SimConstants.clampf(SimConstants.safeDouble(d["target_lum"], 1.0), SimConstants.L_MIN, SimConstants.L_MAX),
             mass = max(SimConstants.safeDouble(d["mass"], 1.0), 0.05),
-            orbitalDebt = SimConstants.clampf(SimConstants.safeDouble(d["orbital_debt"], 0.0), 0.0, 100.0)
+            orbitalDebt = SimConstants.clampf(SimConstants.safeDouble(d["orbital_debt"], 0.0), 0.0, 100.0),
+            ownerPlayerId = d["owner_player_id"]?.toString() ?: ""
         )
     }
 }
@@ -983,8 +986,8 @@ data class PlanetData(
     var waterDriftPerEra: Double = 0.0,
     var o2DriftPerEra: Double = 0.0,
     var planetFormed: Boolean = true,
-    var planetaryEnergy: Double = 45.0,
-    var planetaryEnergyPerEra: Double = 3.5,
+    var planetaryEnergy: Double = 22.0,
+    var planetaryEnergyPerEra: Double = 1.25,
     var systemId: String = "sys_1",
     var vassalOfPlanetId: String = "",
     // Modelo unificado: 1 proyecto activo por turnos, autogestión y especie derivada del bioma
@@ -995,6 +998,7 @@ data class PlanetData(
     var speciesTraitId: String = "",
     var speciesTraitName: String = "",
     var speciesTraitBonus: String = "",
+    var civTreeId: String = "",
     val facilities: MutableMap<String, Int> = mutableMapOf(),
     val unlockedTechs: MutableList<String> = mutableListOf(),
     val buildings: MutableList<String> = mutableListOf(),
@@ -1162,6 +1166,7 @@ data class PlanetData(
         "species_trait_id" to speciesTraitId,
         "species_trait_name" to speciesTraitName,
         "species_trait_bonus" to speciesTraitBonus,
+        "civ_tree_id" to civTreeId,
         "facilities" to facilities.mapValues { it.value.coerceIn(0, 8) },
         "unlocked_techs" to unlockedTechs.toList(),
         "buildings" to buildings.toList(),
@@ -1263,8 +1268,8 @@ data class PlanetData(
                 combatFleet = SimConstants.safeDouble(d["combat_fleet"], 0.0).toInt().coerceIn(0, 24),
                 attackCooldown = SimConstants.safeDouble(d["attack_cooldown"], 0.0).toInt().coerceAtLeast(0),
                 planetFormed = d["planet_formed"] as? Boolean ?: true,
-                planetaryEnergy = max(SimConstants.safeDouble(d["planetary_energy"], 45.0), 0.0),
-                planetaryEnergyPerEra = max(SimConstants.safeDouble(d["planetary_energy_per_era"], 3.5), 0.0),
+                planetaryEnergy = max(SimConstants.safeDouble(d["planetary_energy"], 22.0), 0.0),
+                planetaryEnergyPerEra = max(SimConstants.safeDouble(d["planetary_energy_per_era"], 1.25), 0.0),
                 systemId = d["system_id"]?.toString()?.takeIf { it.isNotBlank() } ?: "sys_1",
                 vassalOfPlanetId = d["vassal_of"]?.toString() ?: "",
                 activeResearchId = d["active_research_id"]?.toString() ?: "",
@@ -1274,6 +1279,7 @@ data class PlanetData(
                 speciesTraitId = d["species_trait_id"]?.toString() ?: "",
                 speciesTraitName = d["species_trait_name"]?.toString() ?: "",
                 speciesTraitBonus = d["species_trait_bonus"]?.toString() ?: "",
+                civTreeId = d["civ_tree_id"]?.toString() ?: "",
                 facilities = parsedFacilities,
                 unlockedTechs = SimConstants.safeStringList(d["unlocked_techs"]),
                 buildings = SimConstants.safeStringList(d["buildings"]),

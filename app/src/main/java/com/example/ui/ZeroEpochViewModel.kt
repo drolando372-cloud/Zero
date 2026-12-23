@@ -6,6 +6,14 @@ import androidx.lifecycle.viewModelScope
 import com.example.core.CodexMilestone
 import com.example.core.DilemmaResolution
 import com.example.core.ExoplanetPreset
+import com.example.core.JsonCodec
+import com.example.core.LanDiscoveredRoom
+import com.example.core.LanMultiplayerManager
+import com.example.core.LanPlayerInfo
+import com.example.core.LanRole
+import com.example.core.LanUiState
+import com.example.core.LanWorldBuilder
+import com.example.core.SimConstants
 import com.example.core.LifeBranch
 import com.example.core.MagneticPreset
 import com.example.core.PlanetAudioEngine
@@ -146,6 +154,8 @@ data class ZeroEpochUiState(
     val isSaveDialogMode: Boolean = true,
     val saveSlots: List<SaveSlotInfo> = emptyList(),
     val showEventsHistoryDialog: Boolean = false,
+    val showLanLobby: Boolean = false,
+    val lan: LanUiState = LanUiState(),
     val revision: Int = 0
 ) {
     val isStarSelected: Boolean
@@ -199,6 +209,8 @@ class ZeroEpochViewModel : ViewModel() {
 
     private var simLoopJob: Job? = null
     private var bannerJob: Job? = null
+    private var dilemmaTimerJob: Job? = null
+    private var lanManager: LanMultiplayerManager? = null
     private var speedBeforeDilemma: SimSpeed = SimSpeed.PAUSE
 
     init {
@@ -514,6 +526,14 @@ class ZeroEpochViewModel : ViewModel() {
 
     fun setSimSpeed(speed: SimSpeed) {
         val stNow = _uiState.value
+        if (stNow.lan.isMultiplayerSession) {
+            // En multijugador la velocidad siempre es fija 1x y sin pausas
+            if (stNow.simSpeed != SimSpeed.ONE_X) {
+                _uiState.update { it.copy(simSpeed = SimSpeed.ONE_X, revision = it.revision + 1) }
+                if (stNow.lan.role == LanRole.HOST) startSimLoop(SimSpeed.ONE_X)
+            }
+            return
+        }
         if ((stNow.activeDilemma != null || stNow.pendingResolution != null) && speed != SimSpeed.PAUSE) return
         _uiState.update { it.copy(simSpeed = speed, revision = it.revision + 1) }
         val st = _uiState.value
@@ -531,7 +551,12 @@ class ZeroEpochViewModel : ViewModel() {
             while (true) {
                 delay(speed.intervalMs)
                 val st = _uiState.value
-                if (!st.showGenesis &&
+                if (st.lan.isMultiplayerSession) {
+                    // Solo el anfitrión avanza el reloj compartido; jamás se pausa en MP
+                    if (st.lan.role == LanRole.HOST && !st.showGenesis) {
+                        advanceEpoch(1)
+                    }
+                } else if (!st.showGenesis &&
                     st.currentTab == AppTab.SANDBOX &&
                     st.activeDilemma == null &&
                     st.pendingResolution == null
@@ -544,7 +569,8 @@ class ZeroEpochViewModel : ViewModel() {
 
     fun advanceEpoch(count: Int = 1) {
         val cur = _uiState.value
-        if (cur.activeDilemma != null || cur.pendingResolution != null) return
+        val isMp = cur.lan.isMultiplayerSession
+        if (!isMp && (cur.activeDilemma != null || cur.pendingResolution != null)) return
         var latestBanner: String? = null
         var triggeredDilemma: SimDilemma? = null
         var dilemmaTargetPlanetId: String? = null
@@ -591,7 +617,7 @@ class ZeroEpochViewModel : ViewModel() {
             if (playerHome != null) {
                 newRank = playerHome.civRank
             }
-            val nextSpeed = if (triggeredDilemma != null || completedTechNode != null) SimSpeed.PAUSE else current.simSpeed
+            val nextSpeed = if (!isMp && (triggeredDilemma != null || completedTechNode != null)) SimSpeed.PAUSE else if (isMp) SimSpeed.ONE_X else current.simSpeed
             val activeFocus = dilemmaTargetPlanetId?.let { id -> world.planets.firstOrNull { it.id == id } } ?: focusPlanet
             val weather = if (activeFocus != null) refreshWeather(world, activeFocus, speed = nextSpeed) else current.weather
             val trimmed = if (samples.size > 80) samples.takeLast(80) else samples
@@ -607,15 +633,24 @@ class ZeroEpochViewModel : ViewModel() {
                 bannerText.contains("GUERRA", true) || bannerText.contains("misiles", true) -> PlanetVfxType.WAR_STRIKE
                 else -> PlanetVfxType.NONE
             }
+            val updatedLan = if (isMp) {
+                current.lan.copy(
+                    players = current.lan.players.map { lp ->
+                        val hp = world.planets.firstOrNull { it.id == lp.homePlanetId }
+                        if (hp != null) lp.copy(civRank = hp.civRank) else lp
+                    }
+                )
+            } else current.lan
             current.copy(
                 selectedBodyId = dilemmaTargetPlanetId ?: current.selectedBodyId,
-                viewMode = if (dilemmaTargetPlanetId != null) ViewMode.PLANET else current.viewMode,
+                viewMode = if (!isMp && dilemmaTargetPlanetId != null) ViewMode.PLANET else current.viewMode,
                 telemetry = trimmed,
                 codex = codex,
                 weather = weather,
-                activeDilemma = triggeredDilemma ?: current.activeDilemma,
-                completedResearchNode = completedTechNode ?: current.completedResearchNode,
+                activeDilemma = if (isMp && current.activeDilemma != null) current.activeDilemma else (triggeredDilemma ?: current.activeDilemma),
+                completedResearchNode = if (isMp) null else (completedTechNode ?: current.completedResearchNode),
                 simSpeed = nextSpeed,
+                lan = updatedLan,
                 meteorPlanetId = if (incidentVfx == PlanetVfxType.METEOR) focusId else current.meteorPlanetId,
                 meteorTick = if (incidentVfx == PlanetVfxType.METEOR) current.meteorTick + 1 else current.meteorTick,
                 vfxType = if (incidentVfx != PlanetVfxType.NONE) incidentVfx else current.vfxType,
@@ -656,13 +691,19 @@ class ZeroEpochViewModel : ViewModel() {
         }
 
         if (completedTechNode != null) {
-            speedBeforeDilemma = cur.simSpeed
-            simLoopJob?.cancel()
+            if (!isMp) {
+                speedBeforeDilemma = cur.simSpeed
+                simLoopJob?.cancel()
+            }
             PlanetAudioEngine.playSfx(PlanetSfx.STAGE_UP)
             showEventBanner("¡Investigación Completada: ${completedTechNode?.name}!", 7500L)
         } else if (triggeredDilemma != null) {
-            speedBeforeDilemma = cur.simSpeed
-            simLoopJob?.cancel()
+            if (!isMp) {
+                speedBeforeDilemma = cur.simSpeed
+                simLoopJob?.cancel()
+            } else {
+                startDilemmaCountdown()
+            }
             PlanetAudioEngine.playSfx(PlanetSfx.DILEMMA)
             playIncidentSfx()
             showEventBanner("Transmisión crítica: ${triggeredDilemma?.title}", 7500L)
@@ -674,15 +715,33 @@ class ZeroEpochViewModel : ViewModel() {
             playIncidentSfx()
             latestBanner?.let { showEventBanner(it, 6500L) }
         }
+        if (isMp && cur.lan.role == LanRole.HOST) {
+            broadcastHostSnapshot()
+        }
     }
 
     fun resolveDilemmaChoice(choiceId: String) {
+        dilemmaTimerJob?.cancel()
         val state = _uiState.value
         val dilemma = state.activeDilemma ?: return
         val planet = state.world.planets.firstOrNull {
             it.isPlayerControlled && it.id == state.selectedBodyId
         } ?: state.playerHomePlanet ?: return
         if (!planet.isPlayerControlled) return
+        if (state.lan.isMultiplayerSession && state.lan.role == LanRole.CLIENT) {
+            lanManager?.sendToHost(
+                mapOf(
+                    "type" to "PLAYER_ACTION",
+                    "sender_id" to state.lan.localPlayerId,
+                    "action" to "DILEMMA",
+                    "planet_id" to planet.id,
+                    "dilemma_id" to dilemma.id,
+                    "choice_id" to choiceId
+                )
+            )
+            _uiState.update { it.copy(activeDilemma = null, lan = it.lan.copy(dilemmaSecondsRemaining = 0)) }
+            return
+        }
 
         val resolution = SimDilemmas.resolveChoiceProbabilistic(state.world, planet, dilemma.id, choiceId)
         val star = state.world.stars.firstOrNull()
@@ -863,6 +922,19 @@ class ZeroEpochViewModel : ViewModel() {
     fun purchaseTech(techId: String) {
         val st = _uiState.value
         val target = requirePlayerTarget() ?: return
+        if (st.lan.isMultiplayerSession && st.lan.role == LanRole.CLIENT) {
+            lanManager?.sendToHost(
+                mapOf(
+                    "type" to "PLAYER_ACTION",
+                    "sender_id" to st.lan.localPlayerId,
+                    "action" to "TECH",
+                    "planet_id" to target.id,
+                    "tech_id" to techId
+                )
+            )
+            showEventBanner("Investigación enviada al anfitrión...")
+            return
+        }
         val (ok, msg) = SimTechTree.purchase(st.world, target, techId)
         if (ok) {
             val node = SimTechTree.getById(techId)
@@ -1344,9 +1416,342 @@ class ZeroEpochViewModel : ViewModel() {
         viewModelScope.launch { _messages.emit(text) }
     }
 
+    // --- Multijugador Local Wi-Fi LAN ---
+
+    private fun startDilemmaCountdown() {
+        dilemmaTimerJob?.cancel()
+        _uiState.update { it.copy(lan = it.lan.copy(dilemmaSecondsRemaining = 20, dilemmaTotalSeconds = 20)) }
+        dilemmaTimerJob = viewModelScope.launch {
+            for (sec in 19 downTo 0) {
+                delay(1000L)
+                val st = _uiState.value
+                val dilemma = st.activeDilemma ?: break
+                if (sec == 0) {
+                    val choices = dilemma.choices
+                    if (choices.isNotEmpty()) {
+                        val picked = choices.random()
+                        showEventBanner("Tiempo agotado (20s): elección aleatoria «${picked.label}»", 6500L)
+                        resolveDilemmaChoice(picked.id)
+                    }
+                    break
+                } else {
+                    _uiState.update { it.copy(lan = it.lan.copy(dilemmaSecondsRemaining = sec)) }
+                }
+            }
+        }
+    }
+
+    private fun ensureLanManager(context: Context): LanMultiplayerManager {
+        lanManager?.let { return it }
+        val mgr = LanMultiplayerManager(
+            context = context.applicationContext,
+            onRoomsChanged = { rooms ->
+                _uiState.update { it.copy(lan = it.lan.copy(discoveredRooms = rooms)) }
+            },
+            onMessage = { senderId, type, payload ->
+                handleLanMessage(senderId, type, payload)
+            },
+            onClientDisconnected = { disconnectedId ->
+                handleLanDisconnect(disconnectedId)
+            },
+            onStatus = { status ->
+                _uiState.update { it.copy(lan = it.lan.copy(statusText = status)) }
+            },
+            onError = { err ->
+                _uiState.update { it.copy(lan = it.lan.copy(errorText = err)) }
+            }
+        )
+        lanManager = mgr
+        return mgr
+    }
+
+    fun openLanLobby(context: Context) {
+        val mgr = ensureLanManager(context)
+        val localId = _uiState.value.lan.localPlayerId.ifBlank {
+            "p_${(System.currentTimeMillis() and 0xFFFFFF).toString(16)}"
+        }
+        _uiState.update {
+            it.copy(
+                showLanLobby = true,
+                lan = it.lan.copy(
+                    localPlayerId = localId,
+                    hostIp = mgr.getLocalWifiIp(),
+                    errorText = null
+                )
+            )
+        }
+        mgr.startDiscovery()
+    }
+
+    fun closeLanLobby() {
+        lanManager?.stopDiscovery()
+        _uiState.update { it.copy(showLanLobby = false) }
+    }
+
+    fun setLanPlayerName(name: String) {
+        _uiState.update { it.copy(lan = it.lan.copy(localPlayerName = name)) }
+    }
+
+    fun setLanAiPerSystem(count: Int) {
+        _uiState.update { it.copy(lan = it.lan.copy(aiPerSystem = count.coerceIn(4, 5))) }
+    }
+
+    fun refreshLanRooms(context: Context) {
+        ensureLanManager(context).startDiscovery()
+    }
+
+    fun hostLanRoom(context: Context) {
+        val mgr = ensureLanManager(context)
+        val st = _uiState.value
+        val name = st.lan.localPlayerName.ifBlank { "Anfitrión" }
+        val localId = st.lan.localPlayerId.ifBlank { "p_host" }
+        if (!mgr.startHost(name)) return
+        val hostInfo = LanPlayerInfo(
+            id = localId,
+            name = name,
+            starType = st.genesisStar.id,
+            colorHex = LanWorldBuilder.playerColors[0],
+            ready = true,
+            connected = true,
+            isHost = true
+        )
+        _uiState.update {
+            it.copy(
+                lan = it.lan.copy(
+                    role = LanRole.HOST,
+                    localPlayerId = localId,
+                    hostIp = mgr.getLocalWifiIp(),
+                    players = listOf(hostInfo),
+                    errorText = null
+                )
+            )
+        }
+    }
+
+    fun joinLanRoom(context: Context, hostIp: String) {
+        val mgr = ensureLanManager(context)
+        val st = _uiState.value
+        val name = st.lan.localPlayerName.ifBlank { "Explorador" }
+        val localId = st.lan.localPlayerId.ifBlank {
+            "p_${(System.currentTimeMillis() and 0xFFFFFF).toString(16)}"
+        }
+        _uiState.update {
+            it.copy(
+                lan = it.lan.copy(
+                    role = LanRole.CLIENT,
+                    localPlayerId = localId,
+                    hostIp = hostIp.trim(),
+                    errorText = null
+                )
+            )
+        }
+        mgr.connectToHost(
+            hostIp = hostIp,
+            joinPayload = mapOf(
+                "type" to "JOIN",
+                "sender_id" to localId,
+                "name" to name,
+                "star_type" to st.genesisStar.id
+            )
+        )
+    }
+
+    fun toggleLanReady() {
+        val st = _uiState.value
+        if (st.lan.role == LanRole.HOST) {
+            val updated = st.lan.players.map { if (it.id == st.lan.localPlayerId) it.copy(ready = !it.ready) else it }
+            _uiState.update { it.copy(lan = it.lan.copy(players = updated)) }
+            broadcastLobbyUpdate()
+        } else if (st.lan.role == LanRole.CLIENT) {
+            lanManager?.sendToHost(mapOf("type" to "TOGGLE_READY", "sender_id" to st.lan.localPlayerId))
+        }
+    }
+
+    fun startLanMatch() {
+        val st = _uiState.value
+        if (st.lan.role != LanRole.HOST || st.lan.players.size < 2) return
+        val (world, assignedPlayers) = LanWorldBuilder.buildMultiplayerWorld(st.lan.players, st.lan.aiPerSystem)
+        val myInfo = assignedPlayers.firstOrNull { it.id == st.lan.localPlayerId } ?: assignedPlayers.first()
+        val myPlanet = world.planets.firstOrNull { it.id == myInfo.homePlanetId } ?: world.planets.first()
+        _uiState.update {
+            it.copy(
+                showGenesis = false,
+                showLanLobby = false,
+                currentTab = AppTab.SANDBOX,
+                viewMode = ViewMode.PLANET,
+                world = world,
+                selectedBodyId = myPlanet.id,
+                simSpeed = SimSpeed.ONE_X,
+                activeDilemma = null,
+                pendingResolution = null,
+                completedResearchNode = null,
+                lan = it.lan.copy(isActiveMatch = true, players = assignedPlayers, errorText = null),
+                revision = it.revision + 1
+            )
+        }
+        lanManager?.broadcastFromHost(
+            mapOf(
+                "type" to "START_GAME",
+                "world_json" to JsonCodec.encodeCompact(world.toDict()),
+                "players" to assignedPlayers.map { it.toDict() },
+                "ai_per_system" to st.lan.aiPerSystem
+            )
+        )
+        startSimLoop(SimSpeed.ONE_X)
+    }
+
+    fun leaveLanRoom() {
+        dilemmaTimerJob?.cancel()
+        simLoopJob?.cancel()
+        lanManager?.stopAll()
+        _uiState.update {
+            it.copy(
+                lan = LanUiState(localPlayerName = it.lan.localPlayerName, aiPerSystem = it.lan.aiPerSystem),
+                simSpeed = SimSpeed.PAUSE
+            )
+        }
+    }
+
+    private fun broadcastLobbyUpdate() {
+        val lan = _uiState.value.lan
+        lanManager?.broadcastFromHost(
+            mapOf(
+                "type" to "LOBBY_UPDATE",
+                "players" to lan.players.map { it.toDict() },
+                "ai_per_system" to lan.aiPerSystem
+            )
+        )
+    }
+
+    private fun broadcastHostSnapshot() {
+        val st = _uiState.value
+        lanManager?.broadcastFromHost(
+            mapOf(
+                "type" to "WORLD_SNAPSHOT",
+                "world_json" to JsonCodec.encodeCompact(st.world.toDict()),
+                "players" to st.lan.players.map { it.toDict() }
+            )
+        )
+    }
+
+    private fun handleLanMessage(senderId: String, type: String, payload: Map<String, Any?>) {
+        val st = _uiState.value
+        when (type) {
+            "JOIN" -> if (st.lan.role == LanRole.HOST) {
+                val name = payload["name"]?.toString()?.ifBlank { "Explorador" } ?: "Explorador"
+                val starType = payload["star_type"]?.toString() ?: StarPreset.YELLOW.id
+                val existing = st.lan.players.filterNot { it.id == senderId }
+                val idx = existing.size
+                val info = LanPlayerInfo(
+                    id = senderId,
+                    name = name,
+                    starType = starType,
+                    colorHex = LanWorldBuilder.playerColors[idx % LanWorldBuilder.playerColors.size],
+                    ready = true,
+                    connected = true,
+                    isHost = false
+                )
+                _uiState.update { it.copy(lan = it.lan.copy(players = existing + info)) }
+                broadcastLobbyUpdate()
+            }
+            "TOGGLE_READY" -> if (st.lan.role == LanRole.HOST) {
+                val updated = st.lan.players.map { if (it.id == senderId) it.copy(ready = !it.ready) else it }
+                _uiState.update { it.copy(lan = it.lan.copy(players = updated)) }
+                broadcastLobbyUpdate()
+            }
+            "LOBBY_UPDATE" -> if (st.lan.role == LanRole.CLIENT) {
+                val rawPlayers = (payload["players"] as? List<*>)?.mapNotNull { (it as? Map<*, *>)?.let { m ->
+                    @Suppress("UNCHECKED_CAST")
+                    LanPlayerInfo.fromDict(m as Map<String, Any?>)
+                } } ?: return
+                val aiCount = SimConstants.safeDouble(payload["ai_per_system"], 4.0).toInt()
+                _uiState.update { it.copy(lan = it.lan.copy(players = rawPlayers, aiPerSystem = aiCount)) }
+            }
+            "START_GAME" -> if (st.lan.role == LanRole.CLIENT) {
+                val json = payload["world_json"]?.toString() ?: return
+                val world = runCatching { WorldState.fromJson(json) }.getOrNull() ?: return
+                val rawPlayers = (payload["players"] as? List<*>)?.mapNotNull { (it as? Map<*, *>)?.let { m ->
+                    @Suppress("UNCHECKED_CAST")
+                    LanPlayerInfo.fromDict(m as Map<String, Any?>)
+                } } ?: emptyList()
+                val myInfo = rawPlayers.firstOrNull { it.id == st.lan.localPlayerId }
+                val targetId = myInfo?.homePlanetId?.ifBlank { null } ?: world.planets.firstOrNull()?.id ?: "planet_1"
+                _uiState.update {
+                    it.copy(
+                        showGenesis = false,
+                        showLanLobby = false,
+                        currentTab = AppTab.SANDBOX,
+                        viewMode = ViewMode.PLANET,
+                        world = world,
+                        selectedBodyId = targetId,
+                        simSpeed = SimSpeed.ONE_X,
+                        activeDilemma = null,
+                        pendingResolution = null,
+                        completedResearchNode = null,
+                        lan = it.lan.copy(isActiveMatch = true, players = rawPlayers, errorText = null),
+                        revision = it.revision + 1
+                    )
+                }
+            }
+            "WORLD_SNAPSHOT" -> if (st.lan.role == LanRole.CLIENT) {
+                val json = payload["world_json"]?.toString() ?: return
+                val world = runCatching { WorldState.fromJson(json) }.getOrNull() ?: return
+                val rawPlayers = (payload["players"] as? List<*>)?.mapNotNull { (it as? Map<*, *>)?.let { m ->
+                    @Suppress("UNCHECKED_CAST")
+                    LanPlayerInfo.fromDict(m as Map<String, Any?>)
+                } } ?: st.lan.players
+                _uiState.update { current ->
+                    current.copy(
+                        world = world,
+                        simSpeed = SimSpeed.ONE_X,
+                        lan = current.lan.copy(players = rawPlayers),
+                        revision = current.revision + 1
+                    )
+                }
+            }
+            "PLAYER_ACTION" -> if (st.lan.role == LanRole.HOST) {
+                val action = payload["action"]?.toString() ?: return
+                val planetId = payload["planet_id"]?.toString() ?: return
+                val target = st.world.planets.firstOrNull { it.id == planetId } ?: return
+                when (action) {
+                    "TECH" -> {
+                        val techId = payload["tech_id"]?.toString() ?: return
+                        SimTechTree.purchase(st.world, target, techId)
+                    }
+                    "DILEMMA" -> {
+                        val dilemmaId = payload["dilemma_id"]?.toString() ?: return
+                        val choiceId = payload["choice_id"]?.toString() ?: return
+                        SimDilemmas.resolveChoiceProbabilistic(st.world, target, dilemmaId, choiceId)
+                    }
+                }
+                _uiState.update { it.copy(revision = it.revision + 1) }
+                broadcastHostSnapshot()
+            }
+            "ERROR" -> {
+                val msg = payload["message"]?.toString() ?: "Error en la sala Wi-Fi"
+                _uiState.update { it.copy(lan = it.lan.copy(errorText = msg)) }
+            }
+        }
+    }
+
+    private fun handleLanDisconnect(playerId: String) {
+        val st = _uiState.value
+        if (playerId == "HOST") {
+            _uiState.update {
+                it.copy(lan = it.lan.copy(errorText = "Se perdió conexión con el anfitrión."))
+            }
+            return
+        }
+        val updated = st.lan.players.map { if (it.id == playerId) it.copy(connected = false) else it }
+        _uiState.update { it.copy(lan = it.lan.copy(players = updated)) }
+        broadcastLobbyUpdate()
+    }
+
     override fun onCleared() {
         simLoopJob?.cancel()
         bannerJob?.cancel()
+        dilemmaTimerJob?.cancel()
+        lanManager?.stopAll()
         PlanetAudioEngine.stop()
         super.onCleared()
     }

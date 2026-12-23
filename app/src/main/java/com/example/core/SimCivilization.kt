@@ -608,8 +608,8 @@ object SimCivilization {
             p.systemId = "sys_1"
             p.isPlayerControlled = false
             p.planetFormed = false
-            p.planetaryEnergy = 45.0
-            p.planetaryEnergyPerEra = 3.2
+            p.planetaryEnergy = 22.0
+            p.planetaryEnergyPerEra = 1.25
             p.aiPersonality = personalities[i % personalities.size]
             p.diplomacyState = "UNCONTACTED"
             p.diplomaticRelation = when (p.aiPersonality) {
@@ -694,8 +694,8 @@ object SimCivilization {
                 p.systemId = sysId
                 p.isPlayerControlled = false
                 p.planetFormed = false
-                p.planetaryEnergy = 45.0
-                p.planetaryEnergyPerEra = 3.0 + (pIdx % 2) * 0.4
+                p.planetaryEnergy = 22.0
+                p.planetaryEnergyPerEra = 1.15 + (pIdx % 2) * 0.25
                 p.aiPersonality = personalities[(sIdx + pIdx + 1) % personalities.size]
                 p.diplomacyState = "UNCONTACTED"
                 p.diplomaticRelation = 50
@@ -854,12 +854,13 @@ object SimCivilization {
                     "PACIFIST" -> listOf(ProgressionPhase.BIOLOGY, ProgressionPhase.SOCIETY, ProgressionPhase.PLANETARY_FORCES)
                     else -> listOf(ProgressionPhase.BIOLOGY, ProgressionPhase.SOCIETY, ProgressionPhase.PLANETARY_FORCES)
                 }
+                val aiStar = state.stars.firstOrNull { it.id == ai.starId } ?: state.stars.firstOrNull()
                 val candidate = candidatePhases.asSequence()
-                    .flatMap { SimTechTree.visibleNodesFor(ai, it).asSequence() }
+                    .flatMap { SimTechTree.visibleNodesFor(ai, it, aiStar).asSequence() }
                     .filter { !ai.unlockedTechs.contains(it.id) }
                     .firstOrNull { SimTechTree.canPurchase(ai, it) }
                     ?: candidatePhases.asSequence()
-                        .flatMap { SimTechTree.visibleNodesFor(ai, it).asSequence() }
+                        .flatMap { SimTechTree.visibleNodesFor(ai, it, aiStar).asSequence() }
                         .firstOrNull { !ai.unlockedTechs.contains(it.id) }
 
                 if (candidate != null) {

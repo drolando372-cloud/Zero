@@ -42,6 +42,21 @@ object JsonCodec {
         }
     }
 
+    fun encodeCompact(value: Any?): String = when (value) {
+        null -> "null"
+        is Boolean -> if (value) "true" else "false"
+        is Int, is Long -> value.toString()
+        is Double -> formatDouble(value)
+        is Float -> formatDouble(value.toDouble())
+        is Number -> formatDouble(value.toDouble())
+        is String -> quote(value)
+        is Map<*, *> -> value.entries.joinToString(",", "{", "}") { (k, v) ->
+            "${quote(k.toString())}:${encodeCompact(v)}"
+        }
+        is List<*> -> value.joinToString(",", "[", "]") { item -> encodeCompact(item) }
+        else -> quote(value.toString())
+    }
+
     fun parseObject(json: String): Map<String, Any?> {
         val parser = Parser(json)
         val result = parser.parseValue()

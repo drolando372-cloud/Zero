@@ -30,6 +30,7 @@ import com.example.ui.ZeroEpochUiState
 import com.example.ui.ZeroEpochViewModel
 import com.example.ui.screens.CivilizationWorkspaceScreen
 import com.example.ui.screens.GenesisScreen
+import com.example.ui.screens.LanLobbyScreen
 import com.example.ui.screens.SandboxActions
 import com.example.ui.screens.SandboxScreen
 import com.example.ui.screens.TelemetryScreen
@@ -89,6 +90,31 @@ private fun ZeroEpochApp(viewModel: ZeroEpochViewModel) {
         viewModel.messages.collectLatest { msg -> snackbarHostState.showSnackbar(msg) }
     }
 
+    if (uiState.showLanLobby) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = CosmicVoid,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = { SnackbarHost(snackbarHostState) }
+        ) { _ ->
+            LanLobbyScreen(
+                lanState = uiState.lan,
+                selectedStar = uiState.genesisStar,
+                onBack = { viewModel.closeLanLobby() },
+                onNameChange = { viewModel.setLanPlayerName(it) },
+                onSelectStar = { viewModel.selectGenesisStar(it) },
+                onSelectAiPerSystem = { viewModel.setLanAiPerSystem(it) },
+                onHostRoom = { viewModel.hostLanRoom(context) },
+                onJoinRoom = { ip -> viewModel.joinLanRoom(context, ip) },
+                onRefreshRooms = { viewModel.refreshLanRooms(context) },
+                onToggleReady = { viewModel.toggleLanReady() },
+                onStartMatch = { viewModel.startLanMatch() },
+                onLeaveRoom = { viewModel.leaveLanRoom() }
+            )
+        }
+        return
+    }
+
     if (uiState.showGenesis) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -106,7 +132,8 @@ private fun ZeroEpochApp(viewModel: ZeroEpochViewModel) {
                 onSelectSize = { viewModel.setGenesisSize(it) },
                 onSelectNeighbors = { viewModel.setGenesisNeighbors(it) },
                 onStartEraZero = { viewModel.confirmGenesis() },
-                onLoadSaved = { viewModel.loadWorldJson(context) }
+                onLoadSaved = { viewModel.loadWorldJson(context) },
+                onOpenLanLobby = { viewModel.openLanLobby(context) }
             )
         }
         return

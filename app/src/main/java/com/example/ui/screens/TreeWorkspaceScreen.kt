@@ -141,15 +141,21 @@ fun TreeWorkspaceScreen(
         else -> ProgressionPhase.PLANETARY_FORCES
     }
 
+    val star = remember(planet.starId, uiState.world.stars) {
+        uiState.world.stars.firstOrNull { it.id == planet.starId } ?: uiState.world.stars.firstOrNull()
+    }
     val activeNodes = remember(
         planet.id,
+        planet.exoplanetType,
+        planet.lifeBranchId,
+        planet.civTreeId,
         activePhase,
         revision,
         planet.planetFormed,
         planet.unlockedTechs.size,
         planet.activeResearchId
     ) {
-        SimTechTree.visibleNodesFor(planet, activePhase)
+        SimTechTree.visibleNodesFor(planet, activePhase, star)
     }
 
     var selectedNodeId by remember(planet.id) { mutableStateOf("") }
@@ -218,11 +224,19 @@ fun TreeWorkspaceScreen(
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver al planeta", tint = TextPrimary)
                         }
                         Column {
+                            val civMeta = com.example.core.SimUniqueTrees.civArchetypes[
+                                com.example.core.SimUniqueTrees.resolveCivTreeId(planet)
+                            ]
                             Text(
                                 text = when (activePhase) {
-                                    ProgressionPhase.PLANETARY_FORCES -> "Árbol · Terraformación"
-                                    ProgressionPhase.BIOLOGY -> "Árbol · Biosfera"
-                                    ProgressionPhase.SOCIETY -> "Árbol · Civilización y Cosmos"
+                                    ProgressionPhase.PLANETARY_FORCES ->
+                                        if (planet.planetFormed) "Árbol Planeta · ${SimBiomeProfiles.forType(planet.exoplanetType).title}"
+                                        else "Elige tu Planeta (Energía)"
+                                    ProgressionPhase.BIOLOGY ->
+                                        if (planet.lifeBranchId.isBlank()) "Elige tu Linaje (${SimBiomeProfiles.forType(planet.exoplanetType).title})"
+                                        else "Linaje · ${planet.lifeBranchName}"
+                                    ProgressionPhase.SOCIETY ->
+                                        "Civ. · ${civMeta?.title ?: "Civilización"}"
                                 },
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = TextPrimary,

@@ -54,7 +54,7 @@ object SimTechTree {
             effectText = "Transforma a Rocoso · 0.35 bar · 22% Agua · Libera Fase 2",
             eraLabel = "Fase 1 · Destino del Núcleo",
             minCivRank = 0,
-            planetaryEnergyCost = 22.0,
+            planetaryEnergyCost = 14.0,
             prereqIds = emptyList(),
             branchCol = 1,
             gridRow = 0,
@@ -69,7 +69,7 @@ object SimTechTree {
             effectText = "Transforma a Océano · 78% Agua · 0.55 bar · Libera Fase 2",
             eraLabel = "Fase 1 · Destino del Núcleo",
             minCivRank = 0,
-            planetaryEnergyCost = 26.0,
+            planetaryEnergyCost = 15.0,
             prereqIds = emptyList(),
             branchCol = 0,
             gridRow = 0,
@@ -84,7 +84,7 @@ object SimTechTree {
             effectText = "Transforma a Árido · 12% Oasis · +22°C · Libera Fase 2",
             eraLabel = "Fase 1 · Destino del Núcleo",
             minCivRank = 0,
-            planetaryEnergyCost = 20.0,
+            planetaryEnergyCost = 12.0,
             prereqIds = emptyList(),
             branchCol = 2,
             gridRow = 0,
@@ -99,7 +99,7 @@ object SimTechTree {
             effectText = "Transforma a Glacial · 58% Manto Hielo · -42°C · Libera Fase 2",
             eraLabel = "Fase 1 · Destino del Núcleo",
             minCivRank = 0,
-            planetaryEnergyCost = 24.0,
+            planetaryEnergyCost = 14.0,
             prereqIds = emptyList(),
             branchCol = 0,
             gridRow = 1,
@@ -114,7 +114,7 @@ object SimTechTree {
             effectText = "Transforma a Volcánico · 82% Tectónica · 1.2 bar SO₂ · +85°C",
             eraLabel = "Fase 1 · Destino del Núcleo",
             minCivRank = 0,
-            planetaryEnergyCost = 25.0,
+            planetaryEnergyCost = 15.0,
             prereqIds = emptyList(),
             branchCol = 1,
             gridRow = 1,
@@ -129,7 +129,7 @@ object SimTechTree {
             effectText = "Transforma a Super-Tierra · 1.24x Radio · 1.35 bar · +1 Luna",
             eraLabel = "Fase 1 · Destino del Núcleo",
             minCivRank = 0,
-            planetaryEnergyCost = 30.0,
+            planetaryEnergyCost = 17.0,
             prereqIds = emptyList(),
             branchCol = 2,
             gridRow = 1,
@@ -144,7 +144,7 @@ object SimTechTree {
             effectText = "Transforma a Gaseoso · Anillos · 2 Lunas · Vida de Nubes",
             eraLabel = "Fase 1 · Destino del Núcleo",
             minCivRank = 0,
-            planetaryEnergyCost = 34.0,
+            planetaryEnergyCost = 18.0,
             prereqIds = emptyList(),
             branchCol = 1,
             gridRow = 2,
@@ -1163,7 +1163,7 @@ object SimTechTree {
         )
     )
 
-    private val byId = all.associateBy { it.id }
+    private val byId = all.associateBy { it.id } + SimUniqueTrees.byId
 
     fun getById(id: String): TechNode? = byId[id]
 
@@ -1176,8 +1176,8 @@ object SimTechTree {
     val societyNodes: List<TechNode>
         get() = all.filter { it.phase == ProgressionPhase.SOCIETY }
 
-    /** Factor de ritmo lento y exigente (misma regla para jugador e IA). */
-    const val COST_MULT = 1.65
+    /** Factor equilibrado para costos mixtos Energía + Biomasa + Ciencia (misma regla jugador e IA). */
+    const val COST_MULT = 1.0
 
     fun unifiedEnergyCost(node: TechNode): Double =
         kotlin.math.ceil((node.planetaryEnergyCost + node.energyCost) * COST_MULT)
@@ -1198,52 +1198,45 @@ object SimTechTree {
     }
 
     /**
-     * Poda real estilo Hearts of Iron IV:
-     * - Oculta para siempre los 6 arquetipos planetarios descartados tras elegir uno.
-     * - Muestra solo los nodos completados + activo + disponibles ahora + 1 escalón futuro inmediato.
+     * Árboles totalmente únicos por planeta, linaje biológico y civilización:
+     * - PLANETARY_FORCES: elige 1 de 7 arquetipos (solo Energía) → despliega su árbol planetario único.
+     * - BIOLOGY: elige 1 de 2–3 linajes propios del bioma → despliega su árbol biológico único (Energía + Biomasa).
+     * - SOCIETY: despliega el árbol de civilización único derivado del linaje (Energía + Biomasa + Ciencia).
      */
-    fun visibleNodesFor(planet: PlanetData, phase: ProgressionPhase): List<TechNode> {
-        val phaseNodes = all.filter { it.phase == phase }
-        if (phase == ProgressionPhase.PLANETARY_FORCES) {
-            val formNodes = phaseNodes.filter { it.id.startsWith("form_") }
-            val chosenForm = formNodes.firstOrNull { planet.unlockedTechs.contains(it.id) }
-            val activeForm = formNodes.firstOrNull { it.id == planet.activeResearchId }
-            if (chosenForm == null) {
-                return if (activeForm != null) listOf(activeForm) else formNodes
-            }
-            val infraNodes = phaseNodes.filter { !it.id.startsWith("form_") }
-            val unlocked = planet.unlockedTechs.toSet()
-            val immediate = infraNodes.filter { n ->
-                !unlocked.contains(n.id) && (n.prereqIds.isEmpty() || n.prereqIds.all { unlocked.contains(it) })
-            }
-            val immediateIds = immediate.map { it.id }.toSet()
-            val preview = infraNodes.filter { n ->
-                !unlocked.contains(n.id) &&
-                    n.id !in immediateIds &&
-                    n.prereqIds.any { it in immediateIds || unlocked.contains(it) }
-            }
-            val keepIds = mutableSetOf(chosenForm.id)
-            infraNodes.filter { unlocked.contains(it.id) || it.id == planet.activeResearchId }.forEach { keepIds.add(it.id) }
-            immediate.forEach { keepIds.add(it.id) }
-            preview.forEach { keepIds.add(it.id) }
-            return phaseNodes.filter { it.id in keepIds }
-        }
-
+    fun visibleNodesFor(planet: PlanetData, phase: ProgressionPhase, star: StarData? = null): List<TechNode> {
         val unlocked = planet.unlockedTechs.toSet()
-        val immediate = phaseNodes.filter { n ->
-            !unlocked.contains(n.id) && (n.prereqIds.isEmpty() || n.prereqIds.all { unlocked.contains(it) })
+        return when (phase) {
+            ProgressionPhase.PLANETARY_FORCES -> {
+                val formNodes = all.filter { it.phase == ProgressionPhase.PLANETARY_FORCES && it.id.startsWith("form_") }
+                val chosenForm = formNodes.firstOrNull { unlocked.contains(it.id) }
+                    ?: if (planet.planetFormed) formNodes.firstOrNull { it.id == "form_${planet.exoplanetType.lowercase()}" } else null
+                val activeForm = formNodes.firstOrNull { it.id == planet.activeResearchId }
+                if (chosenForm == null) {
+                    return if (activeForm != null) listOf(activeForm) else formNodes
+                }
+                val biomeNodes = SimUniqueTrees.planetaryTreeFor(planet.exoplanetType)
+                listOf(chosenForm) + biomeNodes
+            }
+            ProgressionPhase.BIOLOGY -> {
+                val effectiveStar = star ?: StarData(starType = StarPreset.YELLOW.id)
+                if (planet.lifeBranchId.isBlank()) {
+                    val activeSel = planet.activeResearchId.takeIf { it.startsWith("sel_lin_") }
+                    val choices = SimUniqueTrees.lineageChoicesFor(effectiveStar, planet)
+                    return if (activeSel != null) {
+                        choices.filter { it.id == activeSel }.ifEmpty { listOfNotNull(byId[activeSel]) }
+                    } else {
+                        choices
+                    }
+                }
+                val chosenSel = byId["sel_lin_${planet.lifeBranchId}"]
+                val bioNodes = SimUniqueTrees.biologyTreeFor(planet.lifeBranchId)
+                (if (chosenSel != null) listOf(chosenSel) else emptyList()) + bioNodes
+            }
+            ProgressionPhase.SOCIETY -> {
+                val civTreeId = SimUniqueTrees.resolveCivTreeId(planet)
+                SimUniqueTrees.civilizationTreeFor(civTreeId)
+            }
         }
-        val immediateIds = immediate.map { it.id }.toSet()
-        val preview = phaseNodes.filter { n ->
-            !unlocked.contains(n.id) &&
-                n.id !in immediateIds &&
-                n.prereqIds.any { it in immediateIds || unlocked.contains(it) }
-        }
-        val keepIds = mutableSetOf<String>()
-        phaseNodes.filter { unlocked.contains(it.id) || it.id == planet.activeResearchId }.forEach { keepIds.add(it.id) }
-        immediate.forEach { keepIds.add(it.id) }
-        preview.forEach { keepIds.add(it.id) }
-        return phaseNodes.filter { it.id in keepIds }
     }
 
     fun availableForPlanet(planet: PlanetData, phase: ProgressionPhase): List<TechNode> =
@@ -1724,6 +1717,9 @@ object SimTechTree {
                 planet.ships = (planet.ships + 2).coerceAtMost(8)
             }
         }
+        if (SimUniqueTrees.byId.containsKey(node.id)) {
+            SimUniqueTrees.applyUniqueNodeEffect(state, planet, node)
+        }
 
         val msg = when (node.phase) {
             ProgressionPhase.PLANETARY_FORCES -> "Era ${state.epoch}: Fuerza planetaria «${node.name}» aplicada"
@@ -1732,7 +1728,8 @@ object SimTechTree {
         }
         SimEngine.appendPlanetEvent(planet, msg)
         SimEngine.appendGlobalEvent(state, msg)
-        state.stars.firstOrNull()?.let { SimEngine.updateArchetypeAndCivilization(state, it, planet, logEvents = false) }
+        val starForPlanet = state.stars.firstOrNull { it.id == planet.starId } ?: state.stars.firstOrNull()
+        starForPlanet?.let { SimEngine.updateArchetypeAndCivilization(state, it, planet, logEvents = false) }
         SimEngine.evaluateCodex(state)
         return true to msg
     }

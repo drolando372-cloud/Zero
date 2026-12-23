@@ -1152,15 +1152,37 @@ fun SandboxScreen(
                             softWrap = false,
                             modifier = Modifier.padding(horizontal = 6.dp)
                         )
-                        SimSpeed.entries.forEach { spd ->
-                            val active = uiState.simSpeed == spd
-                            GlassSegmentPill(
-                                label = spd.label,
-                                selected = active,
-                                accent = SolarAmber,
-                                onClick = { onSelectSpeed(spd) },
-                                horizontalPadding = 8.dp,
-                                modifier = Modifier.testTag("speed_${spd.name.lowercase()}")
+                        if (uiState.lan.isMultiplayerSession) {
+                            StatusPill(
+                                text = "1× EN VIVO · SIN PAUSAS",
+                                accent = BioEmerald,
+                                modifier = Modifier.testTag("mp_live_speed_badge")
+                            )
+                        } else {
+                            SimSpeed.entries.forEach { spd ->
+                                val active = uiState.simSpeed == spd
+                                GlassSegmentPill(
+                                    label = spd.label,
+                                    selected = active,
+                                    accent = SolarAmber,
+                                    onClick = { onSelectSpeed(spd) },
+                                    horizontalPadding = 8.dp,
+                                    modifier = Modifier.testTag("speed_${spd.name.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (uiState.lan.isMultiplayerSession && uiState.lan.players.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        uiState.lan.players.forEach { lp ->
+                            StatusPill(
+                                text = "${lp.name} · E${lp.civRank}",
+                                accent = if (lp.connected) Color(lp.colorHex) else SolarCrimson
                             )
                         }
                     }
@@ -1300,6 +1322,8 @@ fun SandboxScreen(
                     planetName = planet.name,
                     planetBiome = planetPreset.label,
                     planetClock = "${vital.clockEon} · ${vital.clockDate}",
+                    countdownSecondsRemaining = if (uiState.lan.isMultiplayerSession) uiState.lan.dilemmaSecondsRemaining else 0,
+                    countdownTotalSeconds = uiState.lan.dilemmaTotalSeconds,
                     onChoose = onResolveDilemma
                 )
             }
@@ -1351,9 +1375,9 @@ fun SandboxScreen(
             )
         }
 
-        // Diálogo de investigación completada (con pausa automática)
+        // Diálogo de investigación completada (con pausa automática en un jugador; omitido en multijugador)
         val completedNode = uiState.completedResearchNode
-        if (completedNode != null) {
+        if (completedNode != null && !uiState.lan.isMultiplayerSession) {
             BackHandler(onBack = onDismissResearchComplete)
             ResearchCompletedDialog(
                 node = completedNode,

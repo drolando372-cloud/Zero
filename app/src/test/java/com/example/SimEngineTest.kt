@@ -538,7 +538,7 @@ class SimEngineTest {
         assertEquals(ExoplanetPreset.STERILE.id, player.exoplanetType)
         assertFalse(player.planetFormed)
         assertEquals(GamePhase.PLANET_GENESIS, SimBiomeProfiles.phaseOf(player))
-        assertTrue("Debe iniciar con Energía Planetaria real", player.planetaryEnergy >= 35.0)
+        assertTrue("Debe iniciar con Energía Planetaria equilibrada", player.planetaryEnergy >= 18.0)
         assertEquals("En el sector Cúmulo Cero debe haber 7 sistemas solares", 7, world.starSystems.size)
 
         // Dilemas de Fase 1 jamás deben ser de sociedad
@@ -597,7 +597,8 @@ class SimEngineTest {
         assertFalse(player.hasRings)
         assertEquals(0, player.civRank)
 
-        // Paso 2: Activar instalaciones graduales gratuitas de Nivel 1 en Era 0
+        // Paso 2: Activar 3 instalaciones graduales Nivel 1 en Era 0 (costo mixto energético equilibrado)
+        player.planetaryEnergy = 30.0
         assertTrue(SimEngine.adjustFacilityLevel(world, player, "fac_pressurizer", 1).first)
         assertTrue(SimEngine.adjustFacilityLevel(world, player, "fac_water_seeder", 1).first)
         assertTrue(SimEngine.adjustFacilityLevel(world, player, "fac_magneto_coil", 1).first)
@@ -732,5 +733,34 @@ class SimEngineTest {
         assertTrue(rp.autoManage)
         assertEquals(expectedTrait.name, rp.speciesTraitName)
         assertEquals(7, restored.starSystems.size)
+    }
+
+    @Test
+    fun uniqueTreesAndLanBuilderWork() {
+        val rockyIds = com.example.core.SimUniqueTrees.planetaryTreeFor(ExoplanetPreset.ROCKY.id).map { it.id }.toSet()
+        val gasIds = com.example.core.SimUniqueTrees.planetaryTreeFor(ExoplanetPreset.GAS_GIANT.id).map { it.id }.toSet()
+        val volcIds = com.example.core.SimUniqueTrees.planetaryTreeFor(ExoplanetPreset.VOLCANIC.id).map { it.id }.toSet()
+        assertTrue("Árbol planetario Rocoso y Gaseoso deben ser distintos", rockyIds.intersect(gasIds).isEmpty())
+        assertTrue("Árbol planetario Volcánico y Gaseoso deben ser distintos", volcIds.intersect(gasIds).isEmpty())
+
+        val emeraldBio = com.example.core.SimUniqueTrees.biologyTreeFor("emerald_photo").map { it.id }.toSet()
+        val violetBio = com.example.core.SimUniqueTrees.biologyTreeFor("violet_silicon").map { it.id }.toSet()
+        val cryoBio = com.example.core.SimUniqueTrees.biologyTreeFor("cryo_biolum").map { it.id }.toSet()
+        assertTrue("Ramas biológicas deben ser totalmente distintas", emeraldBio.intersect(violetBio).isEmpty())
+        assertTrue("Ramas biológicas cryo y violeta deben ser distintas", cryoBio.intersect(violetBio).isEmpty())
+
+        val terralCiv = com.example.core.SimUniqueTrees.civilizationTreeFor("civ_terral_architects").map { it.id }.toSet()
+        val pelagicCiv = com.example.core.SimUniqueTrees.civilizationTreeFor("civ_pelagic_choir").map { it.id }.toSet()
+        assertTrue("Árboles de civilización deben ser distintos", terralCiv.intersect(pelagicCiv).isEmpty())
+
+        // Validar mundo multijugador 4 humanos × 4 IA cada uno = 20 planetas en 4 sistemas
+        val players = (1..4).map { idx ->
+            com.example.core.LanPlayerInfo(id = "p$idx", name = "Jugador$idx", starType = StarPreset.YELLOW.id, ready = true)
+        }
+        val (mpWorld, assigned) = com.example.core.LanWorldBuilder.buildMultiplayerWorld(players, aiPerSystem = 4)
+        assertEquals(4, assigned.size)
+        assertEquals(4, mpWorld.starSystems.size)
+        assertEquals(20, mpWorld.planets.size)
+        assertTrue("Energía planetaria por era debe estar equilibrada", mpWorld.planets.all { it.planetaryEnergyPerEra < 2.2 })
     }
 }
