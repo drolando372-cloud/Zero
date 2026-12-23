@@ -1376,13 +1376,19 @@ object SimTechTree {
         }
         val total = if (planet.activeResearchTotal > 0) planet.activeResearchTotal else durationEras(node)
         planet.activeResearchTotal = total
-        planet.activeResearchProgress += 1
+        val isAi = !planet.isPlayerControlled
+        val playerTechCount = state.planets.firstOrNull { it.isPlayerControlled }?.unlockedTechs?.size ?: 0
+        val step = if (isAi && planet.unlockedTechs.size < playerTechCount) 2 else 1
+        planet.activeResearchProgress += step
         if (planet.activeResearchProgress < total) return null
 
         planet.activeResearchId = ""
         planet.activeResearchProgress = 0
         planet.activeResearchTotal = 0
         val (_, msg) = applyNodeCompletion(state, planet, node)
+        if (planet.isPlayerControlled) {
+            state.lastPlayerCompletedTechId = node.id
+        }
         return msg
     }
 

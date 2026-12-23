@@ -1354,6 +1354,7 @@ data class WorldState(
     val fleetOrders: MutableList<FleetOrder> = mutableListOf(),
     var activeSystemId: String = "sys_1",
     var activeGalaxyId: String = "gal_1",
+    var lastPlayerCompletedTechId: String? = null,
     val history: MutableList<EpochSnapshot> = mutableListOf()
 ) {
     fun toDict(): Map<String, Any?> = linkedMapOf(

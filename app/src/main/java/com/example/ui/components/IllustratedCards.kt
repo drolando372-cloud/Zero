@@ -115,6 +115,12 @@ fun techCardDrawable(node: TechNode, planetType: String): Int = when (node.id) {
     "form_super_earth" -> R.drawable.img_card_prehistoric_fauna_1797923437470
     "form_gas_giant" -> R.drawable.img_card_cloud_city_dyson_1797969359789
     else -> when {
+        node.id.contains("dna", true) || node.id.contains("rna", true) || node.id.contains("genome", true) ||
+            node.id.contains("mitochondria", true) || node.id.contains("chemosynthesis", true) ->
+            R.drawable.img_card_dna_helix_1797992390980
+        node.id.contains("pigment", true) || node.id.contains("photo", true) || node.id.contains("stromatolite", true) ||
+            node.id.contains("violet", true) || node.id.contains("uv", true) || node.id.contains("silicon", true) ->
+            R.drawable.img_card_uv_pigment_1797992380005
         node.id.contains("dyson", true) || node.id.contains("cloud", true) || node.id.contains("aerostat", true) ||
             node.id.contains("interstellar", true) || node.id.contains("fusion", true) ->
             R.drawable.img_card_cloud_city_dyson_1797969359789

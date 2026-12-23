@@ -577,8 +577,8 @@ private fun DrawScope.drawNaturalMoons(
 ) {
     val count = planet.moonCount.coerceIn(0, 4)
     for (m in 0 until count) {
-        val ox = r * (1.32f + m * 0.18f)
-        val oy = r * (0.29f + m * 0.07f)
+        val ox = r * (1.45f + m * 0.28f)
+        val oy = r * (0.35f + m * 0.10f)
         if (!frontHalf) {
             drawOval(
                 color = Color.White.copy(alpha = 0.08f),
@@ -593,16 +593,34 @@ private fun DrawScope.drawNaturalMoons(
 
         val mx = cx + cos(ang) * ox
         val my = cy + sin(ang) * oy
-        val mr = (7.4f - m * 1.0f).coerceAtLeast(4.0f)
-        drawCircle(color = Color(0xFF334155), radius = mr, center = Offset(mx, my))
+        val mr = (r * 0.15f - m * 3.5f).coerceIn(16f, 38f)
+        drawCircle(color = Color(0xFF1E293B), radius = mr, center = Offset(mx, my))
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(Color(0xFFE2E8F0), Color(0xFF94A3B8), Color.Transparent),
-                center = Offset(mx - mr * 0.32f, my - mr * 0.25f),
+                listOf(Color(0xFFF1F5F9), Color(0xFF94A3B8), Color(0xFF334155), Color(0xFF0F172A)),
+                center = Offset(mx - mr * 0.35f, my - mr * 0.28f),
                 radius = mr * 1.35f
             ),
             radius = mr,
             center = Offset(mx, my)
+        )
+        // Cráteres lunares estilizados
+        drawCircle(
+            color = Color(0xFF64748B).copy(alpha = 0.5f),
+            radius = mr * 0.22f,
+            center = Offset(mx - mr * 0.15f, my - mr * 0.10f)
+        )
+        drawCircle(
+            color = Color(0xFF475569).copy(alpha = 0.45f),
+            radius = mr * 0.16f,
+            center = Offset(mx + mr * 0.20f, my + mr * 0.22f)
+        )
+        // Resplandor de borde tenue
+        drawCircle(
+            color = Color.White.copy(alpha = 0.30f),
+            radius = mr,
+            center = Offset(mx, my),
+            style = Stroke(width = 1.0f)
         )
     }
 }

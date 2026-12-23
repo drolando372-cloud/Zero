@@ -185,10 +185,13 @@ object PlanetAudioEngine {
                 tones.add(ActiveTone(freq = 329.63, freqEnd = 392.0, durationSec = 0.44, gain = 0.11, timbre = 2))
             }
             PlanetSfx.METEOR -> {
-                tones.add(ActiveTone(freq = 180.0, freqEnd = 68.0, durationSec = 0.56, gain = 0.18, timbre = 2))
+                tones.add(ActiveTone(freq = 240.0, freqEnd = 45.0, durationSec = 0.85, gain = 0.22, timbre = 2))
+                tones.add(ActiveTone(freq = 110.0, freqEnd = 38.0, durationSec = 0.95, gain = 0.20, timbre = 0))
+                tones.add(ActiveTone(freq = 55.0, freqEnd = 28.0, durationSec = 1.10, gain = 0.18, timbre = 2))
             }
             PlanetSfx.TECTONIC -> {
-                tones.add(ActiveTone(freq = 130.81, freqEnd = 78.0, durationSec = 0.52, gain = 0.17, timbre = 2))
+                tones.add(ActiveTone(freq = 98.0, freqEnd = 40.0, durationSec = 0.90, gain = 0.20, timbre = 2))
+                tones.add(ActiveTone(freq = 65.4, freqEnd = 32.7, durationSec = 1.15, gain = 0.22, timbre = 2))
             }
             PlanetSfx.SEED -> {
                 listOf(392.0, 493.88, 587.33, 783.99).forEachIndexed { idx, f ->

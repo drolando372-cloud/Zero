@@ -350,9 +350,10 @@ object SimEngine {
             StarPreset.OFF.id -> 0.80
             else -> 1.0
         }
-        planet.planetaryEnergyPerEra = (2.6 * starEnergyMult + (planet.tectonics / 80.0)) * (speciesTrait?.energyMult ?: 1.0)
+        val maxPlanetaryEnergy = 12000.0 + (planet.civRank * 6000.0) + (planet.tectonics * 80.0)
+        planet.planetaryEnergyPerEra = (3.5 * starEnergyMult + (planet.tectonics / 60.0)) * (speciesTrait?.energyMult ?: 1.0)
         if (logEvents) {
-            planet.planetaryEnergy = (planet.planetaryEnergy + planet.planetaryEnergyPerEra).coerceAtMost(500.0)
+            planet.planetaryEnergy = (planet.planetaryEnergy + planet.planetaryEnergyPerEra).coerceAtMost(maxPlanetaryEnergy)
         }
 
         // Estabilidad y unidad social dependen del entorno y los rasgos
@@ -2037,7 +2038,7 @@ object SimEngine {
             val bioCost = def.biomassCostForLevel(next)
             val culCost = def.cultureCostForLevel(next)
             val availCulture = maxOf(planet.culture, planet.sciencePoints)
-            // En Fase 1 (antes de tener Biomasa), Nivel 1 se paga con Energía Planetaria real (no es gratis)
+            // Permitir pagar con Energía si no hay suficiente Biomasa (conversión de energía térmica/geotérmica)
             if (planet.civRank == 0 && next == 1) {
                 val eCost = 10.0
                 if (planet.planetaryEnergy + 0.001 < eCost) {
@@ -2045,14 +2046,18 @@ object SimEngine {
                 }
                 planet.planetaryEnergy = (planet.planetaryEnergy - eCost).coerceAtLeast(0.0)
             } else {
-                if (planet.biomass + 0.001 < bioCost) {
-                    return false to "Necesitas ${SimFormat.compact(bioCost)} Biomasa"
+                val eEquiv = bioCost * 0.75
+                if (planet.biomass + 0.001 >= bioCost) {
+                    planet.biomass = (planet.biomass - bioCost).coerceAtLeast(0.0)
+                } else if (planet.energy + 0.001 >= eEquiv) {
+                    planet.spendUnifiedEnergy(eEquiv)
+                } else {
+                    return false to "Necesitas ${SimFormat.compact(bioCost)} Biomasa o ${SimFormat.compact(eEquiv)} Energía"
                 }
-                if (culCost > 0 && availCulture + 0.001 < culCost) {
-                    return false to "Necesitas ${SimFormat.compact(culCost)} Cultura"
-                }
-                planet.biomass = (planet.biomass - bioCost).coerceAtLeast(0.0)
                 if (culCost > 0) {
+                    if (availCulture + 0.001 < culCost) {
+                        return false to "Necesitas ${SimFormat.compact(culCost)} Cultura"
+                    }
                     val rem = (availCulture - culCost).coerceAtLeast(0.0)
                     planet.culture = rem
                     planet.sciencePoints = rem

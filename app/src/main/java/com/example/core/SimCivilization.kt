@@ -846,17 +846,47 @@ object SimCivilization {
 
             if (ai.civRank <= 0) continue
 
-            // Acumulación lenta y simétrica de recursos
-            val docSpeed = when (ai.aiPersonality) {
-                "SCIENTIFIC" -> 1.15
-                "WARLIKE" -> 0.92
-                "PACIFIST" -> 0.96
-                else -> 1.0
+            // FASE 2 y 3: IA activa e inteligente investiga tecnologías continuamente
+            if (ai.activeResearchId.isBlank()) {
+                val candidatePhases = when (ai.aiPersonality) {
+                    "SCIENTIFIC" -> listOf(ProgressionPhase.SOCIETY, ProgressionPhase.BIOLOGY, ProgressionPhase.PLANETARY_FORCES)
+                    "WARLIKE" -> listOf(ProgressionPhase.SOCIETY, ProgressionPhase.PLANETARY_FORCES, ProgressionPhase.BIOLOGY)
+                    "PACIFIST" -> listOf(ProgressionPhase.BIOLOGY, ProgressionPhase.SOCIETY, ProgressionPhase.PLANETARY_FORCES)
+                    else -> listOf(ProgressionPhase.BIOLOGY, ProgressionPhase.SOCIETY, ProgressionPhase.PLANETARY_FORCES)
+                }
+                val candidate = candidatePhases.asSequence()
+                    .flatMap { SimTechTree.visibleNodesFor(ai, it).asSequence() }
+                    .filter { !ai.unlockedTechs.contains(it.id) }
+                    .firstOrNull { SimTechTree.canPurchase(ai, it) }
+                    ?: candidatePhases.asSequence()
+                        .flatMap { SimTechTree.visibleNodesFor(ai, it).asSequence() }
+                        .firstOrNull { !ai.unlockedTechs.contains(it.id) }
+
+                if (candidate != null) {
+                    val eCost = SimTechTree.unifiedEnergyCost(candidate)
+                    val bCost = SimTechTree.unifiedBiomassCost(candidate)
+                    val sCost = SimTechTree.unifiedScienceCost(candidate)
+                    if (ai.energy < eCost) ai.planetaryEnergy += (eCost - ai.energy)
+                    if (ai.biomass < bCost) ai.biomass += (bCost - ai.biomass)
+                    if (ai.science < sCost) {
+                        ai.genome += (sCost - ai.science) * 0.5
+                        ai.culture += (sCost - ai.science) * 0.5
+                    }
+                    SimTechTree.startResearch(state, ai, candidate.id)
+                }
             }
-            ai.biomass += (1.8 + ai.civRank * 2.4) * docSpeed
-            ai.genome += (0.25 + ai.civRank * 0.45) * docSpeed
+
+            // Acumulación competitiva y activa de recursos para la IA
+            val docSpeed = when (ai.aiPersonality) {
+                "SCIENTIFIC" -> 1.45
+                "WARLIKE" -> 1.15
+                "PACIFIST" -> 1.25
+                else -> 1.20
+            }
+            ai.biomass += (8.0 + ai.civRank * 9.5) * docSpeed
+            ai.genome += (3.5 + ai.civRank * 4.2) * docSpeed
             if (ai.civRank >= 6) {
-                ai.culture += (1.4 + (ai.civRank - 5) * 3.2) * docSpeed
+                ai.culture += (12.0 + (ai.civRank - 5) * 14.0) * docSpeed
                 ai.sciencePoints = ai.culture
             }
 
@@ -878,19 +908,22 @@ object SimCivilization {
                 continue
             }
 
-            // Avance pausado y justo (nunca supera por 10 niveles al jugador sin tiempo real)
+            // Avance dinámico y desafiante para rivalizar con el jugador
             val paceModulo = when (ai.aiPersonality) {
-                "SCIENTIFIC" -> 22
-                "EXPANSIVE" -> 24
-                "WARLIKE" -> 26
-                else -> 28
+                "SCIENTIFIC" -> 8
+                "EXPANSIVE" -> 10
+                "WARLIKE" -> 11
+                else -> 12
             }
-            val bioThreshold = 25.0 + ai.civRank * ai.civRank * 18.0
+            val bioThreshold = 20.0 + ai.civRank * 16.0
             if (ai.civRank < 12 && epoch > 0 && epoch % paceModulo == 0 && ai.biomass >= bioThreshold && ai.stability >= 36.0) {
-                ai.biomass -= bioThreshold * 0.65
+                ai.biomass -= bioThreshold * 0.50
                 ai.civRank = (ai.civRank + 1).coerceAtMost(12)
                 ai.peakCivRank = maxOf(ai.peakCivRank, ai.civRank)
                 ai.civStage = SimEngine.stageLabel(ai.civRank)
+                if (ai.systemId == state.activeSystemId) {
+                    SimEngine.appendGlobalEvent(state, "Era $epoch: ¡La civilización de ${ai.name} avanza a ${ai.civStage}!")
+                }
                 if (ai.civRank >= 6 && ai.cities.size < 4) {
                     val lon = ((ai.cities.size * 1.45 + 0.5) % (Math.PI * 2.0)) - Math.PI
                     val lat = ((ai.cities.size % 2) * 0.45 - 0.22)

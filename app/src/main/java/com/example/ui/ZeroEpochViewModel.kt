@@ -27,6 +27,7 @@ import com.example.core.TestSuiteReport
 import com.example.core.WeaponType
 import com.example.core.WeatherState
 import com.example.core.WorldState
+import com.example.core.TechNode
 import com.example.ui.components.PlanetVfxType
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -39,7 +40,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+
+data class SaveSlotInfo(
+    val slot: Int,
+    val exists: Boolean,
+    val planetName: String = "",
+    val epoch: Int = 0,
+    val civRank: Int = 0,
+    val civStage: String = "",
+    val timestamp: String = "",
+    val summary: String = ""
+)
 
 enum class AppTab {
     SANDBOX,
@@ -127,6 +141,11 @@ data class ZeroEpochUiState(
     val eclipseFlashTick: Int = 0,
     val vfxType: PlanetVfxType = PlanetVfxType.NONE,
     val vfxTick: Int = 0,
+    val completedResearchNode: TechNode? = null,
+    val showSaveLoadDialog: Boolean = false,
+    val isSaveDialogMode: Boolean = true,
+    val saveSlots: List<SaveSlotInfo> = emptyList(),
+    val showEventsHistoryDialog: Boolean = false,
     val revision: Int = 0
 ) {
     val isStarSelected: Boolean
@@ -532,6 +551,8 @@ class ZeroEpochViewModel : ViewModel() {
         val prevRank = cur.playerHomePlanet?.civRank ?: 0
         var newRank = prevRank
 
+        var completedTechNode: TechNode? = null
+
         _uiState.update { current ->
             val world = current.world
             val samples = current.telemetry.toMutableList()
@@ -543,6 +564,14 @@ class ZeroEpochViewModel : ViewModel() {
                 val (_, banner) = SimEngine.advanceEpoch(world, 1.0)
                 if (banner != null) latestBanner = banner
                 samples.add(SimTestRunner.captureSample(world, focusId))
+
+                // Verificar si se completó una tecnología del jugador
+                val cId = world.lastPlayerCompletedTechId
+                if (cId != null) {
+                    world.lastPlayerCompletedTechId = null
+                    completedTechNode = SimTechTree.getById(cId)
+                    break
+                }
 
                 // AISLAMIENTO ESTRICTO IA: jamás leer ni disparar decisiones de planetas controlados por la IA
                 val playerWithPending = world.planets.firstOrNull {
@@ -562,7 +591,7 @@ class ZeroEpochViewModel : ViewModel() {
             if (playerHome != null) {
                 newRank = playerHome.civRank
             }
-            val nextSpeed = if (triggeredDilemma != null) SimSpeed.PAUSE else current.simSpeed
+            val nextSpeed = if (triggeredDilemma != null || completedTechNode != null) SimSpeed.PAUSE else current.simSpeed
             val activeFocus = dilemmaTargetPlanetId?.let { id -> world.planets.firstOrNull { it.id == id } } ?: focusPlanet
             val weather = if (activeFocus != null) refreshWeather(world, activeFocus, speed = nextSpeed) else current.weather
             val trimmed = if (samples.size > 80) samples.takeLast(80) else samples
@@ -585,6 +614,7 @@ class ZeroEpochViewModel : ViewModel() {
                 codex = codex,
                 weather = weather,
                 activeDilemma = triggeredDilemma ?: current.activeDilemma,
+                completedResearchNode = completedTechNode ?: current.completedResearchNode,
                 simSpeed = nextSpeed,
                 meteorPlanetId = if (incidentVfx == PlanetVfxType.METEOR) focusId else current.meteorPlanetId,
                 meteorTick = if (incidentVfx == PlanetVfxType.METEOR) current.meteorTick + 1 else current.meteorTick,
@@ -594,17 +624,55 @@ class ZeroEpochViewModel : ViewModel() {
             )
         }
 
-        if (triggeredDilemma != null) {
+        val dilemmaCondition = triggeredDilemma?.targetCondition ?: ""
+        val incidentText = buildString {
+            if (triggeredDilemma != null) {
+                append(triggeredDilemma?.title ?: "")
+                append(' ')
+                append(triggeredDilemma?.narrative ?: "")
+            }
+            if (latestBanner != null) {
+                append(' ')
+                append(latestBanner)
+            }
+        }
+        val playIncidentSfx = {
+            when {
+                dilemmaCondition == "METEOR" ||
+                    incidentText.contains("Meteorito", true) || incidentText.contains("Asteroide", true) ||
+                    incidentText.contains("cráter", true) || incidentText.contains("impacto", true) ||
+                    incidentText.contains("bomba", true) || incidentText.contains("misiles", true) ->
+                    PlanetAudioEngine.playSfx(PlanetSfx.METEOR)
+                dilemmaCondition == "TECTONIC" ||
+                    incidentText.contains("tectón", true) || incidentText.contains("placa", true) ||
+                    incidentText.contains("volcán", true) || incidentText.contains("Supervolcán", true) ||
+                    incidentText.contains("Falla", true) || incidentText.contains("sismo", true) ||
+                    incidentText.contains("terremoto", true) ->
+                    PlanetAudioEngine.playSfx(PlanetSfx.TECTONIC)
+                incidentText.contains("GUERRA", true) ->
+                    PlanetAudioEngine.playSfx(PlanetSfx.WAR_SIREN)
+                else -> Unit
+            }
+        }
+
+        if (completedTechNode != null) {
+            speedBeforeDilemma = cur.simSpeed
+            simLoopJob?.cancel()
+            PlanetAudioEngine.playSfx(PlanetSfx.STAGE_UP)
+            showEventBanner("¡Investigación Completada: ${completedTechNode?.name}!", 7500L)
+        } else if (triggeredDilemma != null) {
             speedBeforeDilemma = cur.simSpeed
             simLoopJob?.cancel()
             PlanetAudioEngine.playSfx(PlanetSfx.DILEMMA)
-            showEventBanner("Transmisión crítica: ${triggeredDilemma?.title}")
+            playIncidentSfx()
+            showEventBanner("Transmisión crítica: ${triggeredDilemma?.title}", 7500L)
         } else {
             when {
                 newRank > prevRank -> PlanetAudioEngine.playSfx(PlanetSfx.STAGE_UP)
                 newRank < prevRank -> PlanetAudioEngine.playSfx(PlanetSfx.COLLAPSE)
             }
-            latestBanner?.let { showEventBanner(it) }
+            playIncidentSfx()
+            latestBanner?.let { showEventBanner(it, 6500L) }
         }
     }
 
@@ -1119,39 +1187,104 @@ class ZeroEpochViewModel : ViewModel() {
         showEventBanner("¡Nueva estrella colonizada: Sistema ${newWorld.systemIndex} (${starPreset.label})!")
     }
 
-    fun showEventBanner(text: String) {
+    fun showEventBanner(text: String, durationMs: Long = 6500L) {
         bannerJob?.cancel()
         _uiState.update { it.copy(eventBanner = text) }
         bannerJob = viewModelScope.launch {
-            delay(3200L)
+            delay(durationMs)
             _uiState.update { it.copy(eventBanner = null) }
         }
     }
 
-    fun refreshSavedFlag(context: Context) {
-        _uiState.update { it.copy(hasSavedFile = saveFile(context).exists()) }
+    private fun slotFile(context: Context, slot: Int): File =
+        File(context.filesDir, "sandbox_save_slot_$slot.json")
+
+    fun getSlotInfo(context: Context, slot: Int): SaveSlotInfo {
+        val file = slotFile(context, slot)
+        val targetFile = if (!file.exists() && slot == 1 && saveFile(context).exists()) saveFile(context) else file
+        if (!targetFile.exists()) {
+            return SaveSlotInfo(slot = slot, exists = false, summary = "Ranura $slot vacía")
+        }
+        return runCatching {
+            val json = targetFile.readText(Charsets.UTF_8)
+            val state = WorldState.fromJson(json)
+            val p = state.planets.firstOrNull { it.isPlayerControlled } ?: state.planets.firstOrNull()
+            val time = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(targetFile.lastModified()))
+            val pName = p?.name ?: "Planeta"
+            val stage = p?.civStage ?: "Estéril"
+            val rank = p?.civRank ?: 0
+            val summary = "$pName · Era ${state.epoch} · $stage (Etapa $rank/12)"
+            SaveSlotInfo(
+                slot = slot,
+                exists = true,
+                planetName = pName,
+                epoch = state.epoch,
+                civRank = rank,
+                civStage = stage,
+                timestamp = time,
+                summary = summary
+            )
+        }.getOrElse {
+            SaveSlotInfo(slot = slot, exists = true, summary = "Partida guardada", timestamp = "Archivo válido")
+        }
     }
 
-    fun saveWorldJson(context: Context) {
+    fun refreshSavedFlag(context: Context) {
+        refreshSaveSlots(context)
+    }
+
+    fun refreshSaveSlots(context: Context) {
+        val slots = (1..3).map { getSlotInfo(context, it) }
+        _uiState.update { it.copy(saveSlots = slots, hasSavedFile = slots.any { s -> s.exists }) }
+    }
+
+    fun openSaveLoadDialog(isSaveMode: Boolean, context: Context) {
+        refreshSaveSlots(context)
+        _uiState.update { it.copy(showSaveLoadDialog = true, isSaveDialogMode = isSaveMode) }
+    }
+
+    fun dismissSaveLoadDialog() {
+        _uiState.update { it.copy(showSaveLoadDialog = false) }
+    }
+
+    fun dismissResearchComplete() {
+        _uiState.update { it.copy(completedResearchNode = null) }
+    }
+
+    fun openEventsHistoryDialog() {
+        _uiState.update { it.copy(showEventsHistoryDialog = true) }
+    }
+
+    fun dismissEventsHistoryDialog() {
+        _uiState.update { it.copy(showEventsHistoryDialog = false) }
+    }
+
+    fun saveToSlot(context: Context, slot: Int) {
         runCatching {
             val json = _uiState.value.world.toJson()
-            saveFile(context).writeText(json, Charsets.UTF_8)
+            val file = slotFile(context, slot)
+            file.writeText(json, Charsets.UTF_8)
+            if (slot == 1) {
+                saveFile(context).writeText(json, Charsets.UTF_8)
+            }
             PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
-            _uiState.update { it.copy(hasSavedFile = true) }
-            emitMessage("Partida guardada (${json.length} bytes)")
+            refreshSaveSlots(context)
+            emitMessage("Partida guardada en Ranura $slot")
+            showEventBanner("¡Partida guardada con éxito en Ranura $slot!", 5000L)
         }.onFailure { err ->
             emitMessage("Error al guardar: ${err.message ?: "desconocido"}")
         }
     }
 
-    fun loadWorldJson(context: Context) {
+    fun loadFromSlot(context: Context, slot: Int) {
         runCatching {
-            val file = saveFile(context)
-            if (!file.exists()) {
-                emitMessage("Aún no existe partida guardada")
+            val file = slotFile(context, slot)
+            val targetFile = if (!file.exists() && slot == 1 && saveFile(context).exists()) saveFile(context) else file
+            if (!targetFile.exists()) {
+                emitMessage("Ranura $slot vacía")
                 return
             }
-            val json = file.readText(Charsets.UTF_8)
+            val json = targetFile.readText(Charsets.UTF_8)
             val restored = WorldState.fromJson(json)
             if (restored.stars.isEmpty() || restored.planets.isEmpty()) {
                 throw IllegalStateException("Guardado incompleto")
@@ -1173,15 +1306,36 @@ class ZeroEpochViewModel : ViewModel() {
                     telemetry = listOf(SimTestRunner.captureSample(restored, firstPlanet.id)),
                     codex = SimEngine.evaluateCodex(restored),
                     hasSavedFile = true,
+                    showSaveLoadDialog = false,
                     revision = current.revision + 1
                 )
             }
             simLoopJob?.cancel()
+            refreshSaveSlots(context)
             PlanetAudioEngine.playSfx(PlanetSfx.STAGE_UP)
-            showEventBanner(String.format(Locale.US, "Partida cargada · Era %d", restored.epoch))
+            showEventBanner(String.format(Locale.US, "Ranura %d cargada · Era %d", slot, restored.epoch), 6000L)
         }.onFailure { err ->
             emitMessage("Error al cargar: ${err.message ?: "JSON inválido"}")
         }
+    }
+
+    fun deleteSlot(context: Context, slot: Int) {
+        val file = slotFile(context, slot)
+        if (file.exists()) file.delete()
+        if (slot == 1) {
+            val legacy = saveFile(context)
+            if (legacy.exists()) legacy.delete()
+        }
+        refreshSaveSlots(context)
+        emitMessage("Ranura $slot eliminada")
+    }
+
+    fun saveWorldJson(context: Context) {
+        saveToSlot(context, 1)
+    }
+
+    fun loadWorldJson(context: Context) {
+        loadFromSlot(context, 1)
     }
 
     private fun saveFile(context: Context): File = File(context.filesDir, "sandbox_save.json")

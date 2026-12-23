@@ -203,7 +203,15 @@ private fun TabContent(
                         viewModel.launchInterstellarSystem(star, preset, size, moons, rings, mag)
                     },
                     onSave = { viewModel.saveWorldJson(context) },
-                    onLoad = { viewModel.loadWorldJson(context) }
+                    onLoad = { viewModel.loadWorldJson(context) },
+                    onDismissResearchComplete = { viewModel.dismissResearchComplete() },
+                    onOpenSaveLoadDialog = { isSave -> viewModel.openSaveLoadDialog(isSave, context) },
+                    onDismissSaveLoadDialog = { viewModel.dismissSaveLoadDialog() },
+                    onSaveToSlot = { slot -> viewModel.saveToSlot(context, slot) },
+                    onLoadFromSlot = { slot -> viewModel.loadFromSlot(context, slot) },
+                    onDeleteSlot = { slot -> viewModel.deleteSlot(context, slot) },
+                    onOpenEventsHistory = { viewModel.openEventsHistoryDialog() },
+                    onDismissEventsHistory = { viewModel.dismissEventsHistoryDialog() }
                 )
             )
 

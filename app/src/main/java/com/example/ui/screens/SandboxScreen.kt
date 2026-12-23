@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Public
@@ -112,11 +113,14 @@ import com.example.ui.components.CivilizationTab
 import com.example.ui.components.DilemmaOverlay
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassSegmentPill
+import com.example.ui.components.EventsHistoryDialog
 import com.example.ui.components.HabitabilitySummaryPanel
 import com.example.ui.components.IntroTutorialOverlay
 import com.example.ui.components.LifeBranchDialog
 import com.example.ui.components.OutcomeTransmissionDialog
 import com.example.ui.components.PlanetFocusCanvas
+import com.example.ui.components.ResearchCompletedDialog
+import com.example.ui.components.SaveLoadSlotsDialog
 import com.example.ui.components.SolarSystemCanvas
 import com.example.ui.components.SpeciesIllustratedCard
 import com.example.ui.components.StatusPill
@@ -193,7 +197,15 @@ data class SandboxActions(
     val onDismissInterstellar: () -> Unit = {},
     val onLaunchInterstellar: (StarPreset, ExoplanetPreset, PlanetSizePreset, Int, Boolean, MagneticPreset) -> Unit = { _, _, _, _, _, _ -> },
     val onSave: () -> Unit = {},
-    val onLoad: () -> Unit = {}
+    val onLoad: () -> Unit = {},
+    val onDismissResearchComplete: () -> Unit = {},
+    val onOpenSaveLoadDialog: (Boolean) -> Unit = {},
+    val onDismissSaveLoadDialog: () -> Unit = {},
+    val onSaveToSlot: (Int) -> Unit = {},
+    val onLoadFromSlot: (Int) -> Unit = {},
+    val onDeleteSlot: (Int) -> Unit = {},
+    val onOpenEventsHistory: () -> Unit = {},
+    val onDismissEventsHistory: () -> Unit = {}
 )
 
 @Composable
@@ -256,6 +268,14 @@ fun SandboxScreen(
     val onLaunchInterstellar = actions.onLaunchInterstellar
     val onSave = actions.onSave
     val onLoad = actions.onLoad
+    val onDismissResearchComplete = actions.onDismissResearchComplete
+    val onOpenSaveLoadDialog = actions.onOpenSaveLoadDialog
+    val onDismissSaveLoadDialog = actions.onDismissSaveLoadDialog
+    val onSaveToSlot = actions.onSaveToSlot
+    val onLoadFromSlot = actions.onLoadFromSlot
+    val onDeleteSlot = actions.onDeleteSlot
+    val onOpenEventsHistory = actions.onOpenEventsHistory
+    val onDismissEventsHistory = actions.onDismissEventsHistory
     val star = uiState.world.stars.firstOrNull() ?: StarData()
     val planet = uiState.selectedPlanet ?: uiState.world.planets.firstOrNull() ?: PlanetData()
     val playerHome = uiState.playerHomePlanet ?: planet
@@ -531,10 +551,13 @@ fun SandboxScreen(
                                 modifier = Modifier.size(17.dp)
                             )
                         }
-                        IconButton(onClick = onSave, modifier = Modifier.testTag("sandbox_save_button")) {
+                        IconButton(onClick = onOpenEventsHistory, modifier = Modifier.testTag("events_history_button")) {
+                            Icon(Icons.Filled.History, contentDescription = "Registro de eventos", tint = BioEmerald, modifier = Modifier.size(17.dp))
+                        }
+                        IconButton(onClick = { onOpenSaveLoadDialog(true) }, modifier = Modifier.testTag("sandbox_save_button")) {
                             Icon(Icons.Filled.Save, contentDescription = "Guardar partida", tint = OrbitalCyan, modifier = Modifier.size(17.dp))
                         }
-                        IconButton(onClick = onLoad, modifier = Modifier.testTag("sandbox_load_button")) {
+                        IconButton(onClick = { onOpenSaveLoadDialog(false) }, modifier = Modifier.testTag("sandbox_load_button")) {
                             Icon(Icons.Filled.Download, contentDescription = "Cargar partida", tint = SolarAmber, modifier = Modifier.size(17.dp))
                         }
                         IconButton(onClick = onOpenTutorial, modifier = Modifier.testTag("help_tutorial_button")) {
@@ -583,16 +606,19 @@ fun SandboxScreen(
                     GlassPanel(
                         shape = RoundedCornerShape(14.dp),
                         accentBorder = bannerColor.copy(alpha = 0.78f),
-                        strong = true
+                        strong = true,
+                        modifier = Modifier
+                            .clickable(onClick = onOpenEventsHistory)
+                            .testTag("event_banner_clickable")
                     ) {
                         Text(
-                            text = text,
+                            text = "$text · Ver historial",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = bannerColor,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
-                                .widthIn(max = 340.dp)
+                                .widthIn(max = 360.dp)
                                 .padding(horizontal = 12.dp, vertical = 7.dp)
                         )
                     }
@@ -1322,6 +1348,46 @@ fun SandboxScreen(
                 onSelectStep = onSelectTutorialStep,
                 onNext = onNextTutorialStep,
                 onDismiss = onDismissTutorial
+            )
+        }
+
+        // Diálogo de investigación completada (con pausa automática)
+        val completedNode = uiState.completedResearchNode
+        if (completedNode != null) {
+            BackHandler(onBack = onDismissResearchComplete)
+            ResearchCompletedDialog(
+                node = completedNode,
+                planetType = planet.exoplanetType,
+                onOpenTree = {
+                    onDismissResearchComplete()
+                    if (gameAct == GameAct.TERRAFORMING) onOpenBioTree() else onOpenCivTree()
+                },
+                onDismiss = onDismissResearchComplete
+            )
+        }
+
+        // Gestor de 3 ranuras de guardado local
+        if (uiState.showSaveLoadDialog) {
+            BackHandler(onBack = onDismissSaveLoadDialog)
+            SaveLoadSlotsDialog(
+                isSaveMode = uiState.isSaveDialogMode,
+                slots = uiState.saveSlots,
+                onSaveToSlot = onSaveToSlot,
+                onLoadFromSlot = onLoadFromSlot,
+                onDeleteSlot = onDeleteSlot,
+                onDismiss = onDismissSaveLoadDialog
+            )
+        }
+
+        // Registro de eventos cósmicos y globales
+        if (uiState.showEventsHistoryDialog) {
+            BackHandler(onBack = onDismissEventsHistory)
+            val combinedEvents = remember(uiState.revision, uiState.world.globalLog.size, planet.events.size) {
+                (uiState.world.globalLog + planet.events).distinct()
+            }
+            EventsHistoryDialog(
+                events = combinedEvents,
+                onDismiss = onDismissEventsHistory
             )
         }
     }

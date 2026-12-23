@@ -116,6 +116,8 @@ fun LifeBranchDialog(
                 val bioBonus = String.format(Locale.US, "×%.2f Biomasa", branch.biomassMult)
                 val culBonus = String.format(Locale.US, "×%.2f Cultura", branch.scienceMult)
                 val bgDrawable = when {
+                    branch.id.contains("violet") || branch.id.contains("silicon") || branch.id.contains("uv") ->
+                        R.drawable.img_card_uv_pigment_1797992380005
                     branch.id.contains("pelagic") || branch.id.contains("coral") || branch.id.contains("cryo") || planetType == ExoplanetPreset.OCEAN.id || planetType == ExoplanetPreset.ICE.id ->
                         R.drawable.img_card_algae_reef_1797923437820
                     branch.id.contains("basalt") || branch.id.contains("thermal") || planetType == ExoplanetPreset.VOLCANIC.id ->
