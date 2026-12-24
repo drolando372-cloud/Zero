@@ -59,7 +59,7 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
 /**
- * Panel militar estilo Stellaris:
+ * Panel militar táctico:
  * - Astillero con las 4 clases de nave (Corbeta, Destructor, Crucero, Acorazado)
  * - Cuartel con los 3 tipos de ejército (Asalto, Blindados/Mechas, Élite de Linaje)
  * - Baterías defensivas planetarias y estado de fortificación

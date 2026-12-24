@@ -5,7 +5,7 @@ import kotlin.math.min
 import kotlin.random.Random
 
 /**
- * Motor militar estilo Stellaris:
+ * Motor militar táctico:
  * - 4 clases de nave (Corbeta, Destructor, Crucero, Acorazado) con Escudos -> Blindaje -> Casco,
  *   evasión, defensa puntual anti-misiles y bombardeo orbital.
  * - 3 tipos de ejército (Infantería de Asalto, Blindados/Mechas, Élite de Linaje) que pueden
@@ -24,17 +24,23 @@ object SimMilitary {
 
     fun recalcFleetStats(fleet: BattleFleet, refillToMax: Boolean = false) {
         val newMaxShield = fleet.corvettes * ShipClass.CORVETTE.shield +
+            fleet.collectors * ShipClass.COLLECTOR.shield +
             fleet.destroyers * ShipClass.DESTROYER.shield +
             fleet.cruisers * ShipClass.CRUISER.shield +
-            fleet.battleships * ShipClass.BATTLESHIP.shield
+            fleet.battleships * ShipClass.BATTLESHIP.shield +
+            fleet.colossals * ShipClass.COLOSSAL.shield
         val newMaxArmor = fleet.corvettes * ShipClass.CORVETTE.armor +
+            fleet.collectors * ShipClass.COLLECTOR.armor +
             fleet.destroyers * ShipClass.DESTROYER.armor +
             fleet.cruisers * ShipClass.CRUISER.armor +
-            fleet.battleships * ShipClass.BATTLESHIP.armor
+            fleet.battleships * ShipClass.BATTLESHIP.armor +
+            fleet.colossals * ShipClass.COLOSSAL.armor
         val newMaxHull = fleet.corvettes * ShipClass.CORVETTE.hull +
+            fleet.collectors * ShipClass.COLLECTOR.hull +
             fleet.destroyers * ShipClass.DESTROYER.hull +
             fleet.cruisers * ShipClass.CRUISER.hull +
-            fleet.battleships * ShipClass.BATTLESHIP.hull
+            fleet.battleships * ShipClass.BATTLESHIP.hull +
+            fleet.colossals * ShipClass.COLOSSAL.hull
 
         val shieldDelta = max(0.0, newMaxShield - fleet.maxShields)
         val armorDelta = max(0.0, newMaxArmor - fleet.maxArmor)
@@ -109,9 +115,11 @@ object SimMilitary {
 
         when (shipClass) {
             ShipClass.CORVETTE -> fleet.corvettes += qty
+            ShipClass.COLLECTOR -> fleet.collectors += qty
             ShipClass.DESTROYER -> fleet.destroyers += qty
             ShipClass.CRUISER -> fleet.cruisers += qty
             ShipClass.BATTLESHIP -> fleet.battleships += qty
+            ShipClass.COLOSSAL -> fleet.colossals += qty
         }
         recalcFleetStats(fleet, refillToMax = false)
         syncLegacyCombatFleetCount(world, owner)

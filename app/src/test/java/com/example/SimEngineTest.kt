@@ -661,7 +661,7 @@ class SimEngineTest {
 
     @Test
     fun unifiedOverhaulTurnResearchPruning7SystemsAndAutoManageWork() {
-        // 1. Cero colisiones de coordenadas (branchCol, gridRow) por fase del árbol HOI4
+        // 1. Cero colisiones de coordenadas (branchCol, gridRow) por fase del árbol tecnológico
         ProgressionPhase.entries.forEach { phase ->
             val nodes = SimTechTree.all.filter { it.phase == phase }
             val coords = nodes.map { it.branchCol to it.gridRow }
@@ -903,7 +903,7 @@ class SimEngineTest {
     }
 
     @Test
-    fun testStellarisMilitarySystemAndSerialization() {
+    fun testTacticalMilitarySystemAndSerialization() {
         val world = SimEngine.createGenesisWorld(
             starPreset = StarPreset.YELLOW,
             firstPlanetPreset = ExoplanetPreset.ROCKY,

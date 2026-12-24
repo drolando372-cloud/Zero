@@ -10,7 +10,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Motor determinista Zero-Epoch (Fase 5: Evolución profunda de 13 etapas, ritmo pausado,
+ * Motor determinista de Astra Imperium (Evolución profunda de 13 etapas, ritmo pausado,
  * dilemas interactivos, rasgos únicos por estrella/planeta y colapsos reales).
  */
 object SimEngine {

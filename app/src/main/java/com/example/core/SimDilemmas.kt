@@ -4,7 +4,7 @@ import com.example.ui.components.PlanetVfxType
 import kotlin.math.abs
 
 /**
- * Catálogo ampliado de 76 Eventos de Decisión e Incidentes Cósmicos de Zero-Epoch.
+ * Catálogo ampliado de 76 Eventos de Decisión e Incidentes Cósmicos de Astra Imperium.
  * - Etapas 0–5: lenguaje y recompensas estrictamente biológicas y geológicas (Biomasa / Genoma).
  * - Etapas 6–12: decisiones culturales, cívicas, espaciales, diplomáticas y de Energía Estelar.
  * - Catástrofes cósmicas severas y hallazgos raros (meteoritos metálicos, sondas alienígenas, arcas).

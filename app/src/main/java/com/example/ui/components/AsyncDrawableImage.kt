@@ -83,6 +83,7 @@ fun AsyncDrawableImage(
     val context = LocalContext.current
     val cached = DownsampledImageCache.get(resId, maxDimPx, hasAlpha)
     val imageBitmap by produceState(initialValue = cached, key1 = resId, key2 = maxDimPx, key3 = hasAlpha) {
+        value = cached
         if (value == null) {
             value = withContext(Dispatchers.IO) {
                 DownsampledImageCache.decodeAndCache(context.resources, resId, maxDimPx, hasAlpha)

@@ -2,7 +2,7 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Zero-Epoch Deep Space Observatory Palette
+// Deep Space Observatory Palette
 val CosmicVoid = Color(0xFF050811)
 val CosmicBackground = Color(0xFF070C17)
 val CosmicSurface = Color(0xFF0E1628)

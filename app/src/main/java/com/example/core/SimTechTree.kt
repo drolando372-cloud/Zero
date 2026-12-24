@@ -29,7 +29,7 @@ data class TechNode(
     val mineralCost: Double = 0.0,
     val prereqIds: List<String> = emptyList(),
     val isMilestone: Boolean = false,
-    val branchCol: Int = 0, // 0, 1, 2 para organizar ramas paralelas tipo HOI4
+    val branchCol: Int = 0, // 0, 1, 2 para organizar ramas paralelas de tecnología
     val gridRow: Int = 0,
     val vfx: PlanetVfxType = PlanetVfxType.BIO_BLOOM,
     val traitReward: String? = null

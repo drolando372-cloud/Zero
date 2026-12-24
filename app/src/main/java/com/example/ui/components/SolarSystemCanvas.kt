@@ -80,7 +80,7 @@ import kotlin.math.sin
 private data class BackgroundStar(val x: Float, val y: Float, val r: Float, val a: Float)
 
 /**
- * Mapa táctico FIJO estilo Stellaris:
+ * Mapa táctico FIJO de estrategia estelar:
  * - Planetas en posiciones orbitales deterministas fijas (cero mareo, lectura estratégica inmediata).
  * - Carriles tácticos (hyperlanes internos), base estelar central y portales de salto exteriores.
  * - Flotas en vivo desplazándose por los carriles con triángulos direccionales, barras
@@ -212,7 +212,7 @@ fun SolarSystemCanvas(
         modifier = modifier
             .fillMaxSize()
             .background(CosmicVoid)
-            .semantics { contentDescription = "Mapa táctico fijo estilo Stellaris con carriles, flotas en movimiento y combates en vivo." }
+            .semantics { contentDescription = "Mapa táctico fijo con carriles, flotas en movimiento y combates en vivo." }
     ) {
         Canvas(
             modifier = Modifier
@@ -286,7 +286,7 @@ fun SolarSystemCanvas(
                 return minOrbitR + norm * (maxOrbitR - minOrbitR)
             }
 
-            // Posiciones fijas estilo Stellaris (distribución angular equilibrada y fija)
+            // Posiciones fijas (distribución angular equilibrada y fija)
             bodyPositions.clear()
             sortedPlanets.forEachIndexed { idx, planet ->
                 val orbitR = if (sortedPlanets.size > 1) {
@@ -331,7 +331,7 @@ fun SolarSystemCanvas(
                 )
             }
 
-            // Retícula táctica de radar (estética Stellaris)
+            // Retícula táctica de radar
             val outerGateR = maxOrbitR + 22.dp.toPx()
             drawCircle(
                 color = Color(0xFF334155).copy(alpha = 0.22f),
@@ -437,7 +437,7 @@ fun SolarSystemCanvas(
                 drawText(gLbl, topLeft = Offset(gx - gLbl.size.width / 2f, lblY))
             }
 
-            // Estrella central + Base Estelar orbital estilo Stellaris
+            // Estrella central + Base Estelar orbital
             val starRadius = 17.dp.toPx() + lumNorm * 6.dp.toPx()
             drawCircle(
                 brush = Brush.radialGradient(
@@ -621,7 +621,7 @@ fun SolarSystemCanvas(
                 )
             }
 
-            // Rutas y flotas en vivo estilo Stellaris
+            // Rutas y flotas en vivo
             fleetPositions.clear()
             val orbitSlotCounter = mutableMapOf<String, Int>()
             fleets.filter { it.totalShips > 0 }.forEach { flt ->

@@ -943,7 +943,7 @@ fun SandboxScreen(
                     }
                 }
 
-                // Acceso rápido unificado al Árbol HOI4
+                // Acceso rápido unificado al Árbol tecnológico
                 GlassPanel(
                     shape = RoundedCornerShape(50),
                     accentBorder = OrbitalCyan.copy(alpha = 0.48f)
