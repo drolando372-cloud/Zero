@@ -316,7 +316,12 @@ object SimCivilization {
                 planet.combatFleet = (planet.combatFleet + 2).coerceAtMost(24)
             }
             "orb_dyson" -> {
+                val angered = SimFrontier.triggerDysonHostilityIfNeeded(state, planet)
                 state.dysonSegments = (state.dysonSegments + 1).coerceAtMost(12)
+                if (angered > 0) {
+                    val warn = "Era ${state.epoch}: ¡$angered civilización(es) rival(es) reaccionan contra el Anillo de Dyson!"
+                    SimEngine.appendGlobalEvent(state, warn)
+                }
             }
         }
         val msg = "Era ${state.epoch}: Construido «${def.name}» en ${planet.name}"
@@ -336,6 +341,12 @@ object SimCivilization {
 
     fun contactNeighbor(state: WorldState, player: PlanetData, target: PlanetData): Pair<Boolean, String> {
         if (target.isPlayerControlled) return false to "Es un mundo propio"
+        if (target.explorationStatus == ExplorationStatus.UNKNOWN.id &&
+            !player.unlockedTechs.any { it.contains("radio", true) } &&
+            player.civRank < 10
+        ) {
+            return false to "Sector sin explorar: envía una sonda física o investiga Radiofrecuencia primero"
+        }
         if (player.civRank < 7) return false to "Requiere Etapa Agrícola (7+) para señales tempranas"
         if (target.diplomacyState != "UNCONTACTED") return false to "Ya hay contacto activo"
         target.diplomacyState = "NEUTRAL"

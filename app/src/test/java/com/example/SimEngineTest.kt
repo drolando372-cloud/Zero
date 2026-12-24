@@ -113,11 +113,13 @@ class SimEngineTest {
         planet.pollution = 95.0
         planet.lastCause = "crisis climática y polución"
 
+        val popBefore = planet.species.filter { !it.extinct }.sumOf { it.population }
         val ev = SimEngine.updateArchetypeAndCivilization(world, world.stars[0], planet, logEvents = true)
-        assertTrue("Debe registrar Colapso", ev != null && ev.first.contains("Colapso"))
-        assertTrue("Debe incrementar ciclos de auge y caída", world.boomBustCycles >= 1)
-        assertTrue("Debe añadir rasgo Renacidos de Ceniza", planet.activeTraits.contains("Renacidos de Ceniza"))
-        assertEquals("En colapso", planet.statusTag)
+        val popAfter = planet.species.filter { !it.extinct }.sumOf { it.population }
+        assertTrue("Debe registrar desastre controlado", ev != null && (ev.first.contains("Desastre") || ev.first.contains("Crisis")))
+        assertEquals("No debe regresar la etapa/era silenciosamente", 9, planet.civRank)
+        assertTrue("Debe reducir población sin extinguirla por completo", popAfter > 0.0 && popAfter < popBefore)
+        assertTrue("Debe registrar resumen del último desastre", planet.lastDisasterSummary.isNotBlank())
     }
 
     @Test
@@ -500,16 +502,18 @@ class SimEngineTest {
         assertTrue(SimCivilization.foundCity(world, player).first)
         assertTrue(player.cities.isNotEmpty())
 
+        assertTrue(SimCivilization.contactNeighbor(world, player, ai).first)
+        ai.civRank = 8
+        assertTrue(SimCivilization.tradeWithNeighbor(world, player, ai).first)
+
         assertTrue(SimCivilization.constructBuilding(world, player, "orb_station").first)
         assertTrue(SimCivilization.constructBuilding(world, player, "orb_shipyard").first)
         assertTrue(SimCivilization.constructBuilding(world, player, "orb_dyson").first)
         assertEquals(1, player.orbitalStations)
         assertEquals(2, player.combatFleet)
         assertEquals(1, world.dysonSegments)
+        assertEquals(player.id, ai.coalitionTargetId)
 
-        assertTrue(SimCivilization.contactNeighbor(world, player, ai).first)
-        ai.civRank = 8
-        assertTrue(SimCivilization.tradeWithNeighbor(world, player, ai).first)
         assertTrue(SimCivilization.launchWeapon(world, player, ai, WeaponType.KINETIC_METEOR).first)
         assertEquals("WAR", ai.diplomacyState)
         assertTrue(world.activeStrikes.isNotEmpty())
@@ -911,9 +915,10 @@ class SimEngineTest {
 
         // Preparar economía e infraestructura de guerra
         player.civRank = 13
-        player.planetaryEnergy = 50_000.0
-        player.biomass = 50_000.0
-        player.sciencePoints = 50_000.0
+        player.planetaryEnergy = 500_000.0
+        player.biomass = 500_000.0
+        player.sciencePoints = 500_000.0
+        player.minerals = 100_000.0
         enemy.civRank = 8
         enemy.fortificationHp = 60.0
         enemy.maxFortificationHp = 100.0
@@ -934,6 +939,9 @@ class SimEngineTest {
         assertTrue(com.example.core.SimMilitary.recruitArmy(player, com.example.core.ArmyType.ARMORED_MECHS, 2).isSuccess)
         assertTrue(com.example.core.SimMilitary.recruitArmy(player, com.example.core.ArmyType.ELITE_LINEAGE, 1).isSuccess)
         assertEquals(3, player.garrisonArmies.size)
+        // Sin naves de transporte no puede embarcar; al añadir transportes escoltados sí embarca
+        assertTrue(com.example.core.SimMilitary.embarkAllArmies(world, player, fleet.id).isFailure)
+        assertTrue(com.example.core.SimFrontier.buildTransports(world, player, 2, fleet.id).isSuccess)
         val embarked = com.example.core.SimMilitary.embarkAllArmies(world, player, fleet.id)
         assertTrue(embarked.isSuccess)
         assertEquals(5, embarked.getOrThrow())
@@ -999,9 +1007,10 @@ class SimEngineTest {
 
         // 2) Escudo lunar bloquea invasión directa hasta conquistar o destruir la luna
         player.civRank = 13
-        player.planetaryEnergy = 50_000.0
-        player.biomass = 50_000.0
-        player.sciencePoints = 50_000.0
+        player.planetaryEnergy = 500_000.0
+        player.biomass = 500_000.0
+        player.sciencePoints = 500_000.0
+        player.minerals = 100_000.0
         enemy.civRank = 10
         enemy.planetaryEnergy = 20_000.0
         enemy.biomass = 20_000.0
@@ -1020,6 +1029,7 @@ class SimEngineTest {
         assertEquals(2, moon.defenseBatteries)
 
         val fleet = com.example.core.SimMilitary.buildShips(world, player, com.example.core.ShipClass.CRUISER, 2).getOrThrow()
+        assertTrue(com.example.core.SimFrontier.buildTransports(world, player, 1, fleet.id).isSuccess)
         assertTrue(com.example.core.SimMilitary.recruitArmy(player, com.example.core.ArmyType.ELITE_LINEAGE, 2).isSuccess)
         assertTrue(com.example.core.SimMilitary.embarkAllArmies(world, player, fleet.id).isSuccess)
         fleet.currentPlanetId = enemy.id
@@ -1055,5 +1065,132 @@ class SimEngineTest {
         assertEquals("lan_test_42", restored.matchId)
         assertEquals(listOf("p1", "p2"), restored.requiredPlayerIds)
         assertEquals(listOf("CapitanA", "CapitanB"), restored.requiredPlayerNames)
+    }
+
+    @Test
+    fun testFrontierCompleteLoop() {
+        val world = SimEngine.createGenesisWorld(
+            starPreset = StarPreset.YELLOW,
+            firstPlanetPreset = ExoplanetPreset.ROCKY,
+            distanceAu = 1.0,
+            neighborCount = 2
+        )
+        val player = world.planets.first { it.isPlayerControlled }
+        val rival = world.planets.first { !it.isPlayerControlled }
+
+        // 0) En Era 0 los minerales, sondas, asteroides, estaciones y Dyson deben estar estrictamente bloqueados
+        assertEquals(0.0, player.minerals, 0.001)
+        assertFalse(com.example.core.SimFrontier.isMineralsUnlocked(player))
+        assertFalse(com.example.core.SimFrontier.isProbesUnlocked(player))
+        assertFalse(com.example.core.SimFrontier.isAsteroidMiningUnlocked(player))
+        assertFalse(com.example.core.SimFrontier.areStationsAndTransportsUnlocked(player))
+        assertFalse(com.example.core.SimFrontier.isDysonUnlocked(player))
+        assertEquals(0.0, com.example.core.SimFrontier.computeResourceLedger(world, player).minerals.netPerEra, 0.001)
+        com.example.core.SimFrontier.ensureAsteroids(world)
+        val unknownAst = world.asteroids.first { it.explorationStatus == com.example.core.ExplorationStatus.UNKNOWN.id }
+        assertTrue("Sondas deben estar bloqueadas en Era 0", com.example.core.SimFrontier.launchProbe(world, player, unknownAst.id).isFailure)
+
+        // Recursos iniciales ricos en Era 11 para probar infraestructura completa
+        player.planetaryEnergy = 300_000.0
+        player.minerals = 300_000.0
+        player.biomass = 300_000.0
+        player.sciencePoints = 300_000.0
+        player.civRank = 11
+        player.peakCivRank = 11
+
+        // 1) Época derivada de tecnología y desastres por % sin extinción silenciosa
+        if (player.species.isEmpty()) {
+            SimEngine.seedLifeOnPlanet(world, player)
+        }
+        val sp = player.species.first()
+        sp.extinct = false
+        sp.population = 1000.0
+        val dMsg = com.example.core.SimFrontier.applyControlledDisaster(world, player, 0.30, "Meteorito")
+        assertTrue(dMsg.contains("Desastre"))
+        val popAfter = player.species.filter { !it.extinct }.sumOf { it.population }
+        assertTrue("El desastre reduce población sin extinguirla", popAfter > 0.0 && popAfter < 1000.0)
+        assertTrue("Época no debe retroceder a 0 tras desastre", com.example.core.SimFrontier.computeEffectiveTechEra(player) >= 6)
+
+        // 2) Sondas físicas descubren planetas y asteroides
+        val prbRes = com.example.core.SimFrontier.launchProbe(world, player, unknownAst.id)
+        assertTrue("Sonda lanzada", prbRes.isSuccess)
+        repeat(6) { com.example.core.SimFrontier.tickProbesAndVisibility(world) }
+        assertEquals(com.example.core.ExplorationStatus.EXPLORED.id, unknownAst.explorationStatus)
+
+        // 3) Colonizar asteroide, construir luna sintética y estación modular con 5 módulos
+        assertTrue(com.example.core.SimFrontier.colonizeAsteroid(world, player, unknownAst.id).isSuccess)
+        assertEquals(1, unknownAst.colonyLevel)
+
+        val synMoon = com.example.core.SimFrontier.buildSyntheticMoon(world, player)
+        assertTrue("Luna sintética ensamblada", synMoon.isSuccess)
+        assertTrue(synMoon.getOrThrow().isSynthetic)
+
+        val station = com.example.core.SimFrontier.buildSpaceStation(world, player, player.id).getOrThrow()
+        assertTrue(com.example.core.SimFrontier.installStationModule(world, player, station.id, com.example.core.StationModuleType.SCIENCE).isSuccess)
+        assertTrue(com.example.core.SimFrontier.installStationModule(world, player, station.id, com.example.core.StationModuleType.MINING).isSuccess)
+        assertTrue(com.example.core.SimFrontier.installStationModule(world, player, station.id, com.example.core.StationModuleType.RADAR).isSuccess)
+        assertEquals(3, station.modules.size)
+
+        // 4) Naves de transporte escoltadas + ledger de 4 recursos
+        val flt = com.example.core.SimFrontier.buildTransports(world, player, 2).getOrThrow()
+        assertEquals(2, flt.transports)
+        val ledger = com.example.core.SimFrontier.computeResourceLedger(world, player)
+        assertTrue("Minerales netos positivos con asteroide + módulo mina", ledger.minerals.netPerEra > 0.0)
+        assertTrue("Ciencia neta positiva", ledger.science.netPerEra > 0.0)
+
+        // 5) Regla de control del sistema y desbloqueo/escalado exponencial para Anillo de Dyson
+        assertFalse("Dyson bloqueado antes de Era 12 y tecnología Dyson", com.example.core.SimFrontier.isDysonUnlocked(player))
+        player.civRank = 12
+        player.unlockedTechs.add("tech_dyson_lattice")
+        assertTrue(com.example.core.SimFrontier.isDysonUnlocked(player))
+        val seg0Cost = com.example.core.SimFrontier.dysonSegmentCost(world)
+        assertTrue("Tramo Dyson debe exigir miles de E/Min/C", seg0Cost.energy >= 10_000.0 && seg0Cost.minerals >= 10_000.0 && seg0Cost.science >= 2_000.0)
+        world.dysonSegments = 2
+        val seg2Cost = com.example.core.SimFrontier.dysonSegmentCost(world)
+        assertTrue("Tramo 3 debe costar exponencialmente más que tramo 1", seg2Cost.energy > seg0Cost.energy && seg2Cost.minerals > seg0Cost.minerals)
+        world.dysonSegments = 0
+
+        rival.civRank = 8
+        rival.diplomacyState = "NEUTRAL"
+        val ctrlBefore = com.example.core.SimFrontier.evaluateSystemControl(world, player)
+        assertTrue("Sin control del 100%, Dyson genera alerta", !ctrlBefore.canBuildPeacefully)
+        val angered = com.example.core.SimFrontier.triggerDysonHostilityIfNeeded(world, player)
+        assertTrue("Al menos un rival se indigna", angered >= 1)
+
+        // 6) Ocupación pos-conquista (vasallo)
+        val occMsg = com.example.core.SimFrontier.applyOccupationChoice(world, player, rival, com.example.core.OccupationChoice.VASSAL)
+        assertTrue(occMsg.contains("vasallo"))
+        assertEquals(com.example.core.OccupationChoice.VASSAL.id, rival.occupationStatus)
+        assertEquals(player.id, rival.vassalOfPlanetId)
+
+        // 7) Fortificar asteroide propio, asaltar asteroide rival con transportes y descuento de astillero
+        assertTrue(com.example.core.SimFrontier.fortifyAsteroid(world, player, unknownAst.id).isSuccess)
+        assertEquals(2, unknownAst.defenseBatteries)
+        assertTrue("Luna sintética debe abaratar astilleros", com.example.core.SimFrontier.shipyardCostMultiplier(world, player) < 1.0)
+
+        val astRival = world.asteroids.last()
+        astRival.explorationStatus = com.example.core.ExplorationStatus.EXPLORED.id
+        astRival.ownerPlanetId = rival.id
+        astRival.colonyLevel = 1
+        assertTrue(com.example.core.SimMilitary.recruitArmy(player, com.example.core.ArmyType.ASSAULT_INFANTRY, 2).isSuccess)
+        assertTrue(com.example.core.SimMilitary.embarkAllArmies(world, player, flt.id).isSuccess)
+        val astAssault = com.example.core.SimFrontier.assaultAsteroid(world, flt.id, astRival.id)
+        assertTrue("Asalto con transportes captura asteroide rival", astAssault.isSuccess)
+        assertEquals(player.id, astRival.ownerPlanetId)
+
+        // 8) Tecnologías realistas de frontera existen en todos los árboles de civilización y tienen mineralCost exponencial
+        val civNodes = com.example.core.SimUniqueTrees.civilizationTreeFor("civ_terral_architects")
+        assertTrue(civNodes.any { it.id.contains("t10b_radiofrequency") })
+        assertTrue(civNodes.any { it.id.contains("t11b_probes") })
+        assertTrue(civNodes.any { it.id.contains("t13b_stations_transports") })
+        val t15 = civNodes.first { it.id.contains("t15_dyson_ark") }
+        assertTrue("Era 12 tech debe costar decenas de miles de minerales y energía", t15.mineralCost >= 50_000.0 && t15.planetaryEnergyCost >= 200_000.0)
+
+        // 9) Serialización round-trip completa
+        val restored = WorldState.fromJson(world.toJson())
+        assertTrue(restored.asteroids.any { it.colonyLevel == 1 })
+        assertTrue(restored.stations.any { it.modules.size == 3 })
+        assertTrue(restored.fleets.any { it.transports == 2 })
+        assertTrue(restored.planets.any { it.occupationStatus == com.example.core.OccupationChoice.VASSAL.id })
     }
 }

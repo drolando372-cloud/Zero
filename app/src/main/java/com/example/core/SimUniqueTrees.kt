@@ -326,6 +326,7 @@ object SimUniqueTrees {
         eCost: Double,
         bCost: Double,
         cCost: Double,
+        mCost: Double = 0.0,
         prereqs: List<String> = emptyList(),
         col: Int,
         row: Int,
@@ -344,6 +345,7 @@ object SimUniqueTrees {
             planetaryEnergyCost = eCost,
             biomassCost = bCost,
             cultureCost = cCost,
+            mineralCost = mCost,
             prereqIds = pre,
             isMilestone = milestone,
             branchCol = col,
@@ -373,24 +375,24 @@ object SimUniqueTrees {
             "t15_dyson_ark"
         )
         val specs = listOf(
-            // (minRank, eCost, bCost, cCost, prereqs, col, row, milestone)
-            Triple(6, listOf(90.0, 260.0, 65.0), Triple(emptyList<String>(), 0, 0)),
-            Triple(6, listOf(120.0, 340.0, 95.0), Triple(listOf(keys[0]), 2, 0)),
-            Triple(7, listOf(170.0, 520.0, 150.0), Triple(listOf(keys[1]), 0, 1)),
-            Triple(7, listOf(190.0, 560.0, 180.0), Triple(listOf(keys[1]), 2, 1)),
-            Triple(7, listOf(240.0, 740.0, 250.0), Triple(listOf(keys[2], keys[3]), 1, 2)), // Unificación continental ★
-            Triple(8, listOf(310.0, 960.0, 340.0), Triple(listOf(keys[2]), 0, 3)),
-            Triple(8, listOf(340.0, 1020.0, 390.0), Triple(listOf(keys[4]), 1, 3)),       // Escritura y archivos
-            Triple(8, listOf(380.0, 1140.0, 460.0), Triple(listOf(keys[3], keys[4]), 2, 3)),
-            Triple(9, listOf(490.0, 1550.0, 640.0), Triple(listOf(keys[5], keys[6]), 0, 4)),
-            Triple(9, listOf(580.0, 1880.0, 820.0), Triple(listOf(keys[8]), 2, 4)),       // Red planetaria
-            Triple(10, listOf(780.0, 2600.0, 1250.0), Triple(listOf(keys[9]), 0, 5)),     // Cómputo
-            Triple(10, listOf(860.0, 2900.0, 1450.0), Triple(listOf(keys[9], keys[7]), 2, 5)),
-            Triple(11, listOf(1150.0, 4100.0, 2100.0), Triple(listOf(keys[10], keys[11]), 0, 6)), // Colonias lunares
-            Triple(11, listOf(1280.0, 4600.0, 2400.0), Triple(listOf(keys[10]), 2, 6)),   // Arsenal orbital a distancia
-            Triple(12, listOf(1850.0, 7400.0, 3800.0), Triple(listOf(keys[12], keys[13]), 1, 7))  // Arcas/Dyson ★
+            // (minRank, [eCost, bCost, cCost, mCost], (prereqs, col, row))
+            Triple(6, listOf(120.0, 320.0, 80.0, 0.0), Triple(emptyList<String>(), 0, 0)),
+            Triple(6, listOf(220.0, 580.0, 140.0, 0.0), Triple(listOf(keys[0]), 2, 0)),
+            Triple(7, listOf(420.0, 1100.0, 290.0, 90.0), Triple(listOf(keys[1]), 0, 1)),
+            Triple(7, listOf(560.0, 1450.0, 380.0, 140.0), Triple(listOf(keys[1]), 2, 1)),
+            Triple(7, listOf(920.0, 2400.0, 640.0, 240.0), Triple(listOf(keys[2], keys[3]), 1, 2)), // Unificación continental ★
+            Triple(8, listOf(1550.0, 4200.0, 1150.0, 460.0), Triple(listOf(keys[2]), 0, 3)),
+            Triple(8, listOf(2100.0, 5600.0, 1650.0, 620.0), Triple(listOf(keys[4]), 1, 3)),       // Escritura y archivos
+            Triple(8, listOf(2800.0, 7400.0, 2200.0, 840.0), Triple(listOf(keys[3], keys[4]), 2, 3)),
+            Triple(9, listOf(5200.0, 13500.0, 4200.0, 1650.0), Triple(listOf(keys[5], keys[6]), 0, 4)),
+            Triple(9, listOf(7800.0, 19500.0, 6400.0, 2500.0), Triple(listOf(keys[8]), 2, 4)),       // Red planetaria
+            Triple(10, listOf(16500.0, 38000.0, 14000.0, 5800.0), Triple(listOf(keys[9]), 0, 5)),     // Cómputo
+            Triple(10, listOf(22500.0, 52000.0, 19500.0, 7900.0), Triple(listOf(keys[9], keys[7]), 2, 5)),
+            Triple(11, listOf(54000.0, 115000.0, 46000.0, 18500.0), Triple(listOf(keys[10], keys[11]), 0, 6)), // Colonias lunares
+            Triple(11, listOf(74000.0, 155000.0, 64000.0, 25000.0), Triple(listOf(keys[10]), 2, 6)),   // Arsenal orbital a distancia
+            Triple(12, listOf(320000.0, 550000.0, 240000.0, 95000.0), Triple(listOf(keys[12], keys[13]), 1, 7))  // Arcas/Dyson ★
         )
-        return keys.mapIndexed { idx, suffix ->
+        val baseNodes = keys.mapIndexed { idx, suffix ->
             val (name, desc, effect) = labels[idx]
             val (minRank, costs, layout) = specs[idx]
             val (prereqs, col, row) = layout
@@ -405,6 +407,7 @@ object SimUniqueTrees {
                 eCost = costs[0],
                 bCost = costs[1],
                 cCost = costs[2],
+                mCost = costs[3],
                 prereqs = prereqs,
                 col = col,
                 row = row,
@@ -412,6 +415,69 @@ object SimUniqueTrees {
                 trait = if (idx == 14) traitFinal else null
             )
         }
+        val frontierNodes = listOf(
+            cNode(
+                civId = civId,
+                suffix = "t10b_radiofrequency",
+                name = "Radiofrecuencia y Radiotelescopios",
+                desc = "Emite señales al espacio profundo y detecta emisiones de mundos vecinos.",
+                effect = "Habilita Sondas · Señales de radio · +380 Minerales",
+                minRank = 9,
+                eCost = 6400.0,
+                bCost = 16000.0,
+                cCost = 5200.0,
+                mCost = 2100.0,
+                prereqs = listOf("t07_writing", "t08_diplomacy"),
+                col = 1,
+                row = 4
+            ),
+            cNode(
+                civId = civId,
+                suffix = "t11b_probes",
+                name = "Sondas Físicas y Minería de Asteroides",
+                desc = "Lanza sondas automáticas para cartografiar sectores ocultos y explotar asteroides.",
+                effect = "Habilita Asteroides · +60% Vel. Sondas · +950 Minerales",
+                minRank = 10,
+                eCost = 19500.0,
+                bCost = 44000.0,
+                cCost = 16800.0,
+                mCost = 6800.0,
+                prereqs = listOf("t10_powergrid", "t10b_radiofrequency"),
+                col = 1,
+                row = 5
+            ),
+            cNode(
+                civId = civId,
+                suffix = "t13b_stations_transports",
+                name = "Estaciones Modulares y Transportes",
+                desc = "Estaciones orbitales con módulos dedicados y naves de desembarco escoltadas.",
+                effect = "Habilita Estaciones y Transportes · +2,400 Minerales",
+                minRank = 11,
+                eCost = 62000.0,
+                bCost = 132000.0,
+                cCost = 54000.0,
+                mCost = 22000.0,
+                prereqs = listOf("t11_computing", "t11b_probes"),
+                col = 1,
+                row = 6
+            ),
+            cNode(
+                civId = civId,
+                suffix = "t14b_synthetic_moons",
+                name = "Lunas Sintéticas y Bastiones de Órbita",
+                desc = "Ensambla satélites artificiales artillados con astilleros y radares de sector.",
+                effect = "Habilita Lunas Sintéticas (-8% astillero) · +4,800 Minerales",
+                minRank = 11,
+                eCost = 96000.0,
+                bCost = 195000.0,
+                cCost = 82000.0,
+                mCost = 34000.0,
+                prereqs = listOf("t13_lunar", "t13b_stations_transports"),
+                col = 0,
+                row = 7
+            )
+        )
+        return baseNodes + frontierNodes
     }
 
     val societyByCiv: Map<String, List<TechNode>> = mapOf(
@@ -739,9 +805,46 @@ object SimUniqueTrees {
                         planet.addTrait("Pacto de Unificación")
                     }
                     id.contains("t09_industry") || id.contains("t10_powergrid") -> {
-                        planet.planetaryEnergyPerEra = SimConstants.clampf(planet.planetaryEnergyPerEra + 0.45, 0.5, 50.0)
+                        planet.planetaryEnergyPerEra = SimConstants.clampf(planet.planetaryEnergyPerEra + 1.8, 0.5, 120.0)
+                        planet.minerals += 260.0
+                    }
+                    id.contains("t10b_radiofrequency") -> {
+                        planet.minerals += 380.0
+                        state.planets.filter { it.explorationStatus == ExplorationStatus.UNKNOWN.id }.forEach {
+                            it.explorationStatus = ExplorationStatus.RADIO_SIGNAL.id
+                        }
+                        state.asteroids.filter { it.explorationStatus == ExplorationStatus.UNKNOWN.id }.forEach {
+                            it.explorationStatus = ExplorationStatus.RADIO_SIGNAL.id
+                        }
+                    }
+                    id.contains("t11b_probes") -> {
+                        planet.minerals += 950.0
+                        planet.satellites = (planet.satellites + 1).coerceAtMost(12)
+                    }
+                    id.contains("t13b_stations_transports") -> {
+                        planet.minerals += 2400.0
+                        if (state.stations.none { it.ownerPlanetId == planet.id }) {
+                            state.stations.add(
+                                SpaceStation(
+                                    id = "sta_tech_${planet.id}",
+                                    name = "Estación Pionera",
+                                    ownerPlanetId = planet.id,
+                                    hostBodyId = planet.id,
+                                    maxSlots = 4,
+                                    modules = mutableListOf(StationModuleType.SCIENCE.id)
+                                )
+                            )
+                        }
+                        val fleet = state.fleets.firstOrNull { it.ownerPlanetId == planet.id }
+                            ?: SimMilitary.createFleet(state, planet)
+                        fleet.transports += 2
+                    }
+                    id.contains("t14b_synthetic_moons") -> {
+                        planet.minerals += 4800.0
+                        planet.orbitalDefense = (planet.orbitalDefense + 2).coerceAtMost(10)
                     }
                     id.contains("t13_lunar") -> {
+                        planet.minerals += 1800.0
                         planet.orbitalDefense = (planet.orbitalDefense + 2).coerceAtMost(10)
                         planet.orbitalStations = (planet.orbitalStations + 1).coerceAtMost(8)
                         SimEngine.ensureMoonColonySlots(planet)

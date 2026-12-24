@@ -350,9 +350,27 @@ object SimEngine {
             StarPreset.OFF.id -> 0.80
             else -> 1.0
         }
-        val maxPlanetaryEnergy = 6000.0 + (planet.civRank * 4000.0) + (planet.tectonics * 40.0)
-        // Ritmo de energía equilibrado con la biomasa (~1.0–1.65/era inicial)
-        planet.planetaryEnergyPerEra = (0.95 * starEnergyMult + (planet.tectonics / 140.0)) * (speciesTrait?.energyMult ?: 1.0)
+        val maxPlanetaryEnergy = if (planet.civRank < 6) {
+            6000.0 + (planet.civRank * 4000.0) + (planet.tectonics * 40.0)
+        } else {
+            40_000.0 + planet.civRank * 85_000.0 + planet.cities.size * 25_000.0
+        }
+        val baseEarlyEnergy = (0.95 * starEnergyMult + (planet.tectonics / 140.0)) * (speciesTrait?.energyMult ?: 1.0)
+        val civEnergyBase = when (planet.civRank) {
+            in 0..5 -> baseEarlyEnergy
+            6 -> 7.5
+            7 -> 26.0
+            8 -> 95.0
+            9 -> 340.0
+            10 -> 780.0
+            11 -> 1850.0
+            else -> 4200.0
+        }
+        planet.planetaryEnergyPerEra = if (planet.civRank < 6) {
+            baseEarlyEnergy
+        } else {
+            civEnergyBase * starEnergyMult * (1.0 + planet.cities.size * 0.12 + planet.regions.count { it.unified } * 0.10) * (speciesTrait?.energyMult ?: 1.0)
+        }
         if (logEvents) {
             planet.planetaryEnergy = (planet.planetaryEnergy + planet.planetaryEnergyPerEra).coerceAtMost(maxPlanetaryEnergy)
         }
@@ -534,9 +552,9 @@ object SimEngine {
             }
             val stageEnergyMult = when (planet.civRank) {
                 in 0..9 -> 0.0
-                10 -> 6.5
-                11 -> 42.0
-                else -> 240.0
+                10 -> 320.0
+                11 -> 1450.0
+                else -> 6800.0
             }
 
             val envQuality = (0.60 + (planet.stability / 100.0) * 0.72).coerceIn(0.62, 1.35)
@@ -796,35 +814,21 @@ object SimEngine {
                 }
             }
 
-            // === REGLAS COHERENTES DE COLAPSO / REGRESIÓN / EXTINCIÓN ===
-            if (prevRank >= 2 && pop < SimConstants.EXTINCTION_THRESHOLD) {
-                planet.civRank = 0
-                planet.floraLevel = 0.0
-                planet.faunaLevel = 0.0
-                planet.satellites = 0
-                planet.ships = 0
+            // === ÉPOCAS POR TECNOLOGÍA Y DESASTRES CONTROLADOS (CERO EXTINCIONES SILENCIOSAS) ===
+            val techEra = SimFrontier.computeEffectiveTechEra(planet)
+            if (techEra > planet.civRank) {
+                planet.civRank = techEra
                 planet.stageProgress = 0.0
-                planet.techLevel = 0.0
-                planet.pollution = (planet.pollution * 0.35).coerceAtLeast(0.0)
-                eventPair = "Era $epoch: Extinción total en ${planet.name} por $cause" to true
-                if (prevRank >= 6) state.boomBustCycles += 1
+                eventPair = "Era $epoch: ¡${planet.name} alcanza ${stageLabel(techEra)} por avance tecnológico!" to true
+            }
+            if (prevRank >= 2 && pop < SimConstants.EXTINCTION_THRESHOLD) {
+                val disasterMsg = SimFrontier.applyControlledDisaster(state, planet, 0.25, cause)
+                eventPair = "Era $epoch: $disasterMsg" to true
             } else if (planet.civRank >= 8 && (planet.stability < 22.0 || planet.pollution >= 92.0 || planet.societyUnity <= 16.0)) {
-                val droppedTo = (planet.civRank - 2).coerceAtLeast(6)
-                planet.civRank = droppedTo
-                planet.stageProgress = 15.0
-                planet.techLevel = (planet.techLevel - 28.0).coerceAtLeast(0.0)
-                planet.satellites = if (droppedTo >= 11) 2 else 0
-                planet.ships = 0
-                planet.pollution = (planet.pollution * 0.65).coerceAtLeast(0.0)
-                planet.societyUnity = (planet.societyUnity + 18.0).coerceAtMost(60.0)
-                planet.addTrait("Renacidos de Ceniza")
-                state.boomBustCycles += 1
-                eventPair = "Era $epoch: ¡Colapso en ${planet.name}! (${stageLabel(prevRank)} → ${stageLabel(droppedTo)}) por $cause" to true
-            } else if (planet.civRank in 6..7 && planet.stability < 20.0) {
-                planet.civRank = 5
-                planet.stageProgress = 20.0
-                state.boomBustCycles += 1
-                eventPair = "Era $epoch: Regresión en ${planet.name} (${stageLabel(prevRank)} → Fauna) por $cause" to true
+                val disasterMsg = SimFrontier.applyControlledDisaster(state, planet, 0.18, "Crisis ecológica/social ($cause)")
+                planet.pollution = (planet.pollution * 0.72).coerceAtLeast(0.0)
+                planet.societyUnity = (planet.societyUnity + 12.0).coerceAtMost(60.0)
+                eventPair = "Era $epoch: $disasterMsg" to true
             }
 
             // === DISPARO DE ACONTECIMIENTOS CONTEXTUALES (MENOR FRECUENCIA — LOS ÁRBOLES LIDERAN) ===
@@ -1335,6 +1339,21 @@ object SimEngine {
             if (bannerMsg == null) bannerMsg = cMsg
         }
 
+        SimFrontier.ensureAsteroids(state)
+        SimFrontier.tickProbesAndVisibility(state)
+        SimFrontier.tickAiFrontier(state)
+        for (p in state.planets) {
+            if (p.occupationStatus == OccupationChoice.RAZE.id) continue
+            val ledger = SimFrontier.computeResourceLedger(state, p)
+            p.mineralsPerEra = ledger.minerals.netPerEra
+            if (SimFrontier.isMineralsUnlocked(p)) {
+                p.minerals = (p.minerals + ledger.minerals.netPerEra).coerceAtLeast(0.0)
+            }
+            val extraEnergy = ledger.energy.netPerEra - p.energyPerEra
+            if (extraEnergy > 0.0) p.addUnifiedEnergy(extraEnergy)
+            val extraSci = ledger.science.netPerEra - p.scienceRatePerEra
+            if (extraSci > 0.0) p.addUnifiedScience(extraSci)
+        }
         SimMilitary.tickMilitary(state)
 
         val snap = EpochSnapshot(epoch = state.epoch)
@@ -1429,6 +1448,7 @@ object SimEngine {
         }
         updateArchetypeAndCivilization(state, star, firstPlanet, logEvents = false)
         appendPlanetEvent(firstPlanet, "Era 0: Nace ${firstPlanet.name} (${firstPlanetPreset.label}) bajo ${starPreset.label}.")
+        SimFrontier.initializeSensorFog(state)
         evaluateCodex(state)
         return state
     }

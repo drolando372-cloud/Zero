@@ -76,6 +76,7 @@ import com.example.R
 import com.example.core.PlanetData
 import com.example.core.ProgressionPhase
 import com.example.core.SimFormat
+import com.example.core.SimFrontier
 import com.example.core.SimTechTree
 import com.example.core.SimUniqueTrees
 import com.example.core.TechNode
@@ -89,6 +90,7 @@ import com.example.ui.theme.CosmicGlass
 import com.example.ui.theme.CosmicGlassHairline
 import com.example.ui.theme.CosmicOutline
 import com.example.ui.theme.CosmicVoid
+import com.example.ui.theme.HydroTeal
 import com.example.ui.theme.OrbitalCyan
 import com.example.ui.theme.SolarAmber
 import com.example.ui.theme.SolarCrimson
@@ -298,8 +300,15 @@ fun TreeWorkspaceScreen(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         StatusPill("⚡ ${SimFormat.compact(planet.energy)}", SolarAmber)
-                        StatusPill("Bio ${SimFormat.compact(planet.biomass)}", BioEmerald)
-                        StatusPill("Cien ${SimFormat.compact(planet.science)}", OrbitalCyan)
+                        if (planet.civRank >= 1 || planet.lifeSeeded || planet.biomass > 0.0) {
+                            StatusPill("Bio ${SimFormat.compact(planet.biomass)}", BioEmerald)
+                        }
+                        if (SimFrontier.isMineralsUnlocked(planet)) {
+                            StatusPill("Min ${SimFormat.compact(planet.minerals)}", HydroTeal)
+                        }
+                        if (planet.civRank >= 3 || planet.science > 0.0) {
+                            StatusPill("Cien ${SimFormat.compact(planet.science)}", OrbitalCyan)
+                        }
                         IconButton(
                             onClick = { scrollToNode(defaultFocusId) },
                             modifier = Modifier.testTag("tree_focus_active_btn")
@@ -571,10 +580,12 @@ fun TreeWorkspaceScreen(
                                         }
                                         val eCost = SimTechTree.unifiedEnergyCost(node)
                                         val bCost = SimTechTree.unifiedBiomassCost(node)
+                                        val mCost = SimTechTree.unifiedMineralCost(node)
                                         val sCost = SimTechTree.unifiedScienceCost(node)
                                         val compactCost = buildString {
                                             if (eCost > 0) append("${SimFormat.compact(eCost)}E ")
                                             if (bCost > 0) append("${SimFormat.compact(bCost)}B ")
+                                            if (mCost > 0) append("${SimFormat.compact(mCost)}M ")
                                             if (sCost > 0) append("${SimFormat.compact(sCost)}C")
                                         }.trim()
                                         Text(

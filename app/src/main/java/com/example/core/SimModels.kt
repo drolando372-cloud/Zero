@@ -813,12 +813,15 @@ data class MoonColony(
     var maxFortificationHp: Double = 80.0,
     var defenseBatteries: Int = 0,
     var garrisonCount: Int = 0,
-    var destroyed: Boolean = false
+    var destroyed: Boolean = false,
+    var isSynthetic: Boolean = false,
+    var shipyardSlots: Int = 0,
+    var sensorBonus: Double = 0.0
 ) {
     fun toDict(): Map<String, Any?> = linkedMapOf(
         "id" to id,
         "name" to name,
-        "moon_index" to moonIndex.coerceIn(0, 4),
+        "moon_index" to moonIndex.coerceIn(0, 8),
         "level" to level.coerceIn(0, 5),
         "defense" to defense.coerceIn(0, 20),
         "science_bonus" to scienceBonus.coerceAtLeast(0.0),
@@ -828,14 +831,17 @@ data class MoonColony(
         "max_fortification_hp" to maxFortificationHp.coerceAtLeast(20.0),
         "defense_batteries" to defenseBatteries.coerceIn(0, 8),
         "garrison_count" to garrisonCount.coerceIn(0, 20),
-        "destroyed" to destroyed
+        "destroyed" to destroyed,
+        "is_synthetic" to isSynthetic,
+        "shipyard_slots" to shipyardSlots.coerceIn(0, 6),
+        "sensor_bonus" to sensorBonus.coerceAtLeast(0.0)
     )
 
     companion object {
         fun fromDict(d: Map<String, Any?>): MoonColony = MoonColony(
             id = d["id"]?.toString() ?: "moon_0",
             name = d["name"]?.toString() ?: "Luna",
-            moonIndex = SimConstants.safeDouble(d["moon_index"], 0.0).toInt().coerceIn(0, 4),
+            moonIndex = SimConstants.safeDouble(d["moon_index"], 0.0).toInt().coerceIn(0, 8),
             level = SimConstants.safeDouble(d["level"], 0.0).toInt().coerceIn(0, 5),
             defense = SimConstants.safeDouble(d["defense"], 0.0).toInt().coerceIn(0, 20),
             scienceBonus = SimConstants.safeDouble(d["science_bonus"], 0.0).coerceAtLeast(0.0),
@@ -845,7 +851,10 @@ data class MoonColony(
             maxFortificationHp = SimConstants.safeDouble(d["max_fortification_hp"], 80.0).coerceAtLeast(20.0),
             defenseBatteries = SimConstants.safeDouble(d["defense_batteries"], 0.0).toInt().coerceIn(0, 8),
             garrisonCount = SimConstants.safeDouble(d["garrison_count"], 0.0).toInt().coerceIn(0, 20),
-            destroyed = d["destroyed"] as? Boolean ?: false
+            destroyed = d["destroyed"] as? Boolean ?: false,
+            isSynthetic = d["is_synthetic"] as? Boolean ?: false,
+            shipyardSlots = SimConstants.safeDouble(d["shipyard_slots"], 0.0).toInt().coerceIn(0, 6),
+            sensorBonus = SimConstants.safeDouble(d["sensor_bonus"], 0.0).coerceAtLeast(0.0)
         )
     }
 }
@@ -873,6 +882,7 @@ enum class ShipClass(
     val energyCost: Double,
     val biomassCost: Double,
     val scienceCost: Double,
+    val mineralCost: Double,
     val hull: Double,
     val armor: Double,
     val shield: Double,
@@ -887,9 +897,10 @@ enum class ShipClass(
         label = "Corbeta",
         roleLabel = "Enjambre rápido · Evasión alta",
         minCivRank = 6,
-        energyCost = 120.0,
-        biomassCost = 60.0,
-        scienceCost = 40.0,
+        energyCost = 140.0,
+        biomassCost = 70.0,
+        scienceCost = 55.0,
+        mineralCost = 180.0,
         hull = 60.0,
         armor = 25.0,
         shield = 35.0,
@@ -904,9 +915,10 @@ enum class ShipClass(
         label = "Destructor",
         roleLabel = "Defensa puntual · Intercepta misiles",
         minCivRank = 8,
-        energyCost = 220.0,
-        biomassCost = 110.0,
-        scienceCost = 90.0,
+        energyCost = 520.0,
+        biomassCost = 220.0,
+        scienceCost = 240.0,
+        mineralCost = 580.0,
         hull = 120.0,
         armor = 60.0,
         shield = 75.0,
@@ -921,9 +933,10 @@ enum class ShipClass(
         label = "Crucero",
         roleLabel = "Artillería y bombardeo orbital",
         minCivRank = 10,
-        energyCost = 400.0,
-        biomassCost = 200.0,
-        scienceCost = 180.0,
+        energyCost = 1750.0,
+        biomassCost = 680.0,
+        scienceCost = 920.0,
+        mineralCost = 1850.0,
         hull = 260.0,
         armor = 140.0,
         shield = 160.0,
@@ -938,9 +951,10 @@ enum class ShipClass(
         label = "Acorazado",
         roleLabel = "Nave capital · Largo alcance",
         minCivRank = 12,
-        energyCost = 720.0,
-        biomassCost = 340.0,
-        scienceCost = 320.0,
+        energyCost = 5400.0,
+        biomassCost = 1900.0,
+        scienceCost = 3200.0,
+        mineralCost = 5600.0,
         hull = 520.0,
         armor = 290.0,
         shield = 340.0,
@@ -964,6 +978,7 @@ enum class ArmyType(
     val energyCost: Double,
     val biomassCost: Double,
     val scienceCost: Double,
+    val mineralCost: Double,
     val power: Double,
     val maxHp: Double,
     val fortDamageMult: Double
@@ -973,9 +988,10 @@ enum class ArmyType(
         label = "Infantería de Asalto",
         roleLabel = "Base económica · Guarnición e invasión",
         minCivRank = 6,
-        energyCost = 60.0,
-        biomassCost = 50.0,
-        scienceCost = 20.0,
+        energyCost = 65.0,
+        biomassCost = 85.0,
+        scienceCost = 30.0,
+        mineralCost = 0.0,
         power = 14.0,
         maxHp = 40.0,
         fortDamageMult = 1.0
@@ -985,9 +1001,10 @@ enum class ArmyType(
         label = "Blindados / Mechas",
         roleLabel = "Rompe fortificaciones y trincheras",
         minCivRank = 8,
-        energyCost = 140.0,
-        biomassCost = 90.0,
-        scienceCost = 75.0,
+        energyCost = 280.0,
+        biomassCost = 210.0,
+        scienceCost = 180.0,
+        mineralCost = 260.0,
         power = 34.0,
         maxHp = 95.0,
         fortDamageMult = 1.35
@@ -997,9 +1014,10 @@ enum class ArmyType(
         label = "Élite de Linaje",
         roleLabel = "Asalto especial según tu especie",
         minCivRank = 11,
-        energyCost = 260.0,
-        biomassCost = 180.0,
-        scienceCost = 160.0,
+        energyCost = 820.0,
+        biomassCost = 620.0,
+        scienceCost = 580.0,
+        mineralCost = 720.0,
         power = 68.0,
         maxHp = 175.0,
         fortDamageMult = 1.65
@@ -1079,7 +1097,8 @@ data class BattleFleet(
     var hull: Double = 0.0,
     var maxHull: Double = 0.0,
     var lastCombatLog: String = "",
-    val transportedArmies: MutableList<ArmyUnit> = mutableListOf()
+    val transportedArmies: MutableList<ArmyUnit> = mutableListOf(),
+    var transports: Int = 0
 ) {
     val totalShips: Int
         get() = (corvettes + destroyers + cruisers + battleships).coerceAtLeast(0)
@@ -1148,7 +1167,8 @@ data class BattleFleet(
         "hull" to hull.coerceAtLeast(0.0),
         "max_hull" to maxHull.coerceAtLeast(0.0),
         "last_combat_log" to lastCombatLog,
-        "transported_armies" to transportedArmies.map { it.toDict() }
+        "transported_armies" to transportedArmies.map { it.toDict() },
+        "transports" to transports.coerceAtLeast(0)
     )
 
     companion object {
@@ -1174,7 +1194,8 @@ data class BattleFleet(
             maxHull = SimConstants.safeDouble(d["max_hull"], 0.0).coerceAtLeast(0.0),
             lastCombatLog = d["last_combat_log"]?.toString() ?: "",
             transportedArmies = (d["transported_armies"] as? List<*> ?: emptyList<Any>())
-                .mapNotNull { (it as? Map<String, Any?>)?.let(ArmyUnit::fromDict) }.toMutableList()
+                .mapNotNull { (it as? Map<String, Any?>)?.let(ArmyUnit::fromDict) }.toMutableList(),
+            transports = SimConstants.safeDouble(d["transports"], 0.0).toInt().coerceAtLeast(0)
         )
     }
 }
@@ -1443,9 +1464,15 @@ data class PlanetData(
     var defenseBatteries: Int = 0,
     val garrisonArmies: MutableList<ArmyUnit> = mutableListOf(),
     var threatScore: Double = 0.0,
-    var coalitionTargetId: String = ""
+    var coalitionTargetId: String = "",
+    var minerals: Double = 0.0,
+    var mineralsPerEra: Double = 0.0,
+    var explorationStatus: String = "EXPLORED", // UNKNOWN, RADIO_SIGNAL, EXPLORED
+    var occupationStatus: String = "FREE",      // FREE, ANNEXED, VASSAL, ENSLAVED, RAZED
+    var pendingOccupationChoice: Boolean = false,
+    var lastDisasterSummary: String = ""
 ) {
-    /** 3 Recursos Unificados Canónicos: Energía, Biomasa y Ciencia (cero alias duplicados en UI). */
+    /** 4 Recursos Canónicos: Energía, Biomasa, Minerales y Ciencia. */
     val energy: Double
         get() = (planetaryEnergy + stellarEnergy).coerceAtLeast(0.0)
 
@@ -1619,7 +1646,13 @@ data class PlanetData(
         "defense_batteries" to defenseBatteries.coerceIn(0, 12),
         "garrison_armies" to garrisonArmies.map { it.toDict() },
         "threat_score" to threatScore.coerceIn(0.0, 200.0),
-        "coalition_target_id" to coalitionTargetId
+        "coalition_target_id" to coalitionTargetId,
+        "minerals" to max(SimConstants.safeDouble(minerals, 0.0), 0.0),
+        "minerals_per_era" to max(SimConstants.safeDouble(mineralsPerEra, 0.0), 0.0),
+        "exploration_status" to explorationStatus,
+        "occupation_status" to occupationStatus,
+        "pending_occupation_choice" to pendingOccupationChoice,
+        "last_disaster_summary" to lastDisasterSummary
     )
 
     companion object {
@@ -1740,7 +1773,13 @@ data class PlanetData(
                 defenseBatteries = SimConstants.safeDouble(d["defense_batteries"], 0.0).toInt().coerceIn(0, 12),
                 garrisonArmies = (d["garrison_armies"] as? List<*> ?: emptyList<Any>()).mapNotNull { (it as? Map<String, Any?>)?.let(ArmyUnit::fromDict) }.toMutableList(),
                 threatScore = SimConstants.safeDouble(d["threat_score"], 0.0).coerceIn(0.0, 200.0),
-                coalitionTargetId = d["coalition_target_id"]?.toString() ?: ""
+                coalitionTargetId = d["coalition_target_id"]?.toString() ?: "",
+                minerals = max(SimConstants.safeDouble(d["minerals"], 0.0), 0.0),
+                mineralsPerEra = max(SimConstants.safeDouble(d["minerals_per_era"], 0.0), 0.0),
+                explorationStatus = d["exploration_status"]?.toString()?.takeIf { it.isNotBlank() } ?: "EXPLORED",
+                occupationStatus = d["occupation_status"]?.toString()?.takeIf { it.isNotBlank() } ?: "FREE",
+                pendingOccupationChoice = d["pending_occupation_choice"] as? Boolean ?: false,
+                lastDisasterSummary = d["last_disaster_summary"]?.toString() ?: ""
             )
         }
     }
@@ -1817,7 +1856,10 @@ data class WorldState(
     var matchId: String = "",
     var isMultiplayer: Boolean = false,
     val requiredPlayerIds: MutableList<String> = mutableListOf(),
-    val requiredPlayerNames: MutableList<String> = mutableListOf()
+    val requiredPlayerNames: MutableList<String> = mutableListOf(),
+    val asteroids: MutableList<AsteroidBody> = mutableListOf(),
+    val stations: MutableList<SpaceStation> = mutableListOf(),
+    val probes: MutableList<SpaceProbe> = mutableListOf()
 ) {
     fun toDict(): Map<String, Any?> = linkedMapOf(
         "seed_value" to seedValue,
@@ -1843,7 +1885,10 @@ data class WorldState(
         "match_id" to matchId,
         "is_multiplayer" to isMultiplayer,
         "required_player_ids" to requiredPlayerIds.toList(),
-        "required_player_names" to requiredPlayerNames.toList()
+        "required_player_names" to requiredPlayerNames.toList(),
+        "asteroids" to asteroids.map { it.toDict() },
+        "stations" to stations.map { it.toDict() },
+        "probes" to probes.map { it.toDict() }
     )
 
     fun toJson(): String = JsonCodec.encodePretty(toDict())
@@ -1880,7 +1925,10 @@ data class WorldState(
                 matchId = d["match_id"]?.toString() ?: "",
                 isMultiplayer = d["is_multiplayer"] as? Boolean ?: false,
                 requiredPlayerIds = SimConstants.safeStringList(d["required_player_ids"]),
-                requiredPlayerNames = SimConstants.safeStringList(d["required_player_names"])
+                requiredPlayerNames = SimConstants.safeStringList(d["required_player_names"]),
+                asteroids = (d["asteroids"] as? List<*> ?: emptyList<Any>()).mapNotNull { (it as? Map<String, Any?>)?.let(AsteroidBody::fromDict) }.toMutableList(),
+                stations = (d["stations"] as? List<*> ?: emptyList<Any>()).mapNotNull { (it as? Map<String, Any?>)?.let(SpaceStation::fromDict) }.toMutableList(),
+                probes = (d["probes"] as? List<*> ?: emptyList<Any>()).mapNotNull { (it as? Map<String, Any?>)?.let(SpaceProbe::fromDict) }.toMutableList()
             )
         }
 

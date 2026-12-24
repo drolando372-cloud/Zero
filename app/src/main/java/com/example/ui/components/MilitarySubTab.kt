@@ -396,7 +396,7 @@ private fun FleetCardItem(
             )
         }
         Text(
-            "Co:${fleet.corvettes} · De:${fleet.destroyers} · Cr:${fleet.cruisers} · Ac:${fleet.battleships} · Tropas: $embarkedCount",
+            "Co:${fleet.corvettes} · De:${fleet.destroyers} · Cr:${fleet.cruisers} · Ac:${fleet.battleships} · Transp:${fleet.transports} · Tropas:$embarkedCount/${fleet.transports * 3}",
             style = MaterialTheme.typography.labelSmall,
             color = TextSecondary
         )

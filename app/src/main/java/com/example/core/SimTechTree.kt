@@ -26,6 +26,7 @@ data class TechNode(
     val cultureCost: Double = 0.0,
     val energyCost: Double = 0.0,
     val planetaryEnergyCost: Double = 0.0,
+    val mineralCost: Double = 0.0,
     val prereqIds: List<String> = emptyList(),
     val isMilestone: Boolean = false,
     val branchCol: Int = 0, // 0, 1, 2 para organizar ramas paralelas tipo HOI4
@@ -760,6 +761,8 @@ object SimTechTree {
             eraLabel = "Etapa 8 · Bronce y Hierro",
             minCivRank = 8,
             cultureCost = 520.0,
+            energyCost = 620.0,
+            mineralCost = 420.0,
             prereqIds = listOf("tech_irrigation", "tech_ceramics"),
             branchCol = 1,
             gridRow = 3,
@@ -773,7 +776,9 @@ object SimTechTree {
             effectText = "+55% Cultura/era · +10% Unidad",
             eraLabel = "Etapa 8 · Antigüedad",
             minCivRank = 8,
-            cultureCost = 640.0,
+            cultureCost = 680.0,
+            energyCost = 740.0,
+            mineralCost = 320.0,
             prereqIds = listOf("tech_villages"),
             branchCol = 2,
             gridRow = 3,
@@ -788,7 +793,9 @@ object SimTechTree {
             effectText = "+30% Cultura/era · +12 Relación IA",
             eraLabel = "Etapa 8 · Edad Clásica",
             minCivRank = 8,
-            cultureCost = 760.0,
+            cultureCost = 820.0,
+            energyCost = 920.0,
+            mineralCost = 510.0,
             prereqIds = listOf("tech_metallurgy"),
             branchCol = 0,
             gridRow = 3,
@@ -802,7 +809,9 @@ object SimTechTree {
             effectText = "+12% Estabilidad · -8% Polución",
             eraLabel = "Etapa 8 · Edad Clásica",
             minCivRank = 8,
-            cultureCost = 880.0,
+            cultureCost = 980.0,
+            energyCost = 1150.0,
+            mineralCost = 640.0,
             prereqIds = listOf("tech_navigation"),
             branchCol = 0,
             gridRow = 4,
@@ -816,7 +825,9 @@ object SimTechTree {
             effectText = "+35% Cultura/era · +10% Unidad",
             eraLabel = "Etapa 8 · Era Medieval",
             minCivRank = 8,
-            cultureCost = 1050.0,
+            cultureCost = 1250.0,
+            energyCost = 1400.0,
+            mineralCost = 760.0,
             prereqIds = listOf("tech_writing", "tech_metallurgy"),
             branchCol = 1,
             gridRow = 4,
@@ -830,7 +841,9 @@ object SimTechTree {
             effectText = "+45% Cultura/era · +18% Madurez",
             eraLabel = "Etapa 8 · Renacimiento",
             minCivRank = 8,
-            cultureCost = 1350.0,
+            cultureCost = 1550.0,
+            energyCost = 1650.0,
+            mineralCost = 880.0,
             prereqIds = listOf("tech_guilds"),
             branchCol = 2,
             gridRow = 4,
@@ -844,7 +857,9 @@ object SimTechTree {
             effectText = "+25% Cultura/era · +8% Estab.",
             eraLabel = "Etapa 8 · Renacimiento",
             minCivRank = 8,
-            cultureCost = 1480.0,
+            cultureCost = 1780.0,
+            energyCost = 1850.0,
+            mineralCost = 960.0,
             prereqIds = listOf("tech_aqueducts", "tech_guilds"),
             branchCol = 0,
             gridRow = 5,
@@ -858,7 +873,9 @@ object SimTechTree {
             effectText = "Requisito E9 · +65% Cultura/era",
             eraLabel = "Etapa 8 · HITO E9",
             minCivRank = 8,
-            cultureCost = 1850.0,
+            cultureCost = 2200.0,
+            energyCost = 2400.0,
+            mineralCost = 1200.0,
             prereqIds = listOf("tech_printing_press", "tech_cartography"),
             isMilestone = true,
             branchCol = 1,
@@ -875,7 +892,9 @@ object SimTechTree {
             effectText = "+60% Cultura/era · +16% Polución inicial",
             eraLabel = "Etapa 9 · Industrial",
             minCivRank = 9,
-            cultureCost = 3400.0,
+            cultureCost = 4200.0,
+            energyCost = 4800.0,
+            mineralCost = 2400.0,
             prereqIds = listOf("tech_observatories"),
             branchCol = 0,
             gridRow = 6,
@@ -889,7 +908,9 @@ object SimTechTree {
             effectText = "+45% Cultura/era · +10% Estab.",
             eraLabel = "Etapa 9 · Industrial",
             minCivRank = 9,
-            cultureCost = 4200.0,
+            cultureCost = 5400.0,
+            energyCost = 6200.0,
+            mineralCost = 3400.0,
             prereqIds = listOf("tech_steam_engines"),
             branchCol = 1,
             gridRow = 6,
@@ -903,7 +924,9 @@ object SimTechTree {
             effectText = "+14% Unidad · +14% Estab. · +10% Flora",
             eraLabel = "Etapa 9 · Medicina",
             minCivRank = 9,
-            cultureCost = 4800.0,
+            cultureCost = 6100.0,
+            energyCost = 5800.0,
+            mineralCost = 2100.0,
             prereqIds = listOf("tech_observatories"),
             branchCol = 2,
             gridRow = 6,
@@ -917,7 +940,9 @@ object SimTechTree {
             effectText = "+50% Cultura/era · -8% Polución · Luces nocturnas",
             eraLabel = "Etapa 9 · Era Eléctrica",
             minCivRank = 9,
-            cultureCost = 6200.0,
+            cultureCost = 7900.0,
+            energyCost = 8800.0,
+            mineralCost = 4600.0,
             prereqIds = listOf("tech_steel_rail", "tech_vaccines"),
             branchCol = 1,
             gridRow = 7,
@@ -932,7 +957,9 @@ object SimTechTree {
             eraLabel = "Etapa 9 · HITO E10",
             minCivRank = 9,
             biomassCost = 400000.0,
-            cultureCost = 7800.0,
+            cultureCost = 9800.0,
+            energyCost = 11500.0,
+            mineralCost = 5600.0,
             prereqIds = listOf("tech_electricity"),
             isMilestone = true,
             branchCol = 0,
@@ -950,8 +977,9 @@ object SimTechTree {
             effectText = "+65% Energía Estelar · -14% Polución",
             eraLabel = "Etapa 10 · Era Atómica",
             minCivRank = 10,
-            cultureCost = 14000.0,
-            energyCost = 120.0,
+            cultureCost = 16500.0,
+            energyCost = 18000.0,
+            mineralCost = 8200.0,
             prereqIds = listOf("tech_scrubbers"),
             branchCol = 0,
             gridRow = 8,
@@ -965,8 +993,9 @@ object SimTechTree {
             effectText = "+80% Cultura/era · +55% Energía · +2 Satélites",
             eraLabel = "Etapa 10 · Era Digital",
             minCivRank = 10,
-            cultureCost = 18000.0,
-            energyCost = 180.0,
+            cultureCost = 21000.0,
+            energyCost = 22500.0,
+            mineralCost = 10500.0,
             prereqIds = listOf("tech_scrubbers", "tech_electricity"),
             branchCol = 1,
             gridRow = 8,
@@ -980,8 +1009,9 @@ object SimTechTree {
             effectText = "+18% Estabilidad · Protege todos los nichos",
             eraLabel = "Etapa 10 · Biotecnología",
             minCivRank = 10,
-            cultureCost = 21000.0,
-            energyCost = 210.0,
+            cultureCost = 25000.0,
+            energyCost = 26000.0,
+            mineralCost = 11500.0,
             prereqIds = listOf("tech_vaccines", "tech_planetary_grid"),
             branchCol = 2,
             gridRow = 8,
@@ -995,8 +1025,9 @@ object SimTechTree {
             effectText = "+18% Unidad · +14% Estab. · +30% Cultura",
             eraLabel = "Etapa 10 · Biotecnología",
             minCivRank = 10,
-            cultureCost = 25000.0,
-            energyCost = 260.0,
+            cultureCost = 31000.0,
+            energyCost = 32000.0,
+            mineralCost = 12800.0,
             prereqIds = listOf("infra_genome_vault"),
             branchCol = 2,
             gridRow = 9,
@@ -1010,8 +1041,9 @@ object SimTechTree {
             effectText = "-18% Polución · +14% Flora · +20% Biomasa",
             eraLabel = "Etapa 10 · Eco-Ingeniería",
             minCivRank = 10,
-            cultureCost = 28000.0,
-            energyCost = 310.0,
+            cultureCost = 35000.0,
+            energyCost = 38000.0,
+            mineralCost = 15200.0,
             prereqIds = listOf("tech_planetary_grid", "tech_fission_grid"),
             branchCol = 1,
             gridRow = 9,
@@ -1025,8 +1057,9 @@ object SimTechTree {
             effectText = "Requisito E11 · -25% Polución · +14% Estab.",
             eraLabel = "Etapa 10 · HITO E11",
             minCivRank = 10,
-            cultureCost = 36000.0,
-            energyCost = 420.0,
+            cultureCost = 44000.0,
+            energyCost = 48000.0,
+            mineralCost = 19500.0,
             prereqIds = listOf("tech_fission_grid", "tech_bio_domes"),
             isMilestone = true,
             branchCol = 0,
@@ -1044,8 +1077,9 @@ object SimTechTree {
             effectText = "+3 Satélites · +1 Estación Orbital",
             eraLabel = "Etapa 11 · Espacial",
             minCivRank = 11,
-            cultureCost = 58000.0,
-            energyCost = 850.0,
+            cultureCost = 68000.0,
+            energyCost = 72000.0,
+            mineralCost = 28000.0,
             prereqIds = listOf("tech_clean_geo"),
             branchCol = 0,
             gridRow = 10,
@@ -1059,8 +1093,9 @@ object SimTechTree {
             effectText = "+100% Energía/era · Clima autoregulado",
             eraLabel = "Etapa 11 · Orbital",
             minCivRank = 11,
-            cultureCost = 76000.0,
-            energyCost = 1250.0,
+            cultureCost = 88000.0,
+            energyCost = 96000.0,
+            mineralCost = 36000.0,
             prereqIds = listOf("tech_orbital_rocketry", "tech_planetary_grid"),
             branchCol = 1,
             gridRow = 10,
@@ -1074,8 +1109,9 @@ object SimTechTree {
             effectText = "-22% Polución · +45% Cultura/era · +1 Nave",
             eraLabel = "Etapa 11 · Espacial",
             minCivRank = 11,
-            cultureCost = 92000.0,
-            energyCost = 1650.0,
+            cultureCost = 105000.0,
+            energyCost = 115000.0,
+            mineralCost = 42000.0,
             prereqIds = listOf("tech_orbital_rocketry"),
             branchCol = 2,
             gridRow = 10,
@@ -1089,8 +1125,9 @@ object SimTechTree {
             effectText = "+2 Defensa Orbital · Intercepta meteoritos",
             eraLabel = "Etapa 11 · Defensa",
             minCivRank = 11,
-            cultureCost = 108000.0,
-            energyCost = 2100.0,
+            cultureCost = 128000.0,
+            energyCost = 145000.0,
+            mineralCost = 54000.0,
             prereqIds = listOf("tech_asteroid_mining", "tech_orbital_mirrors"),
             branchCol = 2,
             gridRow = 11,
@@ -1104,8 +1141,9 @@ object SimTechTree {
             effectText = "Requisito E12 · +80% Cultura · Acceso Interplanetario",
             eraLabel = "Etapa 11 · HITO E12",
             minCivRank = 11,
-            cultureCost = 132000.0,
-            energyCost = 2900.0,
+            cultureCost = 158000.0,
+            energyCost = 180000.0,
+            mineralCost = 68000.0,
             prereqIds = listOf("tech_orbital_mirrors", "tech_asteroid_mining"),
             isMilestone = true,
             branchCol = 1,
@@ -1122,8 +1160,9 @@ object SimTechTree {
             effectText = "+1 Segmento Dyson · +2200 Energía Estelar",
             eraLabel = "Etapa 12 · Megaestructura",
             minCivRank = 12,
-            cultureCost = 220000.0,
-            energyCost = 6200.0,
+            cultureCost = 240000.0,
+            energyCost = 260000.0,
+            mineralCost = 92000.0,
             prereqIds = listOf("tech_magneto_elevator"),
             branchCol = 0,
             gridRow = 12,
@@ -1137,8 +1176,9 @@ object SimTechTree {
             effectText = "+150% Energía/era · +4 Naves · Salto interestelar",
             eraLabel = "Etapa 12 · Trascendencia",
             minCivRank = 12,
-            cultureCost = 280000.0,
-            energyCost = 8800.0,
+            cultureCost = 320000.0,
+            energyCost = 360000.0,
+            mineralCost = 125000.0,
             prereqIds = listOf("tech_magneto_elevator", "tech_orbital_shield"),
             isMilestone = true,
             branchCol = 1,
@@ -1154,8 +1194,9 @@ object SimTechTree {
             effectText = "+18% Unidad · +40% Energía Estelar · +2 Naves",
             eraLabel = "Etapa 12 · K2",
             minCivRank = 12,
-            cultureCost = 360000.0,
-            energyCost = 12000.0,
+            cultureCost = 420000.0,
+            energyCost = 480000.0,
+            mineralCost = 165000.0,
             prereqIds = listOf("tech_dyson_lattice", "tech_fusion_ark"),
             branchCol = 2,
             gridRow = 12,
@@ -1187,6 +1228,9 @@ object SimTechTree {
 
     fun unifiedScienceCost(node: TechNode): Double =
         kotlin.math.ceil((node.genomeCost + node.cultureCost) * COST_MULT)
+
+    fun unifiedMineralCost(node: TechNode): Double =
+        kotlin.math.ceil(node.mineralCost * COST_MULT)
 
     fun durationEras(node: TechNode): Int = when {
         node.id.startsWith("form_") -> 14
@@ -1255,7 +1299,8 @@ object SimTechTree {
         if (node.id == "infra_moon_capture" && (planet.isMoon || planet.moonCount >= 4)) return false
         return planet.energy + 0.001 >= unifiedEnergyCost(node) &&
             planet.biomass + 0.001 >= unifiedBiomassCost(node) &&
-            planet.science + 0.001 >= unifiedScienceCost(node)
+            planet.science + 0.001 >= unifiedScienceCost(node) &&
+            planet.minerals + 0.001 >= unifiedMineralCost(node)
     }
 
     fun requirementBreakdown(planet: PlanetData, node: TechNode): List<TechRequirementCheck> {
@@ -1281,6 +1326,7 @@ object SimTechTree {
         val eCost = unifiedEnergyCost(node)
         val bCost = unifiedBiomassCost(node)
         val sCost = unifiedScienceCost(node)
+        val mCost = unifiedMineralCost(node)
         if (eCost > 0) {
             checks += TechRequirementCheck(
                 label = "Energía: ${SimFormat.compact(planet.energy)} / ${SimFormat.compact(eCost)}",
@@ -1291,6 +1337,12 @@ object SimTechTree {
             checks += TechRequirementCheck(
                 label = "Biomasa: ${SimFormat.compact(planet.biomass)} / ${SimFormat.compact(bCost)}",
                 met = planet.biomass + 0.001 >= bCost
+            )
+        }
+        if (mCost > 0) {
+            checks += TechRequirementCheck(
+                label = "Minerales: ${SimFormat.compact(planet.minerals)} / ${SimFormat.compact(mCost)}",
+                met = planet.minerals + 0.001 >= mCost
             )
         }
         if (sCost > 0) {
@@ -1325,8 +1377,10 @@ object SimTechTree {
         val eCost = unifiedEnergyCost(node)
         val bCost = unifiedBiomassCost(node)
         val sCost = unifiedScienceCost(node)
+        val mCost = unifiedMineralCost(node)
         if (planet.energy + 0.001 < eCost) parts += "${SimFormat.compact(eCost)} Energía"
         if (planet.biomass + 0.001 < bCost) parts += "${SimFormat.compact(bCost)} Biomasa"
+        if (planet.minerals + 0.001 < mCost) parts += "${SimFormat.compact(mCost)} Minerales"
         if (planet.science + 0.001 < sCost) parts += "${SimFormat.compact(sCost)} Ciencia"
         return if (parts.isEmpty()) null else "Falta: ${parts.joinToString(" · ")}"
     }
@@ -1342,6 +1396,7 @@ object SimTechTree {
         }
         planet.spendUnifiedEnergy(unifiedEnergyCost(node))
         planet.biomass = (planet.biomass - unifiedBiomassCost(node)).coerceAtLeast(0.0)
+        planet.minerals = (planet.minerals - unifiedMineralCost(node)).coerceAtLeast(0.0)
         planet.spendUnifiedScience(unifiedScienceCost(node))
 
         val total = durationEras(node)
@@ -1399,6 +1454,7 @@ object SimTechTree {
         }
         planet.spendUnifiedEnergy(unifiedEnergyCost(node))
         planet.biomass = (planet.biomass - unifiedBiomassCost(node)).coerceAtLeast(0.0)
+        planet.minerals = (planet.minerals - unifiedMineralCost(node)).coerceAtLeast(0.0)
         planet.spendUnifiedScience(unifiedScienceCost(node))
         return applyNodeCompletion(state, planet, node)
     }

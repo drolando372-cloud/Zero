@@ -102,12 +102,15 @@ import com.example.core.PlanetData
 import com.example.core.PlanetSizePreset
 import com.example.core.ShipClass
 import com.example.core.SimBiomeProfiles
+import com.example.core.OccupationChoice
 import com.example.core.SimCivilization
 import com.example.core.SimEngine
 import com.example.core.SimFormat
+import com.example.core.SimFrontier
 import com.example.core.SimTechTree
 import com.example.core.StarData
 import com.example.core.StarPreset
+import com.example.core.StationModuleType
 import com.example.core.VitalSummary
 import com.example.core.WeaponType
 import com.example.ui.InspectorTab
@@ -117,19 +120,25 @@ import com.example.ui.ZeroEpochUiState
 import com.example.ui.components.AsyncDrawableImage
 import com.example.ui.components.CivilizationTab
 import com.example.ui.components.DilemmaOverlay
+import com.example.ui.components.DysonWarningDialog
+import com.example.ui.components.GearMenuDialog
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassSegmentPill
 import com.example.ui.components.EventsHistoryDialog
 import com.example.ui.components.HabitabilitySummaryPanel
 import com.example.ui.components.IntroTutorialOverlay
 import com.example.ui.components.LifeBranchDialog
+import com.example.ui.components.OccupationChoiceDialog
 import com.example.ui.components.OutcomeTransmissionDialog
 import com.example.ui.components.PlanetFocusCanvas
 import com.example.ui.components.ResearchCompletedDialog
+import com.example.ui.components.ResourceBreakdownDialog
 import com.example.ui.components.SaveLoadSlotsDialog
 import com.example.ui.components.SolarSystemCanvas
 import com.example.ui.components.SpeciesIllustratedCard
 import com.example.ui.components.StatusPill
+import com.example.ui.components.UnifiedFrontierPanel
+import com.example.ui.components.UnifiedSpaceCanvas
 import com.example.ui.components.lifeBranchIcon
 import com.example.ui.theme.BioEmerald
 import com.example.ui.theme.CosmicBackground
@@ -226,7 +235,23 @@ data class SandboxActions(
     val onOpenEventsHistory: () -> Unit = {},
     val onDismissEventsHistory: () -> Unit = {},
     val onOpenOptions: () -> Unit = {},
-    val onReturnToTitle: () -> Unit = {}
+    val onReturnToTitle: () -> Unit = {},
+    val onSelectAsteroid: (String?) -> Unit = {},
+    val onOpenResourceBreakdown: (String?) -> Unit = {},
+    val onToggleGearMenu: (Boolean) -> Unit = {},
+    val onLaunchProbe: (String) -> Unit = {},
+    val onColonizeAsteroid: (String) -> Unit = {},
+    val onFortifyAsteroid: (String) -> Unit = {},
+    val onAssaultAsteroid: (String) -> Unit = {},
+    val onBuildSyntheticMoon: () -> Unit = {},
+    val onBuildSpaceStation: (String) -> Unit = {},
+    val onInstallStationModule: (String, StationModuleType) -> Unit = { _, _ -> },
+    val onBuildTransports: () -> Unit = {},
+    val onBuildDysonSafe: () -> Unit = {},
+    val onConfirmDysonBuild: () -> Unit = {},
+    val onDismissDysonWarning: () -> Unit = {},
+    val onResolveOccupation: (String, OccupationChoice) -> Unit = { _, _ -> },
+    val onOpenLanLobby: () -> Unit = {}
 )
 
 @Composable
@@ -312,6 +337,22 @@ fun SandboxScreen(
     val onDismissEventsHistory = actions.onDismissEventsHistory
     val onOpenOptions = actions.onOpenOptions
     val onReturnToTitle = actions.onReturnToTitle
+    val onSelectAsteroid = actions.onSelectAsteroid
+    val onOpenResourceBreakdown = actions.onOpenResourceBreakdown
+    val onToggleGearMenu = actions.onToggleGearMenu
+    val onLaunchProbe = actions.onLaunchProbe
+    val onColonizeAsteroid = actions.onColonizeAsteroid
+    val onFortifyAsteroid = actions.onFortifyAsteroid
+    val onAssaultAsteroid = actions.onAssaultAsteroid
+    val onBuildSyntheticMoon = actions.onBuildSyntheticMoon
+    val onBuildSpaceStation = actions.onBuildSpaceStation
+    val onInstallStationModule = actions.onInstallStationModule
+    val onBuildTransports = actions.onBuildTransports
+    val onBuildDysonSafe = actions.onBuildDysonSafe
+    val onConfirmDysonBuild = actions.onConfirmDysonBuild
+    val onDismissDysonWarning = actions.onDismissDysonWarning
+    val onResolveOccupation = actions.onResolveOccupation
+    val onOpenLanLobby = actions.onOpenLanLobby
     val star = uiState.world.stars.firstOrNull() ?: StarData()
     val planet = uiState.selectedPlanet ?: uiState.world.planets.firstOrNull() ?: PlanetData()
     val playerHome = uiState.playerHomePlanet ?: planet
@@ -333,9 +374,15 @@ fun SandboxScreen(
     val isPaused = uiState.simSpeed == SimSpeed.PAUSE
 
     Box(modifier = modifier.fillMaxSize().background(CosmicVoid)) {
-        // === CAPA 0: ESCENA ESPACIAL A PANTALLA COMPLETA (Planeta, Sistema o Galaxia Acto III) ===
-        when {
-            isGalaxyMode -> GalacticMapCanvas(
+        // === CAPA 0: LIENZO ESPACIAL CONTINUO ÚNICO (Planeta ↔ Lunas/Estaciones/Asteroides ↔ Sistema) ===
+        val ledger = remember(uiState.revision, planet.id, uiState.world.epoch) {
+            SimFrontier.computeResourceLedger(uiState.world, planet)
+        }
+        val dysonControl = remember(uiState.revision, uiState.world.epoch) {
+            SimFrontier.evaluateSystemControl(uiState.world, playerHome)
+        }
+        if (isGalaxyMode) {
+            GalacticMapCanvas(
                 world = uiState.world,
                 playerPlanet = playerHome,
                 revision = uiState.revision,
@@ -344,43 +391,28 @@ fun SandboxScreen(
                 onDemandVassalage = onDemandVassalage,
                 onToggleAutoManage = onToggleAutoManage
             )
-            uiState.viewMode == ViewMode.SYSTEM -> SolarSystemCanvas(
-                epoch = uiState.world.epoch,
+        } else {
+            UnifiedSpaceCanvas(
                 star = star,
                 planets = uiState.world.planets.filter { it.systemId == uiState.world.activeSystemId || uiState.world.activeSystemId.isBlank() }.ifEmpty { uiState.world.planets },
-                selectedBodyId = planet.id,
-                simSpeed = uiState.simSpeed,
-                revision = uiState.revision,
-                meteorPlanetId = uiState.meteorPlanetId,
-                meteorTick = uiState.meteorTick,
-                eclipseFlashTick = uiState.eclipseFlashTick,
-                onSelectBody = onSelectBody,
-                dysonSegments = uiState.world.dysonSegments,
-                activeStrikes = uiState.world.activeStrikes,
+                asteroids = uiState.world.asteroids,
+                stations = uiState.world.stations,
+                probes = uiState.world.probes,
                 fleets = uiState.world.fleets,
                 battleEvents = uiState.world.battleEvents,
-                selectedFleetId = uiState.selectedFleetId,
-                onSelectFleet = onSelectFleet,
-                onOrderFleetMove = onOrderFleetMove,
-                horizontalBias = canvasBias,
-                leftInsetDp = if (uiState.isInspectorCollapsed || isGalaxyMode) 18f else 332f,
-                topInsetDp = 82f,
-                bottomInsetDp = 84f
-            )
-            else -> PlanetFocusCanvas(
-                star = star,
-                planet = planet,
-                weather = uiState.weather,
-                zoom = uiState.planetZoom,
-                simSpeedMultiplier = uiState.simSpeed.multiplier,
-                isPaused = isPaused,
-                vfxType = uiState.vfxType,
-                vfxTick = uiState.vfxTick,
-                revision = uiState.revision,
-                onZoomChange = onZoomChange,
-                horizontalBias = canvasBias,
                 dysonSegments = uiState.world.dysonSegments,
-                graphicsQuality = uiState.graphicsQuality
+                selectedBodyId = planet.id,
+                selectedAsteroidId = uiState.selectedAsteroidId,
+                weather = uiState.weather,
+                graphicsQuality = uiState.graphicsQuality,
+                revision = uiState.revision,
+                leftInsetDp = if (uiState.isInspectorCollapsed) 18f else 330f,
+                isPaused = isPaused,
+                simSpeedMultiplier = uiState.simSpeed.multiplier,
+                selectedFleetId = uiState.selectedFleetId,
+                onSelectPlanet = { pid -> onSelectAsteroid(null); onSelectBody(pid) },
+                onSelectAsteroid = { aid -> onSelectAsteroid(aid) },
+                onSelectFleet = onSelectFleet
             )
         }
 
@@ -485,35 +517,46 @@ fun SandboxScreen(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val fmtSigned = { v: Double -> (if (v >= 0.0) "+" else "") + SimFormat.compact(v) }
                         StatusPill(
-                            text = vital.badge,
-                            accent = vitalColor,
+                            text = "Pob ${SimFormat.compact(ledger.population.total)}",
+                            accent = BioEmerald,
                             modifier = Modifier
-                                .clickable(onClick = onToggleSummary)
-                                .testTag("hud_vital_badge")
+                                .clickable { onOpenResourceBreakdown("POPULATION") }
+                                .testTag("hud_pill_population")
                         )
                         StatusPill(
-                            text = when {
-                                gamePhase == GamePhase.PLANET_GENESIS -> "Energía ${SimFormat.compact(planet.energy)}"
-                                planet.civRank >= 6 -> "Población ${SimFormat.compact(planet.totalPopulation)}"
-                                else -> "Biomasa ${SimFormat.compact(planet.biomass)}"
-                            },
-                            accent = if (gamePhase == GamePhase.PLANET_GENESIS) SolarAmber else BioEmerald
+                            text = "E ${SimFormat.compact(ledger.energy.total)} (${fmtSigned(ledger.energy.netPerEra)})",
+                            accent = SolarAmber,
+                            modifier = Modifier
+                                .clickable { onOpenResourceBreakdown("ENERGY") }
+                                .testTag("hud_pill_energy")
                         )
-                        StatusPill(
-                            text = SimFormat.tempC(unifiedTempC),
-                            accent = if (planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id || SimBiomeProfiles.isTempOptimal(planet)) BioEmerald else SolarAmber
-                        )
-                        if (uiState.world.dysonSegments > 0) {
+                        if (planet.civRank >= 1 || planet.lifeSeeded || ledger.biomass.total > 0.0) {
                             StatusPill(
-                                text = "Dyson ${uiState.world.dysonSegments}/12",
-                                accent = SolarAmber
+                                text = "B ${SimFormat.compact(ledger.biomass.total)} (${fmtSigned(ledger.biomass.netPerEra)})",
+                                accent = BioEmerald,
+                                modifier = Modifier
+                                    .clickable { onOpenResourceBreakdown("BIOMASS") }
+                                    .testTag("hud_pill_biomass")
                             )
                         }
-                        if (!planet.isPlayerControlled) {
+                        if (SimFrontier.isMineralsUnlocked(planet)) {
                             StatusPill(
-                                text = "IA · ${SimCivilization.aiPersonalityLabel(planet.aiPersonality)}",
-                                accent = VioletDebt
+                                text = "Min ${SimFormat.compact(ledger.minerals.total)} (${fmtSigned(ledger.minerals.netPerEra)})",
+                                accent = HydroTeal,
+                                modifier = Modifier
+                                    .clickable { onOpenResourceBreakdown("MINERALS") }
+                                    .testTag("hud_pill_minerals")
+                            )
+                        }
+                        if (planet.civRank >= 3 || ledger.science.total > 0.0) {
+                            StatusPill(
+                                text = "C ${SimFormat.compact(ledger.science.total)} (${fmtSigned(ledger.science.netPerEra)})",
+                                accent = OrbitalCyan,
+                                modifier = Modifier
+                                    .clickable { onOpenResourceBreakdown("SCIENCE") }
+                                    .testTag("hud_pill_science")
                             )
                         }
                         if (isPaused && uiState.activeDilemma == null && uiState.pendingResolution == null) {
@@ -531,7 +574,7 @@ fun SandboxScreen(
                             ) {
                                 Icon(Icons.Filled.Pause, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(11.dp))
                                 Text(
-                                    text = "PAUSA · 0.5x–3x",
+                                    text = "PAUSA",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = SolarAmber,
                                     maxLines = 1
@@ -543,77 +586,18 @@ fun SandboxScreen(
 
                 Spacer(Modifier.width(8.dp))
 
-                // Derecha superior: Cápsula limpia y compacta sin recortes
+                // Derecha superior: UN ÚNICO botón de rueda dentada (⚙) + plegar panel
                 GlassPanel(
                     shape = RoundedCornerShape(50),
                     accentBorder = CosmicGlassBorder
                 ) {
                     Row(
-                        modifier = Modifier
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        GlassSegmentPill(
-                            label = ViewMode.PLANET.label,
-                            selected = uiState.viewMode == ViewMode.PLANET,
-                            accent = OrbitalCyan,
-                            onClick = { onSetViewMode(ViewMode.PLANET) },
-                            horizontalPadding = 8.dp,
-                            modifier = Modifier.testTag("view_mode_planet")
-                        )
-                        GlassSegmentPill(
-                            label = ViewMode.SYSTEM.label,
-                            selected = uiState.viewMode == ViewMode.SYSTEM,
-                            accent = OrbitalCyan,
-                            onClick = { onSetViewMode(ViewMode.SYSTEM) },
-                            horizontalPadding = 8.dp,
-                            modifier = Modifier.testTag("view_mode_system")
-                        )
-                        if (gamePhase == GamePhase.GALACTIC) {
-                            GlassSegmentPill(
-                                label = ViewMode.GALAXY.label,
-                                selected = uiState.viewMode == ViewMode.GALAXY,
-                                accent = SolarAmber,
-                                onClick = { onSetViewMode(ViewMode.GALAXY) },
-                                horizontalPadding = 8.dp,
-                                modifier = Modifier.testTag("view_mode_galaxy")
-                            )
-                        }
-                        if (uiState.viewMode == ViewMode.PLANET) {
-                            IconButton(onClick = onZoomOut, modifier = Modifier.testTag("zoom_out_button")) {
-                                Icon(Icons.Filled.Remove, contentDescription = "Alejar planeta", tint = TextPrimary, modifier = Modifier.size(16.dp))
-                            }
-                            IconButton(onClick = onZoomIn, modifier = Modifier.testTag("zoom_in_button")) {
-                                Icon(Icons.Filled.Add, contentDescription = "Acercar planeta", tint = TextPrimary, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                        IconButton(onClick = onOpenTelemetry, modifier = Modifier.testTag("nav_telemetry")) {
-                            Icon(Icons.Filled.Assessment, contentDescription = "Gráficas", tint = SolarAmber, modifier = Modifier.size(17.dp))
-                        }
-                        IconButton(onClick = onToggleAudio, modifier = Modifier.testTag("audio_toggle_button")) {
-                            Icon(
-                                imageVector = if (uiState.audioEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                                contentDescription = stringResource(if (uiState.audioEnabled) R.string.cd_audio_on else R.string.cd_audio_off),
-                                tint = if (uiState.audioEnabled) OrbitalCyan else SolarCrimson,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                        IconButton(onClick = onOpenEventsHistory, modifier = Modifier.testTag("events_history_button")) {
-                            Icon(Icons.Filled.History, contentDescription = "Registro de eventos", tint = BioEmerald, modifier = Modifier.size(17.dp))
-                        }
-                        IconButton(onClick = { onOpenSaveLoadDialog(true) }, modifier = Modifier.testTag("sandbox_save_button")) {
-                            Icon(Icons.Filled.Save, contentDescription = "Guardar partida", tint = OrbitalCyan, modifier = Modifier.size(17.dp))
-                        }
-                        IconButton(onClick = { onOpenSaveLoadDialog(false) }, modifier = Modifier.testTag("sandbox_load_button")) {
-                            Icon(Icons.Filled.Download, contentDescription = "Cargar partida", tint = SolarAmber, modifier = Modifier.size(17.dp))
-                        }
-                        IconButton(onClick = onOpenOptions, modifier = Modifier.testTag("sandbox_options_button")) {
-                            Icon(Icons.Filled.Settings, contentDescription = "Opciones", tint = OrbitalCyan, modifier = Modifier.size(17.dp))
-                        }
-                        IconButton(onClick = onReturnToTitle, modifier = Modifier.testTag("sandbox_home_button")) {
-                            Icon(Icons.Filled.Home, contentDescription = "Menú principal", tint = SolarAmber, modifier = Modifier.size(17.dp))
+                        IconButton(onClick = { onToggleGearMenu(true) }, modifier = Modifier.testTag("sandbox_gear_button")) {
+                            Icon(Icons.Filled.Settings, contentDescription = "Menú de opciones", tint = OrbitalCyan, modifier = Modifier.size(20.dp))
                         }
                         if (!isGalaxyMode) {
                             IconButton(
@@ -784,82 +768,8 @@ fun SandboxScreen(
                             verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
 
-                        // Objetivo actual (sin hitos obligatorios bloqueantes)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(CosmicGlass)
-                                .border(1.dp, OrbitalCyan.copy(alpha = 0.30f), RoundedCornerShape(14.dp))
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(Icons.Filled.TrackChanges, contentDescription = null, tint = OrbitalCyan, modifier = Modifier.size(14.dp))
-                                    Text(
-                                        text = planet.currentGoalTitle,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = TextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Text(
-                                    text = "Etapa ${planet.civRank}/12",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = SolarAmber
-                                )
-                            }
-                            Text(
-                                text = planet.currentGoalHint,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            LinearProgressIndicator(
-                                progress = { planet.currentGoalProgress.toFloat().coerceIn(0f, 1f) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(5.dp)
-                                    .clip(RoundedCornerShape(4.dp)),
-                                color = BioEmerald,
-                                trackColor = CosmicBackground
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(top = 1.dp),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                for (idx in 0..12) {
-                                    val reached = planet.civRank >= idx
-                                    val isCurrent = planet.civRank == idx
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(4.dp)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .background(
-                                                when {
-                                                    isCurrent -> SolarAmber
-                                                    reached -> BioEmerald
-                                                    else -> CosmicBackground.copy(alpha = 0.7f)
-                                                }
-                                            )
-                                    )
-                                }
-                            }
-                        }
-
-                        // Navegación limpia con REVELACIÓN PROGRESIVA estricta por fase
+                        // Navegación izquierda contextual: Planeta/Mundo en Eras 0–5, Imperio/Flotas en Eras 6–12
+                        val hasCivilization = planet.civRank >= 6
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -867,132 +777,74 @@ fun SandboxScreen(
                                 .background(CosmicVoid.copy(alpha = 0.55f))
                                 .border(1.dp, CosmicGlassHairline, RoundedCornerShape(50))
                                 .padding(3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            when (gamePhase) {
-                                GamePhase.PLANET_GENESIS -> {
-                                    GlassSegmentPill(
-                                        label = "Planeta",
-                                        selected = uiState.inspectorTab != InspectorTab.WORLD,
-                                        accent = SolarAmber,
-                                        onClick = { onSelectInspectorTab(InspectorTab.CLIMATE) },
-                                        horizontalPadding = 6.dp,
-                                        modifier = Modifier.weight(1f).testTag("inspector_tab_climate")
-                                    )
-                                    GlassSegmentPill(
-                                        label = "Tecnología",
-                                        selected = false,
-                                        accent = OrbitalCyan,
-                                        onClick = { onOpenTechTree(null) },
-                                        horizontalPadding = 6.dp,
-                                        modifier = Modifier.weight(1f).testTag("open_tech_tree_btn")
-                                    )
-                                }
-                                GamePhase.BIOSPHERE -> {
-                                    GlassSegmentPill(
-                                        label = "Vida",
-                                        selected = uiState.inspectorTab == InspectorTab.CLIMATE || uiState.inspectorTab == InspectorTab.CIVILIZATION,
-                                        accent = BioEmerald,
-                                        onClick = { onSelectInspectorTab(InspectorTab.CLIMATE) },
-                                        horizontalPadding = 6.dp,
-                                        modifier = Modifier.weight(1f).testTag("inspector_tab_climate")
-                                    )
-                                    GlassSegmentPill(
-                                        label = "Tecnología",
-                                        selected = false,
-                                        accent = OrbitalCyan,
-                                        onClick = { onOpenTechTree(null) },
-                                        horizontalPadding = 6.dp,
-                                        modifier = Modifier.weight(1f).testTag("open_tech_tree_btn")
-                                    )
-                                    GlassSegmentPill(
-                                        label = "Clima",
-                                        selected = uiState.inspectorTab == InspectorTab.WORLD,
-                                        accent = HydroTeal,
-                                        onClick = { onSelectInspectorTab(InspectorTab.WORLD) },
-                                        horizontalPadding = 6.dp,
-                                        modifier = Modifier.weight(1f).testTag("inspector_tab_world")
-                                    )
-                                }
-                                GamePhase.CIVILIZATION -> {
-                                    GlassSegmentPill(
-                                        label = "Civilización",
-                                        selected = uiState.inspectorTab == InspectorTab.CLIMATE,
-                                        accent = OrbitalCyan,
-                                        onClick = { onSelectInspectorTab(InspectorTab.CLIMATE) },
-                                        horizontalPadding = 5.dp,
-                                        modifier = Modifier.weight(1f).testTag("inspector_tab_climate")
-                                    )
-                                    GlassSegmentPill(
-                                        label = "Tecnología",
-                                        selected = false,
-                                        accent = SolarAmber,
-                                        onClick = { onOpenTechTree(null) },
-                                        horizontalPadding = 5.dp,
-                                        modifier = Modifier.weight(1f).testTag("open_tech_tree_btn")
-                                    )
-                                    GlassSegmentPill(
-                                        label = "Imperio",
-                                        selected = uiState.inspectorTab == InspectorTab.CIVILIZATION,
-                                        accent = HydroTeal,
-                                        onClick = { onSelectInspectorTab(InspectorTab.CIVILIZATION) },
-                                        horizontalPadding = 5.dp,
-                                        modifier = Modifier.weight(1f).testTag("inspector_tab_civilization")
-                                    )
-                                }
-                                GamePhase.GALACTIC -> {
-                                    GlassSegmentPill(
-                                        label = "Imperio",
-                                        selected = uiState.inspectorTab == InspectorTab.CIVILIZATION,
-                                        accent = OrbitalCyan,
-                                        onClick = { onSelectInspectorTab(InspectorTab.CIVILIZATION) },
-                                        horizontalPadding = 5.dp,
-                                        modifier = Modifier.weight(1f).testTag("inspector_tab_civilization")
-                                    )
-                                    GlassSegmentPill(
-                                        label = "Tecnología",
-                                        selected = false,
-                                        accent = SolarAmber,
-                                        onClick = { onOpenTechTree(null) },
-                                        horizontalPadding = 5.dp,
-                                        modifier = Modifier.weight(1f).testTag("open_tech_tree_btn")
-                                    )
-                                    GlassSegmentPill(
-                                        label = "Galaxia",
-                                        selected = uiState.viewMode == ViewMode.GALAXY,
-                                        accent = BioEmerald,
-                                        onClick = { onSetViewMode(ViewMode.GALAXY) },
-                                        horizontalPadding = 5.dp,
-                                        modifier = Modifier.weight(1f).testTag("open_galaxy_btn")
-                                    )
-                                }
+                            if (hasCivilization) {
+                                GlassSegmentPill(
+                                    label = "Imperio",
+                                    selected = uiState.inspectorTab != InspectorTab.CIVILIZATION,
+                                    accent = OrbitalCyan,
+                                    onClick = { onSelectInspectorTab(InspectorTab.CLIMATE) },
+                                    horizontalPadding = 8.dp,
+                                    modifier = Modifier.weight(1f).testTag("inspector_tab_imperio")
+                                )
+                                GlassSegmentPill(
+                                    label = "Flotas / Diplo.",
+                                    selected = uiState.inspectorTab == InspectorTab.CIVILIZATION,
+                                    accent = SolarAmber,
+                                    onClick = { onSelectInspectorTab(InspectorTab.CIVILIZATION) },
+                                    horizontalPadding = 8.dp,
+                                    modifier = Modifier.weight(1f).testTag("inspector_tab_civilization")
+                                )
+                            } else {
+                                GlassSegmentPill(
+                                    label = "Planeta y Vida",
+                                    selected = uiState.inspectorTab != InspectorTab.WORLD,
+                                    accent = OrbitalCyan,
+                                    onClick = { onSelectInspectorTab(InspectorTab.CLIMATE) },
+                                    horizontalPadding = 8.dp,
+                                    modifier = Modifier.weight(1f).testTag("inspector_tab_planet_life")
+                                )
+                                GlassSegmentPill(
+                                    label = "Mundo",
+                                    selected = uiState.inspectorTab == InspectorTab.WORLD,
+                                    accent = BioEmerald,
+                                    onClick = { onSelectInspectorTab(InspectorTab.WORLD) },
+                                    horizontalPadding = 8.dp,
+                                    modifier = Modifier.weight(1f).testTag("inspector_tab_world")
+                                )
                             }
                         }
 
-                        // Contenido de la pestaña activa
+                        // Contenido contextual real del panel izquierdo
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
                         ) {
-                            val playerHomeId = uiState.playerHomePlanet?.id ?: "planet_1"
-                            when (uiState.inspectorTab) {
-                                InspectorTab.CLIMATE -> StageActionsTab(
+                            val selectedAst = uiState.world.asteroids.firstOrNull { it.id == uiState.selectedAsteroidId }
+                            val effectiveTab = if (!hasCivilization && uiState.inspectorTab == InspectorTab.CIVILIZATION) {
+                                InspectorTab.CLIMATE
+                            } else {
+                                uiState.inspectorTab
+                            }
+                            when (effectiveTab) {
+                                InspectorTab.CLIMATE, InspectorTab.EVOLUTION -> UnifiedFrontierPanel(
+                                    world = uiState.world,
                                     planet = planet,
-                                    gameAct = gameAct,
-                                    activeResearchName = activeResearchNode?.name,
-                                    playerHomeId = playerHomeId,
-                                    onSelectBody = onSelectBody,
-                                    onSeedLife = onSeedLife,
-                                    onOpenTree = { onOpenTechTree(null) },
-                                    onOpenCivHub = onOpenCivHub,
-                                    onToggleAutoManage = onToggleAutoManage,
-                                    unifiedTempC = unifiedTempC
-                                )
-                                InspectorTab.EVOLUTION -> UnifiedResearchRedirectCard(
-                                    planet = planet,
-                                    activeResearchName = activeResearchNode?.name,
-                                    onOpenTree = { onOpenTechTree(null) }
+                                    selectedAsteroid = selectedAst,
+                                    dysonControl = dysonControl,
+                                    onLaunchProbe = onLaunchProbe,
+                                    onColonizeAsteroid = onColonizeAsteroid,
+                                    onFortifyAsteroid = onFortifyAsteroid,
+                                    onAssaultAsteroid = onAssaultAsteroid,
+                                    onBuildSyntheticMoon = onBuildSyntheticMoon,
+                                    onBuildStation = onBuildSpaceStation,
+                                    onInstallModule = onInstallStationModule,
+                                    onBuildTransports = onBuildTransports,
+                                    onBuildDyson = onBuildDysonSafe,
+                                    onOpenFleetModal = { onSelectInspectorTab(InspectorTab.CIVILIZATION) },
+                                    modifier = Modifier.fillMaxSize()
                                 )
                                 InspectorTab.CIVILIZATION -> CivilizationTab(
                                     world = uiState.world,
@@ -1047,68 +899,7 @@ fun SandboxScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 3 Recursos Unificados con etiquetas claras
-                GlassPanel(
-                    shape = RoundedCornerShape(50),
-                    accentBorder = BioEmerald.copy(alpha = 0.45f)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clickable { onOpenTechTree(null) }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.testTag("resource_pill_energy")
-                        ) {
-                            Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(14.dp))
-                            Text(
-                                text = "Energía ${SimFormat.compact(planet.energy)} (+${SimFormat.compact(planet.energyPerEra)})",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = SolarAmber,
-                                maxLines = 1
-                            )
-                        }
-                        if (planet.planetFormed || planet.biomass > 0.0) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.testTag("resource_pill_biomass")
-                            ) {
-                                Icon(
-                                    imageVector = lifeBranchIcon(planet.lifeBranchId, planet.exoplanetType),
-                                    contentDescription = null,
-                                    tint = BioEmerald,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "Biomasa ${SimFormat.compact(planet.biomass)} (+${SimFormat.compact(planet.biomassPerEra)})",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = BioEmerald,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                        if (gameAct != GameAct.TERRAFORMING || planet.science > 0.0 || planet.civRank >= 3) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.testTag("resource_pill_science")
-                            ) {
-                                Icon(Icons.Filled.Science, contentDescription = null, tint = OrbitalCyan, modifier = Modifier.size(14.dp))
-                                Text(
-                                    text = "Ciencia ${SimFormat.compact(planet.science)} (+${SimFormat.compact(planet.scienceRatePerEra)})",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = OrbitalCyan,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
+                // Recursos y desglose ahora viven arriba de forma clara y sin duplicados.
 
                 // Proyecto activo por turnos (si hay uno en curso)
                 if (activeResearchNode != null && planet.activeResearchTotal > 0) {
@@ -1505,6 +1296,52 @@ fun SandboxScreen(
             EventsHistoryDialog(
                 events = combinedEvents,
                 onDismiss = onDismissEventsHistory
+            )
+        }
+
+        // Menú único de la rueda dentada (⚙)
+        if (uiState.showGearMenu) {
+            GearMenuDialog(
+                onSave = { onOpenSaveLoadDialog(true) },
+                onLoad = { onOpenSaveLoadDialog(false) },
+                onOptions = onOpenOptions,
+                onMultiplayer = onOpenLanLobby,
+                onHistory = onOpenEventsHistory,
+                onReturnTitle = onReturnToTitle,
+                onDismiss = { onToggleGearMenu(false) }
+            )
+        }
+
+        // Desglose interactivo de recursos (Energía, Biomasa, Minerales, Ciencia, Población)
+        uiState.activeResourceBreakdown?.let { key ->
+            val bd = when (key) {
+                "ENERGY" -> ledger.energy to SolarAmber
+                "BIOMASS" -> ledger.biomass to BioEmerald
+                "MINERALS" -> ledger.minerals to HydroTeal
+                "SCIENCE" -> ledger.science to OrbitalCyan
+                else -> ledger.population to BioEmerald
+            }
+            ResourceBreakdownDialog(
+                breakdown = bd.first,
+                accent = bd.second,
+                onDismiss = { onOpenResourceBreakdown(null) }
+            )
+        }
+
+        // Decisión de destino tras conquistar un planeta rival
+        uiState.world.planets.firstOrNull { it.pendingOccupationChoice }?.let { conquered ->
+            OccupationChoiceDialog(
+                planetName = conquered.name,
+                onChoose = { choice -> onResolveOccupation(conquered.id, choice) }
+            )
+        }
+
+        // Alerta de control <100% antes de construir Anillo de Dyson
+        if (uiState.pendingDysonConfirmation) {
+            DysonWarningDialog(
+                dysonControl = dysonControl,
+                onConfirmBuild = onConfirmDysonBuild,
+                onDismiss = onDismissDysonWarning
             )
         }
     }

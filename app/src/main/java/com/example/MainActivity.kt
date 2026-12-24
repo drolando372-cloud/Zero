@@ -332,7 +332,23 @@ private fun TabContent(
                     onOpenEventsHistory = { viewModel.openEventsHistoryDialog() },
                     onDismissEventsHistory = { viewModel.dismissEventsHistoryDialog() },
                     onOpenOptions = { viewModel.openOptions() },
-                    onReturnToTitle = { viewModel.openTitleScreen() }
+                    onReturnToTitle = { viewModel.openTitleScreen() },
+                    onSelectAsteroid = { viewModel.selectAsteroid(it) },
+                    onOpenResourceBreakdown = { viewModel.openResourceBreakdown(it) },
+                    onToggleGearMenu = { viewModel.toggleGearMenu(it) },
+                    onLaunchProbe = { viewModel.launchProbe(it) },
+                    onColonizeAsteroid = { viewModel.colonizeAsteroid(it) },
+                    onFortifyAsteroid = { viewModel.fortifyAsteroid(it) },
+                    onAssaultAsteroid = { viewModel.assaultAsteroid(it) },
+                    onBuildSyntheticMoon = { viewModel.buildSyntheticMoon() },
+                    onBuildSpaceStation = { viewModel.buildSpaceStation(it) },
+                    onInstallStationModule = { stId, mod -> viewModel.installStationModule(stId, mod) },
+                    onBuildTransports = { viewModel.buildTransports(1) },
+                    onBuildDysonSafe = { viewModel.requestBuildDysonSegment() },
+                    onConfirmDysonBuild = { viewModel.confirmBuildDysonSegment() },
+                    onDismissDysonWarning = { viewModel.dismissDysonWarning() },
+                    onResolveOccupation = { pid, ch -> viewModel.resolveOccupationChoice(pid, ch) },
+                    onOpenLanLobby = { viewModel.openLanLobby(context) }
                 )
             )
 

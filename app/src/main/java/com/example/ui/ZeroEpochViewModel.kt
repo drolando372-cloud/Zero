@@ -10,6 +10,9 @@ import com.example.core.DilemmaResolution
 import com.example.core.ExoplanetPreset
 import com.example.core.GraphicsQuality
 import com.example.core.JsonCodec
+import com.example.core.OccupationChoice
+import com.example.core.SimFrontier
+import com.example.core.StationModuleType
 import com.example.core.LanDiscoveredRoom
 import com.example.core.LanMultiplayerManager
 import com.example.core.LanPlayerInfo
@@ -29,6 +32,7 @@ import com.example.core.SimDilemma
 import com.example.core.SimDilemmas
 import com.example.core.SimEngine
 import com.example.core.SimFacilities
+import com.example.core.SimFormat
 import com.example.core.SimLifeBranches
 import com.example.core.SimMilitary
 import com.example.core.SimTechTree
@@ -158,6 +162,10 @@ data class ZeroEpochUiState(
     val musicVolume: Float = 0.72f,
     val sfxVolume: Float = 0.85f,
     val autoSaveEveryEras: Int = 50,
+    val selectedAsteroidId: String? = null,
+    val activeResourceBreakdown: String? = null,
+    val showGearMenu: Boolean = false,
+    val pendingDysonConfirmation: Boolean = false,
     val revision: Int = 0
 ) {
     val isStarSelected: Boolean
@@ -1371,6 +1379,241 @@ class ZeroEpochViewModel : ViewModel() {
         }
     }
 
+    // --- Frontera unificada: Sondas, Asteroides, Estaciones Modulares, Lunas Sintéticas, Transportes, Dyson y Ocupación ---
+
+    fun selectAsteroid(asteroidId: String?) {
+        _uiState.update { it.copy(selectedAsteroidId = asteroidId) }
+    }
+
+    fun openResourceBreakdown(kind: String?) {
+        _uiState.update { it.copy(activeResourceBreakdown = kind) }
+    }
+
+    fun toggleGearMenu(show: Boolean) {
+        _uiState.update { it.copy(showGearMenu = show) }
+    }
+
+    fun launchProbe(targetBodyId: String) {
+        val st = _uiState.value
+        val home = st.playerHomePlanet ?: return
+        if (st.lan.role == LanRole.CLIENT) {
+            lanManager?.sendToHost(mapOf("type" to "PLAYER_ACTION", "action" to "PROBE", "planet_id" to home.id, "target_id" to targetBodyId))
+            return
+        }
+        SimFrontier.launchProbe(st.world, home, targetBodyId).onSuccess {
+            PlanetAudioEngine.playSfx(PlanetSfx.FACILITY_BUILD)
+            mutateWorldAndSync(home) { _, _ -> }
+            showEventBanner("Sonda física lanzada hacia su objetivo.", 5500L)
+        }.onFailure { err ->
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner(err.message ?: "No se pudo lanzar la sonda.")
+        }
+    }
+
+    fun colonizeAsteroid(asteroidId: String) {
+        val st = _uiState.value
+        val home = st.playerHomePlanet ?: return
+        if (st.lan.role == LanRole.CLIENT) {
+            lanManager?.sendToHost(mapOf("type" to "PLAYER_ACTION", "action" to "COLONIZE_ASTEROID", "planet_id" to home.id, "asteroid_id" to asteroidId))
+            return
+        }
+        SimFrontier.colonizeAsteroid(st.world, home, asteroidId).onSuccess { ast ->
+            PlanetAudioEngine.playSfx(PlanetSfx.FACILITY_BUILD)
+            mutateWorldAndSync(home) { _, _ -> }
+            showEventBanner("${ast.name} ampliado a Nv.${ast.colonyLevel} (+Minerales/era).", 5500L)
+        }.onFailure { err ->
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner(err.message ?: "No se pudo colonizar el asteroide.")
+        }
+    }
+
+    fun fortifyAsteroid(asteroidId: String) {
+        val st = _uiState.value
+        val home = st.playerHomePlanet ?: return
+        if (st.lan.role == LanRole.CLIENT) {
+            lanManager?.sendToHost(mapOf("type" to "PLAYER_ACTION", "action" to "FORTIFY_ASTEROID", "planet_id" to home.id, "asteroid_id" to asteroidId))
+            return
+        }
+        SimFrontier.fortifyAsteroid(st.world, home, asteroidId).onSuccess { ast ->
+            PlanetAudioEngine.playSfx(PlanetSfx.FACILITY_BUILD)
+            mutateWorldAndSync(home) { _, _ -> }
+            showEventBanner("${ast.name} fortificado (Bat. ${ast.defenseBatteries}).", 5000L)
+        }.onFailure { err ->
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner(err.message ?: "No se pudo fortificar el asteroide.")
+        }
+    }
+
+    fun assaultAsteroid(asteroidId: String) {
+        val st = _uiState.value
+        val home = st.playerHomePlanet ?: return
+        val fleet = st.selectedFleetId?.let { fid -> st.world.fleets.firstOrNull { it.id == fid && it.ownerPlanetId == home.id } }
+            ?: st.world.fleets.firstOrNull { it.ownerPlanetId == home.id && it.transports > 0 }
+        if (fleet == null) {
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner("Construye naves de transporte y embarca ejércitos primero.")
+            return
+        }
+        if (st.lan.role == LanRole.CLIENT) {
+            lanManager?.sendToHost(mapOf("type" to "PLAYER_ACTION", "action" to "ASSAULT_ASTEROID", "planet_id" to home.id, "fleet_id" to fleet.id, "asteroid_id" to asteroidId))
+            return
+        }
+        SimFrontier.assaultAsteroid(st.world, fleet.id, asteroidId).onSuccess { msg ->
+            PlanetAudioEngine.playSfx(PlanetSfx.STAGE_UP)
+            mutateWorldAndSync(home) { _, _ -> }
+            showEventBanner(msg, 6500L)
+        }.onFailure { err ->
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner(err.message ?: "Asalto cancelado.")
+        }
+    }
+
+    fun buildSyntheticMoon() {
+        val st = _uiState.value
+        val home = st.playerHomePlanet ?: return
+        if (st.lan.role == LanRole.CLIENT) {
+            lanManager?.sendToHost(mapOf("type" to "PLAYER_ACTION", "action" to "SYN_MOON", "planet_id" to home.id))
+            return
+        }
+        SimFrontier.buildSyntheticMoon(st.world, home).onSuccess { moon ->
+            PlanetAudioEngine.playSfx(PlanetSfx.STAGE_UP)
+            mutateWorldAndSync(home) { _, _ -> }
+            showEventBanner("¡Luna sintética ${moon.name} ensamblada en órbita!", 6500L)
+        }.onFailure { err ->
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner(err.message ?: "No se pudo construir la luna sintética.")
+        }
+    }
+
+    fun buildSpaceStation(hostBodyId: String) {
+        val st = _uiState.value
+        val home = st.playerHomePlanet ?: return
+        if (st.lan.role == LanRole.CLIENT) {
+            lanManager?.sendToHost(mapOf("type" to "PLAYER_ACTION", "action" to "BUILD_STATION", "planet_id" to home.id, "host_id" to hostBodyId))
+            return
+        }
+        SimFrontier.buildSpaceStation(st.world, home, hostBodyId).onSuccess { station ->
+            PlanetAudioEngine.playSfx(PlanetSfx.FACILITY_BUILD)
+            mutateWorldAndSync(home) { _, _ -> }
+            showEventBanner("${station.name} desplegada. Instala sus módulos.", 6000L)
+        }.onFailure { err ->
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner(err.message ?: "No se pudo construir la estación.")
+        }
+    }
+
+    fun installStationModule(stationId: String, module: StationModuleType) {
+        val st = _uiState.value
+        val home = st.playerHomePlanet ?: return
+        if (st.lan.role == LanRole.CLIENT) {
+            lanManager?.sendToHost(mapOf("type" to "PLAYER_ACTION", "action" to "INSTALL_MODULE", "planet_id" to home.id, "station_id" to stationId, "module_id" to module.id))
+            return
+        }
+        SimFrontier.installStationModule(st.world, home, stationId, module).onSuccess {
+            PlanetAudioEngine.playSfx(PlanetSfx.FACILITY_BUILD)
+            mutateWorldAndSync(home) { _, _ -> }
+            showEventBanner("Módulo ${module.label} instalado.", 5000L)
+        }.onFailure { err ->
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner(err.message ?: "No se pudo instalar el módulo.")
+        }
+    }
+
+    fun buildTransports(count: Int = 1) {
+        val st = _uiState.value
+        val home = st.playerHomePlanet ?: return
+        if (st.lan.role == LanRole.CLIENT) {
+            lanManager?.sendToHost(mapOf("type" to "PLAYER_ACTION", "action" to "BUILD_TRANSPORTS", "planet_id" to home.id, "count" to count))
+            return
+        }
+        SimFrontier.buildTransports(st.world, home, count, st.selectedFleetId).onSuccess { flt ->
+            PlanetAudioEngine.playSfx(PlanetSfx.FACILITY_BUILD)
+            mutateWorldAndSync(home) { _, _ -> }
+            showEventBanner("Transporte(s) asignado(s) a ${flt.name}.", 5000L)
+        }.onFailure { err ->
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner(err.message ?: "No se pudo construir transporte.")
+        }
+    }
+
+    fun requestBuildDysonSegment() {
+        val st = _uiState.value
+        val home = st.playerHomePlanet ?: return
+        if (!SimFrontier.isDysonUnlocked(home)) {
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner("Requiere Era 12 y tecnología del Anillo de Dyson para iniciar esta megaestructura.")
+            return
+        }
+        val cost = SimFrontier.dysonSegmentCost(st.world)
+        if (home.energy < cost.energy || home.minerals < cost.minerals || home.science < cost.science) {
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner(
+                "Necesitas ${SimFormat.compact(cost.energy)}E, ${SimFormat.compact(cost.minerals)} Min y ${SimFormat.compact(cost.science)}C para el tramo ${st.world.dysonSegments + 1}/12."
+            )
+            return
+        }
+        val ctrl = SimFrontier.evaluateSystemControl(st.world, home)
+        if (!ctrl.canBuildPeacefully) {
+            _uiState.update { it.copy(pendingDysonConfirmation = true) }
+        } else {
+            buildDysonSegmentSafe()
+        }
+    }
+
+    fun dismissDysonWarning() {
+        _uiState.update { it.copy(pendingDysonConfirmation = false) }
+    }
+
+    fun confirmBuildDysonSegment() {
+        _uiState.update { it.copy(pendingDysonConfirmation = false) }
+        buildDysonSegmentSafe()
+    }
+
+    fun buildDysonSegmentSafe() {
+        val st = _uiState.value
+        val home = st.playerHomePlanet ?: return
+        if (!SimFrontier.isDysonUnlocked(home)) {
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner("Requiere Era 12 y tecnología del Anillo de Dyson.")
+            return
+        }
+        if (st.world.dysonSegments >= 12) return
+        val cost = SimFrontier.dysonSegmentCost(st.world)
+        if (home.energy < cost.energy || home.minerals < cost.minerals || home.science < cost.science) {
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner(
+                "Necesitas ${SimFormat.compact(cost.energy)}E, ${SimFormat.compact(cost.minerals)} Min y ${SimFormat.compact(cost.science)}C para este tramo del Anillo de Dyson."
+            )
+            return
+        }
+        home.spendUnifiedEnergy(cost.energy)
+        home.minerals = (home.minerals - cost.minerals).coerceAtLeast(0.0)
+        home.spendUnifiedScience(cost.science)
+        val angered = SimFrontier.triggerDysonHostilityIfNeeded(st.world, home)
+        st.world.dysonSegments = (st.world.dysonSegments + 1).coerceAtMost(12)
+        PlanetAudioEngine.playSfx(if (angered > 0) PlanetSfx.WAR_SIREN else PlanetSfx.DYSON)
+        mutateWorldAndSync(home, vfx = PlanetVfxType.DYSON_SURGE) { _, _ -> }
+        if (angered > 0) {
+            showEventBanner("¡Anillo Dyson ${st.world.dysonSegments}/12! $angered civilización(es) rival(es) se han enfurecido.", 7500L)
+        } else {
+            showEventBanner("¡Tramo Dyson ${st.world.dysonSegments}/12 completado en paz!", 6500L)
+        }
+    }
+
+    fun resolveOccupationChoice(planetId: String, choice: OccupationChoice) {
+        val st = _uiState.value
+        val conqueror = st.playerHomePlanet ?: return
+        if (st.lan.role == LanRole.CLIENT) {
+            lanManager?.sendToHost(mapOf("type" to "PLAYER_ACTION", "action" to "OCCUPATION", "planet_id" to conqueror.id, "target_id" to planetId, "choice_id" to choice.id))
+            return
+        }
+        val target = st.world.planets.firstOrNull { it.id == planetId } ?: return
+        val msg = SimFrontier.applyOccupationChoice(st.world, conqueror, target, choice)
+        PlanetAudioEngine.playSfx(if (choice == OccupationChoice.RAZE) PlanetSfx.COLLAPSE else PlanetSfx.STAGE_UP)
+        mutateWorldAndSync(conqueror) { _, _ -> }
+        showEventBanner(msg, 7500L)
+    }
+
     // --- Pantalla de título, Bienvenida y Opciones persistentes ---
 
     private var autoSaveContext: Context? = null
@@ -2163,6 +2406,46 @@ class ZeroEpochViewModel : ViewModel() {
                     }
                     "BUILD_FLEET" -> {
                         SimEngine.buildInvasionFleet(st.world, target)
+                    }
+                    "PROBE" -> {
+                        val tId = payload["target_id"]?.toString() ?: return
+                        SimFrontier.launchProbe(st.world, target, tId)
+                    }
+                    "COLONIZE_ASTEROID" -> {
+                        val aId = payload["asteroid_id"]?.toString() ?: return
+                        SimFrontier.colonizeAsteroid(st.world, target, aId)
+                    }
+                    "FORTIFY_ASTEROID" -> {
+                        val aId = payload["asteroid_id"]?.toString() ?: return
+                        SimFrontier.fortifyAsteroid(st.world, target, aId)
+                    }
+                    "ASSAULT_ASTEROID" -> {
+                        val fId = payload["fleet_id"]?.toString() ?: return
+                        val aId = payload["asteroid_id"]?.toString() ?: return
+                        SimFrontier.assaultAsteroid(st.world, fId, aId)
+                    }
+                    "SYN_MOON" -> {
+                        SimFrontier.buildSyntheticMoon(st.world, target)
+                    }
+                    "BUILD_STATION" -> {
+                        val hId = payload["host_id"]?.toString() ?: target.id
+                        SimFrontier.buildSpaceStation(st.world, target, hId)
+                    }
+                    "INSTALL_MODULE" -> {
+                        val sId = payload["station_id"]?.toString() ?: return
+                        val mId = payload["module_id"]?.toString() ?: return
+                        SimFrontier.installStationModule(st.world, target, sId, StationModuleType.fromId(mId))
+                    }
+                    "BUILD_TRANSPORTS" -> {
+                        val qty = SimConstants.safeDouble(payload["count"], 1.0).toInt()
+                        SimFrontier.buildTransports(st.world, target, qty)
+                    }
+                    "OCCUPATION" -> {
+                        val tId = payload["target_id"]?.toString() ?: return
+                        val cId = payload["choice_id"]?.toString() ?: return
+                        val conquered = st.world.planets.firstOrNull { it.id == tId } ?: return
+                        val choice = OccupationChoice.values().firstOrNull { it.id == cId } ?: OccupationChoice.ANNEX
+                        SimFrontier.applyOccupationChoice(st.world, target, conquered, choice)
                     }
                 }
                 _uiState.update { it.copy(revision = it.revision + 1) }

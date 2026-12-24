@@ -85,17 +85,22 @@ object SimMilitary {
         if (owner.civRank < shipClass.minCivRank) {
             return Result.failure(IllegalStateException("Requiere Etapa ${shipClass.minCivRank} para construir ${shipClass.label}."))
         }
-        val eCost = shipClass.energyCost * qty
-        val bCost = shipClass.biomassCost * qty
-        val sCost = shipClass.scienceCost * qty
-        if (owner.energy < eCost || owner.biomass < bCost || owner.sciencePoints < sCost) {
+        val costMult = SimFrontier.shipyardCostMultiplier(world, owner)
+        val eCost = shipClass.energyCost * qty * costMult
+        val bCost = shipClass.biomassCost * qty * costMult
+        val sCost = shipClass.scienceCost * qty * costMult
+        val mCost = shipClass.mineralCost * qty * costMult
+        if (owner.energy < eCost || owner.biomass < bCost || owner.science < sCost || owner.minerals < mCost) {
             return Result.failure(
-                IllegalStateException("Coste insuficiente (${SimFormat.compact(eCost)}E · ${SimFormat.compact(bCost)}B · ${SimFormat.compact(sCost)}C).")
+                IllegalStateException(
+                    "Coste insuficiente (${SimFormat.compact(eCost)}E · ${SimFormat.compact(mCost)}Min · ${SimFormat.compact(bCost)}B · ${SimFormat.compact(sCost)}C)."
+                )
             )
         }
         owner.spendUnifiedEnergy(eCost)
         owner.biomass = max(0.0, owner.biomass - bCost)
-        owner.sciencePoints = max(0.0, owner.sciencePoints - sCost)
+        owner.minerals = max(0.0, owner.minerals - mCost)
+        owner.spendUnifiedScience(sCost)
 
         val fleet = targetFleetId?.let { id ->
             world.fleets.firstOrNull { it.id == id && it.ownerPlanetId == owner.id }
@@ -124,14 +129,18 @@ object SimMilitary {
         val eCost = armyType.energyCost * qty
         val bCost = armyType.biomassCost * qty
         val sCost = armyType.scienceCost * qty
-        if (owner.energy < eCost || owner.biomass < bCost || owner.sciencePoints < sCost) {
+        val mCost = armyType.mineralCost * qty
+        if (owner.energy < eCost || owner.biomass < bCost || owner.science < sCost || owner.minerals < mCost) {
             return Result.failure(
-                IllegalStateException("Coste insuficiente (${SimFormat.compact(eCost)}E · ${SimFormat.compact(bCost)}B · ${SimFormat.compact(sCost)}C).")
+                IllegalStateException(
+                    "Coste insuficiente (${SimFormat.compact(eCost)}E · ${SimFormat.compact(mCost)}Min · ${SimFormat.compact(bCost)}B · ${SimFormat.compact(sCost)}C)."
+                )
             )
         }
         owner.spendUnifiedEnergy(eCost)
         owner.biomass = max(0.0, owner.biomass - bCost)
-        owner.sciencePoints = max(0.0, owner.sciencePoints - sCost)
+        owner.minerals = max(0.0, owner.minerals - mCost)
+        owner.spendUnifiedScience(sCost)
 
         val existing = owner.garrisonArmies.firstOrNull { it.typeId == armyType.id }
         val unit = if (existing != null) {
@@ -162,13 +171,15 @@ object SimMilitary {
         if (owner.civRank < 6) {
             return Result.failure(IllegalStateException("Requiere Etapa 6 para desplegar baterías orbitales."))
         }
-        val eCost = 140.0 + owner.defenseBatteries * 75.0
-        val sCost = 55.0 + owner.defenseBatteries * 35.0
-        if (owner.energy < eCost || owner.sciencePoints < sCost) {
-            return Result.failure(IllegalStateException("Necesitas ${SimFormat.compact(eCost)}E y ${SimFormat.compact(sCost)}C."))
+        val eCost = 180.0 + owner.defenseBatteries * 140.0
+        val sCost = 85.0 + owner.defenseBatteries * 65.0
+        val mCost = 120.0 + owner.defenseBatteries * 110.0
+        if (owner.energy < eCost || owner.science < sCost || owner.minerals < mCost) {
+            return Result.failure(IllegalStateException("Necesitas ${SimFormat.compact(eCost)}E, ${SimFormat.compact(mCost)}Min y ${SimFormat.compact(sCost)}C."))
         }
         owner.spendUnifiedEnergy(eCost)
-        owner.sciencePoints = max(0.0, owner.sciencePoints - sCost)
+        owner.minerals = max(0.0, owner.minerals - mCost)
+        owner.spendUnifiedScience(sCost)
         owner.defenseBatteries = (owner.defenseBatteries + 1).coerceAtMost(12)
         owner.orbitalDefense = max(owner.orbitalDefense, owner.defenseBatteries.coerceAtMost(10))
         owner.maxFortificationHp = 100.0 + owner.defenseBatteries * 45.0
@@ -186,19 +197,44 @@ object SimMilitary {
         if (owner.garrisonArmies.isEmpty()) {
             return Result.failure(IllegalStateException("No hay ejércitos en guarnición para embarcar."))
         }
+        if (fleet.transports <= 0) {
+            return Result.failure(IllegalStateException("Construye al menos 1 Nave de Transporte escoltada (+Transporte) antes de embarcar ejércitos."))
+        }
+        val maxCap = fleet.transports * 3
+        val curCount = fleet.transportedArmies.sumOf { it.count }
+        var remainingCap = max(0, maxCap - curCount)
+        if (remainingCap <= 0) {
+            return Result.failure(IllegalStateException("Capacidad de transporte llena ($curCount/$maxCap). Añade más transportes."))
+        }
         var moved = 0
+        val leftovers = mutableListOf<ArmyUnit>()
         owner.garrisonArmies.forEach { garrison ->
+            if (remainingCap <= 0) {
+                leftovers.add(garrison)
+                return@forEach
+            }
+            val take = min(garrison.count, remainingCap)
+            val hpRatio = take.toDouble() / garrison.count.coerceAtLeast(1)
             val target = fleet.transportedArmies.firstOrNull { it.typeId == garrison.typeId }
             if (target != null) {
-                target.count += garrison.count
-                target.maxHp += garrison.maxHp
-                target.hp += garrison.hp
+                target.count += take
+                target.maxHp += garrison.maxHp * hpRatio
+                target.hp += garrison.hp * hpRatio
             } else {
-                fleet.transportedArmies.add(garrison.copy())
+                fleet.transportedArmies.add(
+                    garrison.copy(count = take, maxHp = garrison.maxHp * hpRatio, hp = garrison.hp * hpRatio)
+                )
             }
-            moved += garrison.count
+            moved += take
+            remainingCap -= take
+            if (take < garrison.count) {
+                val left = garrison.count - take
+                val leftRatio = left.toDouble() / garrison.count.coerceAtLeast(1)
+                leftovers.add(garrison.copy(count = left, maxHp = garrison.maxHp * leftRatio, hp = garrison.hp * leftRatio))
+            }
         }
         owner.garrisonArmies.clear()
+        owner.garrisonArmies.addAll(leftovers)
         return Result.success(moved)
     }
 
@@ -287,6 +323,9 @@ object SimMilitary {
         if (fleet.currentPlanetId != targetPlanetId || fleet.status == "MOVING") {
             return Result.failure(IllegalStateException("Sitúa la flota en órbita sobre ${target.name} primero."))
         }
+        if (fleet.transports <= 0) {
+            return Result.failure(IllegalStateException("Requiere Naves de Transporte escoltadas para desembarcar en ${moon.name}."))
+        }
         if (fleet.transportedArmies.isEmpty()) {
             return Result.failure(IllegalStateException("Embarca ejércitos antes de asaltar ${moon.name}."))
         }
@@ -358,6 +397,9 @@ object SimMilitary {
         if (fleet.currentPlanetId != targetPlanetId || fleet.status == "MOVING") {
             return Result.failure(IllegalStateException("Sitúa la flota en órbita sobre ${target.name} primero."))
         }
+        if (fleet.transports <= 0) {
+            return Result.failure(IllegalStateException("Necesitas Naves de Transporte escoltadas para desembarcar en ${target.name}."))
+        }
         if (fleet.transportedArmies.isEmpty()) {
             return Result.failure(IllegalStateException("Esta flota no lleva ejércitos embarcados."))
         }
@@ -391,8 +433,11 @@ object SimMilitary {
             target.isPlayerControlled = fleet.isPlayerControlled
             target.diplomacyState = if (fleet.isPlayerControlled) "ALLIED" else "WAR"
             target.vassalOfPlanetId = fleet.ownerPlanetId
+            if (fleet.isPlayerControlled) {
+                target.pendingOccupationChoice = true
+            }
             target.events.add(0, "[INVASIÓN] ¡${target.name} ha caído ante ${fleet.name}!")
-            val msg = "¡Conquista exitosa! ${target.name} ahora está bajo tu control."
+            val msg = "¡Conquista exitosa! Elige el destino de ${target.name} (Anexar, Avasallar, Esclavizar o Arrasar)."
             fleet.lastCombatLog = msg
             Result.success(msg)
         } else {

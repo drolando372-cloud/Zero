@@ -55,18 +55,8 @@ object PlanetAudioEngine {
         val durationSec: Double,
         var elapsedSec: Double = 0.0,
         val gain: Double,
-        val timbre: Int = 0, // 0=piano sine, 1=warm bell, 2=soft pad
+        val timbre: Int = 0, // 0=warm tone, 1=soft chime, 2=deep swell
         var phase: Double = 0.0
-    )
-
-    private data class PianoVoice(
-        var active: Boolean = false,
-        var freq: Double = 261.63,
-        var phase: Double = 0.0,
-        var elapsed: Double = 0.0,
-        var duration: Double = 2.4,
-        var velocity: Double = 0.0,
-        var lpState: Double = 0.0
     )
 
     data class AmbientState(
@@ -249,120 +239,134 @@ object PlanetAudioEngine {
     }
 
     /**
-     * Perfil melódico en semitonos relativos a la tónica del tema (escala limpia y armoniosa).
-     * 8 acordes (2 ciclos de 4 = frase larga y viva) + 16 notas de melodía de piano por frase.
+     * Voz melódica legato (cuerda solista / trompa suave con vibrato — cero piano).
      */
-    private data class MelodicTrack(
+    private data class LegatoVoice(
+        var active: Boolean = false,
+        var freq: Double = 261.63,
+        var targetFreq: Double = 261.63,
+        var phase: Double = 0.0,
+        var phase2: Double = 0.0,
+        var elapsed: Double = 0.0,
+        var duration: Double = 3.2,
+        var velocity: Double = 0.0,
+        var lp1: Double = 0.0,
+        var lp2: Double = 0.0
+    )
+
+    private data class OrchestralScore(
         val bpm: Double,
-        val chordsMidi: List<IntArray>,       // 8 acordes x 4 notas MIDI reales
-        val melodyMidi: IntArray,             // 32 corcheas/negras (-1 = silencio respirable)
-        val bassMidi: IntArray,               // 8 notas de bajo cálido
-        val padWarmth: Double,                // peso del colchón synth
-        val pianoBrightness: Double           // coeficiente de filtro paso-bajo del piano
+        val chordsMidi: List<IntArray>,       // 8 acordes x 4 notas MIDI
+        val leadMidi: IntArray,               // 32 tiempos (-1 = silencio)
+        val bassMidi: IntArray,               // 8 fundamentales de chelo/bajo
+        val stringWarmth: Double,
+        val choirLevel: Double,
+        val hornBrightness: Double
     )
 
     private fun noteFreq(midi: Int): Double = 440.0 * Math.pow(2.0, (midi - 69.0) / 12.0)
 
-    private fun trackFor(state: AmbientState): MelodicTrack {
+    private fun scoreFor(state: AmbientState): OrchestralScore {
+        val eraScale = (state.civRank.coerceIn(0, 12) / 12.0)
         if (state.atWar) {
-            // Tensión rítmica cinematográfica cálida (La menor épica, sin estridencia)
-            return MelodicTrack(
-                bpm = 96.0,
+            return OrchestralScore(
+                bpm = 88.0,
                 chordsMidi = listOf(
-                    intArrayOf(57, 60, 64, 67), // Am7
-                    intArrayOf(53, 57, 60, 64), // Fmaj7
-                    intArrayOf(50, 53, 57, 60), // Dm7
-                    intArrayOf(52, 55, 59, 64), // Em
-                    intArrayOf(57, 60, 64, 71), // Am9
-                    intArrayOf(53, 57, 60, 67), // Fadd9
-                    intArrayOf(55, 59, 62, 67), // G6
-                    intArrayOf(52, 56, 59, 64)  // E
+                    intArrayOf(50, 57, 62, 65), // Dm
+                    intArrayOf(46, 53, 57, 62), // Bbmaj7
+                    intArrayOf(48, 55, 60, 64), // C
+                    intArrayOf(45, 52, 57, 60), // Am
+                    intArrayOf(50, 57, 62, 69), // Dm(add9)
+                    intArrayOf(46, 53, 58, 62), // Bb
+                    intArrayOf(43, 50, 55, 58), // Gm
+                    intArrayOf(45, 52, 57, 61)  // A
                 ),
-                melodyMidi = intArrayOf(
-                    69, -1, 72, 71, 69, -1, 64, -1,
-                    65, -1, 69, 67, 64, -1, 62, -1,
-                    69, 72, 76, -1, 74, -1, 72, 71,
-                    72, -1, 69, -1, 67, -1, 64, -1
+                leadMidi = intArrayOf(
+                    62, -1, 65, 67, 69, -1, 65, -1,
+                    62, -1, 69, 70, 72, -1, 69, -1,
+                    74, -1, 72, 70, 69, -1, 67, -1,
+                    65, -1, 64, 62, 64, -1, -1, -1
                 ),
-                bassMidi = intArrayOf(45, 41, 38, 40, 45, 41, 43, 40),
-                padWarmth = 0.22,
-                pianoBrightness = 0.42
+                bassMidi = intArrayOf(38, 34, 36, 33, 38, 34, 31, 33),
+                stringWarmth = 0.34,
+                choirLevel = 0.24 + eraScale * 0.12,
+                hornBrightness = 0.19
             )
         }
 
+        // Progresiones orquestales serenas que se enriquecen con la época
         return when (state.exoplanetType) {
-            ExoplanetPreset.OCEAN.id -> MelodicTrack(
-                // Piano acuático etéreo (Fa mayor luminoso)
-                bpm = 64.0,
+            ExoplanetPreset.OCEAN.id -> OrchestralScore(
+                bpm = 54.0,
                 chordsMidi = listOf(
                     intArrayOf(53, 57, 60, 64), // Fmaj7
                     intArrayOf(50, 57, 60, 64), // Dm9
-                    intArrayOf(58, 62, 65, 69), // Bbmaj7
-                    intArrayOf(55, 60, 64, 67), // C/G
-                    intArrayOf(53, 60, 64, 67), // Fmaj9
-                    intArrayOf(57, 60, 64, 69), // Am
-                    intArrayOf(58, 62, 65, 69), // Bbmaj7
-                    intArrayOf(52, 55, 60, 67)  // Csus
+                    intArrayOf(46, 53, 57, 62), // Bbmaj7
+                    intArrayOf(48, 55, 60, 64), // C
+                    intArrayOf(53, 60, 64, 69), // Fmaj9
+                    intArrayOf(52, 57, 60, 64), // Am/E
+                    intArrayOf(46, 53, 57, 60), // Bbmaj9
+                    intArrayOf(48, 55, 57, 62)  // C6sus
                 ),
-                melodyMidi = intArrayOf(
-                    72, -1, 76, 74, 72, -1, 69, -1,
-                    69, -1, 72, -1, 67, -1, 65, -1,
-                    74, -1, 77, 76, 72, -1, 69, -1,
-                    72, -1, 74, 72, 67, -1, -1, -1
+                leadMidi = intArrayOf(
+                    69, -1, -1, 72, 74, -1, -1, 72,
+                    69, -1, -1, 67, 65, -1, -1, -1,
+                    72, -1, -1, 74, 77, -1, -1, 76,
+                    72, -1, -1, 69, 67, -1, -1, -1
                 ),
-                bassMidi = intArrayOf(41, 38, 46, 48, 41, 45, 46, 48),
-                padWarmth = 0.24,
-                pianoBrightness = 0.36
+                bassMidi = intArrayOf(41, 38, 34, 36, 41, 40, 34, 36),
+                stringWarmth = 0.33,
+                choirLevel = 0.16 + eraScale * 0.18,
+                hornBrightness = 0.13
             )
-            ExoplanetPreset.ICE.id -> MelodicTrack(
-                // Piano cristalino tranquilo (La menor -> Do mayor sereno)
-                bpm = 58.0,
+            ExoplanetPreset.ICE.id -> OrchestralScore(
+                bpm = 50.0,
                 chordsMidi = listOf(
-                    intArrayOf(57, 60, 64, 71), // Am9
-                    intArrayOf(53, 57, 60, 67), // Fadd9
+                    intArrayOf(45, 52, 57, 60), // Am
+                    intArrayOf(41, 48, 53, 57), // Fmaj7
                     intArrayOf(48, 55, 60, 64), // Cmaj7
-                    intArrayOf(55, 59, 62, 69), // G6
-                    intArrayOf(57, 60, 64, 67), // Am7
-                    intArrayOf(50, 57, 60, 65), // Dm7
-                    intArrayOf(53, 57, 60, 64), // Fmaj7
-                    intArrayOf(55, 59, 62, 67)  // G
+                    intArrayOf(43, 50, 55, 59), // G
+                    intArrayOf(45, 52, 57, 64), // Am(add9)
+                    intArrayOf(50, 53, 57, 60), // Dm7
+                    intArrayOf(41, 48, 52, 57), // Fmaj7
+                    intArrayOf(43, 50, 55, 62)  // Gsus
                 ),
-                melodyMidi = intArrayOf(
-                    76, -1, 79, -1, 76, 72, -1, -1,
-                    74, -1, 72, -1, 69, -1, -1, -1,
-                    72, -1, 76, 79, 77, -1, 76, -1,
-                    74, -1, 72, 71, 67, -1, -1, -1
+                leadMidi = intArrayOf(
+                    72, -1, -1, 76, 74, -1, -1, -1,
+                    72, -1, -1, 69, 67, -1, -1, -1,
+                    69, -1, -1, 72, 76, -1, -1, 74,
+                    71, -1, -1, 67, -1, -1, -1, -1
                 ),
-                bassMidi = intArrayOf(45, 41, 36, 43, 45, 38, 41, 43),
-                padWarmth = 0.20,
-                pianoBrightness = 0.44
+                bassMidi = intArrayOf(33, 29, 36, 31, 33, 38, 29, 31),
+                stringWarmth = 0.31,
+                choirLevel = 0.22 + eraScale * 0.18,
+                hornBrightness = 0.12
             )
-            ExoplanetPreset.ARID.id -> MelodicTrack(
-                // Atardecer sereno en el desierto (Re mayor cálido)
-                bpm = 66.0,
+            ExoplanetPreset.GAS_GIANT.id -> OrchestralScore(
+                bpm = 48.0,
                 chordsMidi = listOf(
-                    intArrayOf(50, 54, 57, 61), // Dmaj7
-                    intArrayOf(59, 62, 66, 69), // Bm7
-                    intArrayOf(55, 59, 62, 66), // Gmaj7
-                    intArrayOf(57, 61, 64, 69), // Aadd9
-                    intArrayOf(50, 57, 61, 66), // Dmaj9
-                    intArrayOf(54, 57, 61, 64), // F#m7
-                    intArrayOf(55, 59, 62, 69), // G6
-                    intArrayOf(57, 61, 64, 67)  // A7
+                    intArrayOf(51, 55, 58, 62), // Ebmaj7
+                    intArrayOf(48, 55, 58, 63), // Cm7
+                    intArrayOf(44, 51, 56, 60), // Abmaj7
+                    intArrayOf(46, 53, 58, 62), // Bb
+                    intArrayOf(51, 58, 62, 67), // Ebmaj9
+                    intArrayOf(43, 50, 55, 58), // Gm7
+                    intArrayOf(44, 51, 55, 60), // Abmaj7
+                    intArrayOf(46, 53, 58, 65)  // Bbadd9
                 ),
-                melodyMidi = intArrayOf(
-                    69, -1, 74, 73, 69, -1, 66, -1,
-                    71, -1, 69, 66, 62, -1, -1, -1,
-                    73, -1, 74, 78, 76, -1, 73, -1,
-                    71, -1, 69, -1, 64, -1, -1, -1
+                leadMidi = intArrayOf(
+                    70, -1, -1, 75, 74, -1, -1, -1,
+                    72, -1, -1, 67, -1, -1, -1, -1,
+                    75, -1, -1, 77, 79, -1, -1, 75,
+                    74, -1, -1, 70, 67, -1, -1, -1
                 ),
-                bassMidi = intArrayOf(38, 47, 43, 45, 38, 42, 43, 45),
-                padWarmth = 0.25,
-                pianoBrightness = 0.34
+                bassMidi = intArrayOf(39, 36, 32, 34, 39, 31, 32, 34),
+                stringWarmth = 0.36,
+                choirLevel = 0.24 + eraScale * 0.20,
+                hornBrightness = 0.14
             )
-            ExoplanetPreset.VOLCANIC.id -> MelodicTrack(
-                // COMPLETAMENTE REHECHO: épico y cálido (Re menor -> Fa mayor cinematográfico, CERO sonidos tétricos)
-                bpm = 72.0,
+            ExoplanetPreset.ARID.id, ExoplanetPreset.VOLCANIC.id -> OrchestralScore(
+                bpm = 56.0,
                 chordsMidi = listOf(
                     intArrayOf(50, 57, 62, 65), // Dm
                     intArrayOf(46, 53, 57, 62), // Bbmaj7
@@ -370,89 +374,55 @@ object PlanetAudioEngine {
                     intArrayOf(48, 55, 60, 62), // Cadd9
                     intArrayOf(50, 57, 60, 65), // Dm7
                     intArrayOf(46, 53, 57, 60), // Bbmaj9
-                    intArrayOf(55, 58, 62, 65), // Gm7
-                    intArrayOf(48, 55, 57, 64)  // C6
+                    intArrayOf(43, 50, 55, 58), // Gm7
+                    intArrayOf(45, 52, 57, 62)  // Asus4
                 ),
-                melodyMidi = intArrayOf(
-                    69, -1, 70, 69, 65, -1, 62, -1,
-                    69, -1, 72, -1, 74, -1, -1, -1,
-                    77, -1, 76, 74, 72, -1, 69, -1,
-                    70, -1, 69, 67, 64, -1, -1, -1
+                leadMidi = intArrayOf(
+                    69, -1, -1, 70, 69, -1, -1, 65,
+                    62, -1, -1, 69, 72, -1, -1, -1,
+                    74, -1, -1, 72, 69, -1, -1, 67,
+                    65, -1, -1, 64, 62, -1, -1, -1
                 ),
-                bassMidi = intArrayOf(38, 46, 41, 48, 38, 46, 43, 48),
-                padWarmth = 0.27,
-                pianoBrightness = 0.36
+                bassMidi = intArrayOf(38, 34, 41, 36, 38, 34, 31, 33),
+                stringWarmth = 0.35,
+                choirLevel = 0.19 + eraScale * 0.19,
+                hornBrightness = 0.15
             )
-            ExoplanetPreset.GAS_GIANT.id -> MelodicTrack(
-                // Exploración profunda y luminosa en Mib mayor
-                bpm = 56.0,
-                chordsMidi = listOf(
-                    intArrayOf(51, 55, 58, 62), // Ebmaj7
-                    intArrayOf(48, 55, 58, 62), // Cm9
-                    intArrayOf(56, 60, 63, 67), // Abmaj7
-                    intArrayOf(58, 62, 65, 67), // Bb6
-                    intArrayOf(51, 58, 62, 67), // Ebmaj9
-                    intArrayOf(55, 58, 62, 65), // Gm7
-                    intArrayOf(56, 60, 63, 67), // Abmaj7
-                    intArrayOf(58, 62, 65, 70)  // Bb
-                ),
-                melodyMidi = intArrayOf(
-                    70, -1, 75, -1, 74, -1, 70, -1,
-                    72, -1, 67, -1, -1, -1, 63, -1,
-                    75, -1, 77, -1, 79, -1, 74, -1,
-                    72, -1, 70, -1, 67, -1, -1, -1
-                ),
-                bassMidi = intArrayOf(39, 36, 44, 46, 39, 43, 44, 46),
-                padWarmth = 0.29,
-                pianoBrightness = 0.30
-            )
-            ExoplanetPreset.ROCKY.id, ExoplanetPreset.SUPER_EARTH.id -> MelodicTrack(
-                // Piano cálido y esperanzador (Sol mayor / Mi menor)
-                bpm = 68.0,
-                chordsMidi = listOf(
-                    intArrayOf(52, 55, 59, 66), // Em9
-                    intArrayOf(48, 55, 59, 64), // Cmaj7
-                    intArrayOf(55, 59, 62, 66), // Gmaj7
-                    intArrayOf(50, 57, 62, 64), // Dadd9
-                    intArrayOf(52, 59, 62, 66), // Em7
-                    intArrayOf(48, 52, 55, 59), // Cmaj7
-                    intArrayOf(57, 60, 64, 67), // Am7
-                    intArrayOf(50, 54, 57, 62)  // D
-                ),
-                melodyMidi = intArrayOf(
-                    71, -1, 74, 71, 67, -1, 64, -1,
-                    72, -1, 71, 67, 66, -1, -1, -1,
-                    74, -1, 76, 74, 71, -1, 69, -1,
-                    67, -1, 66, 62, 64, -1, -1, -1
-                ),
-                bassMidi = intArrayOf(40, 36, 43, 38, 40, 36, 45, 38),
-                padWarmth = 0.24,
-                pianoBrightness = 0.38
-            )
-            else -> MelodicTrack(
-                // Núcleo Estéril / Génesis: piano minimalista contemplativo (Do mayor etéreo)
-                bpm = 54.0,
+            else -> OrchestralScore(
+                bpm = 52.0,
                 chordsMidi = listOf(
                     intArrayOf(48, 55, 59, 64), // Cmaj7
-                    intArrayOf(57, 60, 64, 67), // Am7
-                    intArrayOf(53, 57, 60, 64), // Fmaj7
-                    intArrayOf(55, 59, 62, 69), // G6
+                    intArrayOf(45, 52, 57, 60), // Am7
+                    intArrayOf(41, 48, 53, 57), // Fmaj7
+                    intArrayOf(43, 50, 55, 62), // Gadd9
                     intArrayOf(48, 55, 62, 64), // Cadd9
                     intArrayOf(52, 55, 59, 62), // Em7
-                    intArrayOf(53, 57, 60, 67), // Fadd9
-                    intArrayOf(55, 59, 62, 67)  // G
+                    intArrayOf(41, 48, 52, 57), // Fmaj7
+                    intArrayOf(43, 50, 55, 59)  // G
                 ),
-                melodyMidi = intArrayOf(
-                    72, -1, 76, -1, 71, -1, 67, -1,
-                    69, -1, 72, -1, 67, -1, -1, -1,
-                    74, -1, 76, -1, 72, -1, 69, -1,
-                    71, -1, 67, -1, 64, -1, -1, -1
+                leadMidi = intArrayOf(
+                    67, -1, -1, 72, 71, -1, -1, 67,
+                    69, -1, -1, 72, 67, -1, -1, -1,
+                    74, -1, -1, 76, 72, -1, -1, 69,
+                    71, -1, -1, 67, 64, -1, -1, -1
                 ),
-                bassMidi = intArrayOf(36, 45, 41, 43, 36, 40, 41, 43),
-                padWarmth = 0.21,
-                pianoBrightness = 0.35
+                bassMidi = intArrayOf(36, 33, 29, 31, 36, 40, 29, 31),
+                stringWarmth = 0.34,
+                choirLevel = 0.17 + eraScale * 0.21,
+                hornBrightness = 0.13
             )
         }
+    }
+
+    /**
+     * Onda de cuerda arqueada suave (armónicos ricos atenuados 1/k^1.5, cero sierra estridente).
+     */
+    private fun bowedWave(phase: Double): Double {
+        val s1 = sin(phase)
+        val s2 = sin(phase * 2.0) * 0.38
+        val s3 = sin(phase * 3.0) * 0.18
+        val s4 = sin(phase * 4.0) * 0.08
+        return (s1 + s2 + s3 + s4) * 0.62
     }
 
     private fun runAudioLoop() {
@@ -496,28 +466,57 @@ object PlanetAudioEngine {
         }
 
         val dt = 1.0 / SAMPLE_RATE
-        // Buffer de eco/reverb cálido multi-tap (~0.42s)
-        val delayLen = (SAMPLE_RATE * 0.42).toInt()
-        val delayBuf = DoubleArray(delayLen)
-        var delayIdx = 0
-        var delayLp = 0.0
 
-        // Voces del piano suave (polifonía de 6 teclas para que las notas se sostengan y mezclen)
-        val pianoVoices = Array(6) { PianoVoice() }
-        var voiceCursor = 0
+        // Reverb espacial de 3 líneas de retardo primos con amortiguamiento cálido
+        val tap1Len = (SAMPLE_RATE * 0.29).toInt()
+        val tap2Len = (SAMPLE_RATE * 0.47).toInt()
+        val tap3Len = (SAMPLE_RATE * 0.71).toInt()
+        val rev1 = DoubleArray(tap1Len)
+        val rev2 = DoubleArray(tap2Len)
+        val rev3 = DoubleArray(tap3Len)
+        var rIdx1 = 0
+        var rIdx2 = 0
+        var rIdx3 = 0
+        var revLp1 = 0.0
+        var revLp2 = 0.0
+        var revLp3 = 0.0
 
-        // Fases del pad cálido y del bajo
-        val padPhases = DoubleArray(4)
+        // Voces legato de cuerda/trompa (cero piano)
+        val leadVoices = Array(4) { LegatoVoice() }
+        var leadCursor = 0
+
+        // Sección de cuerdas (4 notas x 3 osciladores desafinados tipo ensamble orquestal)
+        val strPhaseA = DoubleArray(4)
+        val strPhaseB = DoubleArray(4)
+        val strPhaseC = DoubleArray(4)
+        val strCurFreq = DoubleArray(4) { 220.0 }
+        var strLp1 = 0.0
+        var strLp2 = 0.0
+
+        // Coros formánticos (2 armonías suaves con barrido vocálico A/O/U)
+        val choirPhase = DoubleArray(2)
+        var choirLp1 = 0.0
+        var choirLp2 = 0.0
+
+        // Chelo / contrabajo profundo
         var bassPhase = 0.0
-        var padLp = 0.0
-        var masterLp = 0.0
+        var bassPhaseSub = 0.0
+        var bassCurFreq = 110.0
+        var bassLp = 0.0
 
+        // Percusión orquestal (timbal suave en guerra o pulso lejano en era espacial)
+        var drumEnv = 0.0
+        var drumPhase = 0.0
+        var drumFreq = 92.0
+
+        var masterLp = 0.0
         var stepTimer = 0.0
         var stepIdx = 0
         var lastChordIdx = -1
         var envGain = 0.0
-        var chordFade = 0.0
-        var lfoPhase = 0.0
+        var chordBloom = 0.0
+        var lfoSlow = 0.0
+        var lfoVib = 0.0
 
         while (running && !Thread.currentThread().isInterrupted) {
             val e = ambient
@@ -526,12 +525,11 @@ object PlanetAudioEngine {
                 e.simPaused -> 0.72 * musicVolume.toDouble()
                 else -> musicVolume.toDouble()
             }
-            val score = trackFor(e)
-            val speedFactor = if (e.simPaused) 0.90 else (0.96 + (e.speedMultiplier.coerceIn(1, 3) - 1) * 0.06)
+            val score = scoreFor(e)
+            val speedFactor = if (e.simPaused) 0.94 else (0.98 + (e.speedMultiplier.coerceIn(1, 3) - 1) * 0.04)
             val beatSec = (60.0 / score.bpm) / speedFactor
-            val stepSec = beatSec * 0.5 // corcheas relajadas
+            val stepSec = beatSec * 0.5
 
-            // Leve transposición armónica según la estrella (mantiene intervalos consonantes)
             val starShift = when (e.starType) {
                 StarPreset.BLUE.id -> 2
                 StarPreset.RED.id -> -2
@@ -541,9 +539,10 @@ object PlanetAudioEngine {
             }
 
             for (i in 0 until bufSamples) {
-                envGain += (targetGain - envGain) * 0.00045
+                envGain += (targetGain - envGain) * 0.00038
                 stepTimer += dt
-                lfoPhase += TWO_PI * 0.09 * dt
+                lfoSlow += TWO_PI * 0.055 * dt
+                lfoVib += TWO_PI * 4.8 * dt
 
                 if (stepTimer >= stepSec || lastChordIdx < 0) {
                     if (lastChordIdx >= 0) {
@@ -551,97 +550,126 @@ object PlanetAudioEngine {
                         stepIdx = (stepIdx + 1) % 32
                     }
                     val chordIdx = stepIdx / 4
-                    val note = score.melodyMidi[stepIdx]
+                    val note = score.leadMidi[stepIdx]
                     if (note >= 0) {
-                        val v = pianoVoices[voiceCursor]
-                        voiceCursor = (voiceCursor + 1) % pianoVoices.size
+                        val v = leadVoices[leadCursor]
+                        leadCursor = (leadCursor + 1) % leadVoices.size
+                        val freq = noteFreq(note + starShift)
                         v.active = true
-                        v.freq = noteFreq(note + starShift)
-                        v.phase = 0.0
+                        v.freq = if (v.elapsed > 0.0 && v.freq > 50.0) v.freq else freq * 0.995
+                        v.targetFreq = freq
                         v.elapsed = 0.0
-                        v.duration = 2.6 + (if (e.civRank >= 6) 0.4 else 0.0)
-                        v.velocity = if (stepIdx % 4 == 0) 0.16 else 0.115
+                        v.duration = if (e.atWar) 2.3 else 4.2
+                        v.velocity = if (stepIdx % 4 == 0) 0.14 else 0.10
                     }
-                    // Acorde arpegiado muy suave de fondo cuando cambia el compás
                     if (chordIdx != lastChordIdx) {
                         lastChordIdx = chordIdx
-                        chordFade = 0.0
-                        val chord = score.chordsMidi[chordIdx % score.chordsMidi.size]
-                        // Nota raíz adicional en octava alta del piano al iniciar frase
-                        if (chordIdx % 2 == 0) {
-                            val v = pianoVoices[voiceCursor]
-                            voiceCursor = (voiceCursor + 1) % pianoVoices.size
-                            v.active = true
-                            v.freq = noteFreq(chord[2] + 12 + starShift)
-                            v.phase = 0.0
-                            v.elapsed = 0.0
-                            v.duration = 3.2
-                            v.velocity = 0.065
-                        }
+                        chordBloom = 0.0
                     }
-                    // Segundo golpe suave en guerras activas
-                    if (e.atWar && stepIdx % 2 == 0) {
-                        val chord = score.chordsMidi[(stepIdx / 4) % score.chordsMidi.size]
-                        val v = pianoVoices[voiceCursor]
-                        voiceCursor = (voiceCursor + 1) % pianoVoices.size
-                        v.active = true
-                        v.freq = noteFreq(chord[stepIdx % 3] + starShift)
-                        v.phase = 0.0
-                        v.elapsed = 0.0
-                        v.duration = 0.9
-                        v.velocity = 0.085
+                    // Timbal orquestal grave y cálido en guerra o pulso sutil espacial
+                    if (e.atWar && (stepIdx % 4 == 0 || stepIdx % 8 == 6)) {
+                        drumEnv = if (stepIdx % 8 == 0) 0.30 else 0.18
+                        drumFreq = if (stepIdx % 8 == 0) 96.0 else 78.0
+                    } else if (!e.atWar && e.civRank >= 8 && stepIdx % 8 == 0 && !e.simPaused) {
+                        drumEnv = 0.07
+                        drumFreq = 68.0
                     }
                 }
 
-                chordFade = (chordFade + dt * 0.65).coerceAtMost(1.0)
+                chordBloom = (chordBloom + dt * 0.35).coerceAtMost(1.0)
                 val chord = score.chordsMidi[(lastChordIdx.coerceAtLeast(0)) % score.chordsMidi.size]
-                val bassMidi = score.bassMidi[(lastChordIdx.coerceAtLeast(0)) % score.bassMidi.size] + starShift
-                val lfo = 0.5 + 0.5 * sin(lfoPhase)
+                val targetBassFreq = noteFreq(score.bassMidi[(lastChordIdx.coerceAtLeast(0)) % score.bassMidi.size] + starShift)
+                bassCurFreq += (targetBassFreq - bassCurFreq) * 0.0022
 
-                // Pad cálido de sintetizador (sin sierra ni ruido, pura suavidad armónica)
-                var padSum = 0.0
+                val breath = 0.5 + 0.5 * sin(lfoSlow)
+                val vibrato = sin(lfoVib) * 0.0032
+
+                // 1) Ensamble de cuerdas (3 voces desafinadas por cada nota del acorde + portamento)
+                var strSum = 0.0
                 for (c in 0 until 4) {
-                    val f = noteFreq(chord[c] + starShift)
-                    padPhases[c] += TWO_PI * f * dt
-                    val s = sin(padPhases[c]) * 0.80 + sin(padPhases[c] * 2.0) * 0.14 + sin(padPhases[c] * 0.5) * 0.06
-                    padSum += s * (0.24 + (if (c == 3) 0.08 * lfo else 0.0))
+                    val tf = noteFreq(chord[c] + starShift)
+                    strCurFreq[c] += (tf - strCurFreq[c]) * 0.0018
+                    val f = strCurFreq[c] * (1.0 + vibrato * (0.4 + 0.6 * (c % 2)))
+                    strPhaseA[c] += TWO_PI * f * dt
+                    strPhaseB[c] += TWO_PI * (f * 1.0038) * dt
+                    strPhaseC[c] += TWO_PI * (f * 0.9963) * dt
+                    val voice = (bowedWave(strPhaseA[c]) + bowedWave(strPhaseB[c]) * 0.72 + bowedWave(strPhaseC[c]) * 0.72) * 0.41
+                    strSum += voice * (0.24 + (if (c == 3) 0.06 * breath else 0.0))
                 }
-                val padCutoff = 0.065 + 0.03 * lfo + (e.civRank.coerceIn(0, 12) * 0.004)
-                padLp += padCutoff * (padSum - padLp)
+                val strCutoff = 0.045 + 0.032 * breath + (e.civRank.coerceIn(0, 12) * 0.0028) + (if (e.atWar) 0.03 else 0.0)
+                strLp1 += strCutoff * (strSum - strLp1)
+                strLp2 += (strCutoff * 1.35) * (strLp1 - strLp2)
 
-                // Bajo suave y redondo
-                bassPhase += TWO_PI * noteFreq(bassMidi) * dt
-                val bass = (sin(bassPhase) * 0.85 + sin(bassPhase * 2.0) * 0.15) * (0.14 + 0.04 * chordFade)
+                // 2) Coros etéreos (formante suave A/O/U en quinta + octava)
+                val chF0 = noteFreq(chord[0] + 12 + starShift)
+                val chF1 = noteFreq(chord[2] + 12 + starShift)
+                choirPhase[0] += TWO_PI * chF0 * (1.0 + vibrato * 0.5) * dt
+                choirPhase[1] += TWO_PI * chF1 * (1.0 - vibrato * 0.4) * dt
+                val chRaw = (sin(choirPhase[0]) * 0.60 + sin(choirPhase[0] * 2.0) * 0.28 + sin(choirPhase[0] * 3.0) * 0.12) * 0.55 +
+                    (sin(choirPhase[1]) * 0.62 + sin(choirPhase[1] * 2.0) * 0.26) * 0.45
+                val vowelCut = 0.042 + 0.048 * breath
+                choirLp1 += vowelCut * (chRaw - choirLp1)
+                choirLp2 += 0.085 * (choirLp1 - choirLp2)
+                val choirSig = choirLp2 * score.choirLevel * (0.55 + 0.45 * chordBloom)
 
-                // Suma de voces del piano suave
-                var pianoSum = 0.0
-                for (v in pianoVoices) {
+                // 3) Bajo / Chelo cálido
+                bassPhase += TWO_PI * bassCurFreq * dt
+                bassPhaseSub += TWO_PI * (bassCurFreq * 0.5) * dt
+                val bassRaw = bowedWave(bassPhase) * 0.68 + sin(bassPhaseSub) * 0.36
+                bassLp += 0.068 * (bassRaw - bassLp)
+                val bassSig = bassLp * (0.28 + 0.09 * chordBloom + if (e.atWar) 0.08 else 0.0)
+
+                // 4) Melodía legato (cuerda solista / trompa suave — ataque lento, sin golpe de martillo)
+                var leadSum = 0.0
+                for (v in leadVoices) {
                     if (!v.active) continue
                     v.elapsed += dt
                     if (v.elapsed >= v.duration) {
                         v.active = false
                         continue
                     }
-                    v.phase += TWO_PI * v.freq * dt
-                    val attack = (v.elapsed / 0.018).coerceIn(0.0, 1.0)
-                    val decay1 = exp(-v.elapsed * 1.45)
-                    val decay2 = exp(-v.elapsed * 3.2)
-                    val decay3 = exp(-v.elapsed * 5.8)
-                    val raw = sin(v.phase) * decay1 * 0.72 +
-                        sin(v.phase * 2.0) * decay2 * 0.21 +
-                        sin(v.phase * 3.0) * decay3 * 0.07
-                    v.lpState += score.pianoBrightness * (raw - v.lpState)
-                    pianoSum += v.lpState * attack * v.velocity
+                    v.freq += (v.targetFreq - v.freq) * 0.0045
+                    val p = (v.elapsed / v.duration).coerceIn(0.0, 1.0)
+                    val vib = 1.0 + sin(lfoVib * 0.96) * 0.0042 * (v.elapsed / 0.65).coerceIn(0.0, 1.0)
+                    val f = v.freq * vib
+                    v.phase += TWO_PI * f * dt
+                    v.phase2 += TWO_PI * (f * 1.0029) * dt
+                    val attack = (v.elapsed / 0.34).coerceIn(0.0, 1.0)
+                    val release = (1.0 - p).let { r -> r * r }
+                    val raw = (bowedWave(v.phase) + bowedWave(v.phase2) * 0.55) * 0.65
+                    v.lp1 += score.hornBrightness * (raw - v.lp1)
+                    v.lp2 += (score.hornBrightness * 1.4) * (v.lp1 - v.lp2)
+                    leadSum += v.lp2 * attack * release * v.velocity * 1.8
                 }
 
-                // Reverb/eco cálido espacial
-                val delayed = delayBuf[delayIdx]
-                delayLp += 0.24 * (delayed - delayLp)
-                val musicDry = padLp * score.padWarmth + bass + pianoSum * 1.45
-                delayBuf[delayIdx] = musicDry * 0.34 + delayLp * 0.42
-                delayIdx = (delayIdx + 1) % delayLen
+                // 5) Timbal orquestal cálido (envolvente corta, caída de tono natural)
+                var drumSig = 0.0
+                if (drumEnv > 0.001) {
+                    drumPhase += TWO_PI * drumFreq * dt
+                    drumFreq += (44.0 - drumFreq) * 0.0025
+                    drumSig = sin(drumPhase) * drumEnv
+                    drumEnv *= 0.99945
+                }
 
-                var mix = (musicDry + delayLp * 0.40) * envGain
+                val musicDry = strLp2 * score.stringWarmth + choirSig + bassSig + leadSum + drumSig
+
+                // 6) Reverb espacial multi-tap de 3 líneas
+                val d1 = rev1[rIdx1]
+                val d2 = rev2[rIdx2]
+                val d3 = rev3[rIdx3]
+                revLp1 += 0.18 * (d1 - revLp1)
+                revLp2 += 0.16 * (d2 - revLp2)
+                revLp3 += 0.14 * (d3 - revLp3)
+                val fb = (revLp1 + revLp2 + revLp3) * 0.16
+                rev1[rIdx1] = musicDry * 0.30 + fb * 0.85
+                rev2[rIdx2] = musicDry * 0.25 + fb * 0.82
+                rev3[rIdx3] = musicDry * 0.20 + fb * 0.78
+                rIdx1 = (rIdx1 + 1) % tap1Len
+                rIdx2 = (rIdx2 + 1) % tap2Len
+                rIdx3 = (rIdx3 + 1) % tap3Len
+                val reverbWet = (revLp1 * 0.42 + revLp2 * 0.34 + revLp3 * 0.24) * 0.72
+
+                var mix = (musicDry + reverbWet) * envGain
 
                 // Efectos de sonido (SFX) limpios superpuestos
                 val it = tones.iterator()
@@ -665,19 +693,27 @@ object PlanetAudioEngine {
                     t.elapsedSec += dt
                 }
 
-                // Filtro suave final para calidez absoluta y limitador analógico
-                masterLp += 0.46 * (mix - masterLp)
-                val limited = tanh(masterLp * 1.15)
-                pcm[i] = (limited * 26500.0).toInt().coerceIn(-32767, 32767).toShort()
+                // Filtro cálido maestro + saturación analógica suave
+                masterLp += 0.38 * (mix - masterLp)
+                val limited = tanh(masterLp * 1.18)
+                pcm[i] = (limited * 26800.0).toInt().coerceIn(-32767, 32767).toShort()
             }
 
             // Mantener precisión numérica de fases
-            for (c in padPhases.indices) {
-                if (padPhases[c] > TWO_PI * 1000.0) padPhases[c] %= TWO_PI
+            for (c in 0 until 4) {
+                if (strPhaseA[c] > TWO_PI * 1000.0) strPhaseA[c] %= TWO_PI
+                if (strPhaseB[c] > TWO_PI * 1000.0) strPhaseB[c] %= TWO_PI
+                if (strPhaseC[c] > TWO_PI * 1000.0) strPhaseC[c] %= TWO_PI
+            }
+            for (c in 0 until 2) {
+                if (choirPhase[c] > TWO_PI * 1000.0) choirPhase[c] %= TWO_PI
             }
             if (bassPhase > TWO_PI * 1000.0) bassPhase %= TWO_PI
-            for (v in pianoVoices) {
+            if (bassPhaseSub > TWO_PI * 1000.0) bassPhaseSub %= TWO_PI
+            if (drumPhase > TWO_PI * 1000.0) drumPhase %= TWO_PI
+            for (v in leadVoices) {
                 if (v.active && v.phase > TWO_PI * 1000.0) v.phase %= TWO_PI
+                if (v.active && v.phase2 > TWO_PI * 1000.0) v.phase2 %= TWO_PI
             }
 
             val wrote = try {
