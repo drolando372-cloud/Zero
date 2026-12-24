@@ -89,6 +89,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.ArmyType
+import com.example.core.BombardmentStance
 import com.example.core.CodexMilestone
 import com.example.core.ExoplanetPreset
 import com.example.core.GameAct
@@ -96,6 +98,7 @@ import com.example.core.GamePhase
 import com.example.core.MagneticPreset
 import com.example.core.PlanetData
 import com.example.core.PlanetSizePreset
+import com.example.core.ShipClass
 import com.example.core.SimBiomeProfiles
 import com.example.core.SimCivilization
 import com.example.core.SimEngine
@@ -109,6 +112,7 @@ import com.example.ui.InspectorTab
 import com.example.ui.SimSpeed
 import com.example.ui.ViewMode
 import com.example.ui.ZeroEpochUiState
+import com.example.ui.components.AsyncDrawableImage
 import com.example.ui.components.CivilizationTab
 import com.example.ui.components.DilemmaOverlay
 import com.example.ui.components.GlassPanel
@@ -147,9 +151,22 @@ data class SandboxActions(
     val onSelectBody: (String) -> Unit = {},
     val onSetViewMode: (ViewMode) -> Unit = {},
     val onOpenTelemetry: () -> Unit = {},
-    val onOpenBioTree: () -> Unit = {},
-    val onOpenCivTree: () -> Unit = {},
+    val onOpenTechTree: (String?) -> Unit = {},
     val onOpenCivHub: () -> Unit = {},
+    val onOpenCivHubTab: (Int) -> Unit = {},
+    val onUnifyRegionForce: (String) -> Unit = {},
+    val onUnifyRegionDiplo: (String) -> Unit = {},
+    val onColonizeMoon: (Int) -> Unit = {},
+    val onBuildFleet: () -> Unit = {},
+    val onSelectFleet: (String?) -> Unit = {},
+    val onCreateFleet: () -> Unit = {},
+    val onBuildShip: (ShipClass, String?) -> Unit = { _, _ -> },
+    val onRecruitArmy: (ArmyType) -> Unit = {},
+    val onBuildDefenseBattery: () -> Unit = {},
+    val onEmbarkArmies: (String) -> Unit = {},
+    val onOrderFleetMove: (String, String) -> Unit = { _, _ -> },
+    val onSetStance: (String, BombardmentStance) -> Unit = { _, _ -> },
+    val onLaunchInvasion: (String, String) -> Unit = { _, _ -> },
     val onToggleSummary: () -> Unit = {},
     val onDismissSummary: () -> Unit = {},
     val onToggleAudio: () -> Unit = {},
@@ -217,9 +234,22 @@ fun SandboxScreen(
     val onSelectBody = actions.onSelectBody
     val onSetViewMode = actions.onSetViewMode
     val onOpenTelemetry = actions.onOpenTelemetry
-    val onOpenBioTree = actions.onOpenBioTree
-    val onOpenCivTree = actions.onOpenCivTree
+    val onOpenTechTree = actions.onOpenTechTree
     val onOpenCivHub = actions.onOpenCivHub
+    val onOpenCivHubTab = actions.onOpenCivHubTab
+    val onUnifyRegionForce = actions.onUnifyRegionForce
+    val onUnifyRegionDiplo = actions.onUnifyRegionDiplo
+    val onColonizeMoon = actions.onColonizeMoon
+    val onBuildFleet = actions.onBuildFleet
+    val onSelectFleet = actions.onSelectFleet
+    val onCreateFleet = actions.onCreateFleet
+    val onBuildShip = actions.onBuildShip
+    val onRecruitArmy = actions.onRecruitArmy
+    val onBuildDefenseBattery = actions.onBuildDefenseBattery
+    val onEmbarkArmies = actions.onEmbarkArmies
+    val onOrderFleetMove = actions.onOrderFleetMove
+    val onSetStance = actions.onSetStance
+    val onLaunchInvasion = actions.onLaunchInvasion
     val onToggleSummary = actions.onToggleSummary
     val onDismissSummary = actions.onDismissSummary
     val onToggleAudio = actions.onToggleAudio
@@ -320,6 +350,11 @@ fun SandboxScreen(
                 onSelectBody = onSelectBody,
                 dysonSegments = uiState.world.dysonSegments,
                 activeStrikes = uiState.world.activeStrikes,
+                fleets = uiState.world.fleets,
+                battleEvents = uiState.world.battleEvents,
+                selectedFleetId = uiState.selectedFleetId,
+                onSelectFleet = onSelectFleet,
+                onOrderFleetMove = onOrderFleetMove,
                 horizontalBias = canvasBias
             )
             else -> PlanetFocusCanvas(
@@ -372,9 +407,12 @@ fun SandboxScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.zero_epoch_icon),
+                            AsyncDrawableImage(
+                                resId = R.drawable.zero_epoch_icon,
                                 contentDescription = stringResource(R.string.app_name),
+                                maxDimPx = 128,
+                                hasAlpha = true,
+                                placeholderColor = Color.Transparent,
                                 modifier = Modifier
                                     .size(26.dp)
                                     .clip(RoundedCornerShape(7.dp))
@@ -589,38 +627,126 @@ fun SandboxScreen(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                // Banner de evento a la derecha
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = uiState.eventBanner != null,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically(),
-                    modifier = Modifier.align(Alignment.TopEnd)
+                // Columna derecha fija: Tarjeta fija "Objetivo Actual" con botón "Ir" + Banner de evento
+                Column(
+                    modifier = Modifier.align(Alignment.TopEnd),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val text = uiState.eventBanner ?: ""
-                    val bannerColor = when {
-                        text.contains("Colapso") || text.contains("Extinción") || text.contains("asteroide") || text.contains("Llamarada") -> SolarCrimson
-                        text.contains("Despertar") || text.contains("Códice") || text.contains("Interplanetaria") -> SolarAmber
-                        text.contains("Océanos") || text.contains("Atmósfera") -> OrbitalCyan
-                        else -> BioEmerald
-                    }
-                    GlassPanel(
-                        shape = RoundedCornerShape(14.dp),
-                        accentBorder = bannerColor.copy(alpha = 0.78f),
-                        strong = true,
-                        modifier = Modifier
-                            .clickable(onClick = onOpenEventsHistory)
-                            .testTag("event_banner_clickable")
+                    val objective = remember(
+                        planet.id,
+                        planet.civRank,
+                        planet.planetFormed,
+                        planet.lifeBranchId,
+                        planet.unlockedTechs.size,
+                        planet.activeResearchId,
+                        planet.activeResearchProgress,
+                        planet.regions.count { it.unified },
+                        planet.moonColonies.count { it.level > 0 },
+                        uiState.revision
                     ) {
-                        Text(
-                            text = "$text · Ver historial",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = bannerColor,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                        SimEngine.computeCurrentObjective(star, planet)
+                    }
+
+                    if (!isGalaxyMode) {
+                        GlassPanel(
+                            shape = RoundedCornerShape(14.dp),
+                            accentBorder = SolarAmber.copy(alpha = 0.65f),
+                            strong = true,
                             modifier = Modifier
-                                .widthIn(max = 360.dp)
-                                .padding(horizontal = 12.dp, vertical = 7.dp)
-                        )
+                                .widthIn(max = 285.dp)
+                                .testTag("current_objective_card")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 11.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                                ) {
+                                    Text(
+                                        text = "OBJETIVO ACTUAL",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = SolarAmber,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = objective.title,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = objective.subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        when (objective.target) {
+                                            com.example.core.ObjectiveTarget.TECH_TREE -> onOpenTechTree(objective.focusNodeId)
+                                            com.example.core.ObjectiveTarget.EMPIRE_REGIONS,
+                                            com.example.core.ObjectiveTarget.EMPIRE_MOONS -> onOpenCivHubTab(3)
+                                            com.example.core.ObjectiveTarget.EMPIRE_WAR -> onOpenCivHubTab(2)
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .height(48.dp)
+                                        .testTag("current_objective_go_btn"),
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = SolarAmber,
+                                        contentColor = Color(0xFF06101D)
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                                ) {
+                                    Text(
+                                        text = objective.actionLabel,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = uiState.eventBanner != null,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        val text = uiState.eventBanner ?: ""
+                        val bannerColor = when {
+                            text.contains("Colapso") || text.contains("Extinción") || text.contains("asteroide") || text.contains("Llamarada") -> SolarCrimson
+                            text.contains("Despertar") || text.contains("Códice") || text.contains("Interplanetaria") -> SolarAmber
+                            text.contains("Océanos") || text.contains("Atmósfera") -> OrbitalCyan
+                            else -> BioEmerald
+                        }
+                        GlassPanel(
+                            shape = RoundedCornerShape(14.dp),
+                            accentBorder = bannerColor.copy(alpha = 0.78f),
+                            strong = true,
+                            modifier = Modifier
+                                .clickable(onClick = onOpenEventsHistory)
+                                .testTag("event_banner_clickable")
+                        ) {
+                            Text(
+                                text = "$text · Ver historial",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = bannerColor,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .widthIn(max = 360.dp)
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
                     }
                 }
 
@@ -792,12 +918,12 @@ fun SandboxScreen(
                                         modifier = Modifier.weight(1f).testTag("inspector_tab_climate")
                                     )
                                     GlassSegmentPill(
-                                        label = "Árbol",
+                                        label = "Tecnología",
                                         selected = false,
                                         accent = OrbitalCyan,
-                                        onClick = onOpenBioTree,
+                                        onClick = { onOpenTechTree(null) },
                                         horizontalPadding = 6.dp,
-                                        modifier = Modifier.weight(1f).testTag("open_bio_tree_btn")
+                                        modifier = Modifier.weight(1f).testTag("open_tech_tree_btn")
                                     )
                                 }
                                 GamePhase.BIOSPHERE -> {
@@ -810,12 +936,12 @@ fun SandboxScreen(
                                         modifier = Modifier.weight(1f).testTag("inspector_tab_climate")
                                     )
                                     GlassSegmentPill(
-                                        label = "Árbol",
+                                        label = "Tecnología",
                                         selected = false,
                                         accent = OrbitalCyan,
-                                        onClick = onOpenBioTree,
+                                        onClick = { onOpenTechTree(null) },
                                         horizontalPadding = 6.dp,
-                                        modifier = Modifier.weight(1f).testTag("open_bio_tree_btn")
+                                        modifier = Modifier.weight(1f).testTag("open_tech_tree_btn")
                                     )
                                     GlassSegmentPill(
                                         label = "Clima",
@@ -836,12 +962,12 @@ fun SandboxScreen(
                                         modifier = Modifier.weight(1f).testTag("inspector_tab_climate")
                                     )
                                     GlassSegmentPill(
-                                        label = "Árbol",
+                                        label = "Tecnología",
                                         selected = false,
                                         accent = SolarAmber,
-                                        onClick = onOpenCivTree,
+                                        onClick = { onOpenTechTree(null) },
                                         horizontalPadding = 5.dp,
-                                        modifier = Modifier.weight(1f).testTag("open_civ_tree_btn")
+                                        modifier = Modifier.weight(1f).testTag("open_tech_tree_btn")
                                     )
                                     GlassSegmentPill(
                                         label = "Imperio",
@@ -862,12 +988,12 @@ fun SandboxScreen(
                                         modifier = Modifier.weight(1f).testTag("inspector_tab_civilization")
                                     )
                                     GlassSegmentPill(
-                                        label = "Árbol",
+                                        label = "Tecnología",
                                         selected = false,
                                         accent = SolarAmber,
-                                        onClick = onOpenCivTree,
+                                        onClick = { onOpenTechTree(null) },
                                         horizontalPadding = 5.dp,
-                                        modifier = Modifier.weight(1f).testTag("open_civ_tree_btn")
+                                        modifier = Modifier.weight(1f).testTag("open_tech_tree_btn")
                                     )
                                     GlassSegmentPill(
                                         label = "Galaxia",
@@ -896,14 +1022,14 @@ fun SandboxScreen(
                                     playerHomeId = playerHomeId,
                                     onSelectBody = onSelectBody,
                                     onSeedLife = onSeedLife,
-                                    onOpenTree = { if (gameAct == GameAct.TERRAFORMING) onOpenBioTree() else onOpenCivTree() },
+                                    onOpenTree = { onOpenTechTree(null) },
                                     onOpenCivHub = onOpenCivHub,
                                     onToggleAutoManage = onToggleAutoManage
                                 )
                                 InspectorTab.EVOLUTION -> UnifiedResearchRedirectCard(
                                     planet = planet,
                                     activeResearchName = activeResearchNode?.name,
-                                    onOpenTree = { if (gameAct == GameAct.TERRAFORMING) onOpenBioTree() else onOpenCivTree() }
+                                    onOpenTree = { onOpenTechTree(null) }
                                 )
                                 InspectorTab.CIVILIZATION -> CivilizationTab(
                                     world = uiState.world,
@@ -919,7 +1045,20 @@ fun SandboxScreen(
                                     onDeclareWarNeighbor = onDeclareWarNeighbor,
                                     onLaunchWeapon = onLaunchWeapon,
                                     onSelectPlanetBody = onSelectBody,
-                                    onOpenFullCiv = onOpenCivHub
+                                    onOpenFullCiv = onOpenCivHub,
+                                    onUnifyRegionForce = onUnifyRegionForce,
+                                    onUnifyRegionDiplo = onUnifyRegionDiplo,
+                                    onColonizeMoon = onColonizeMoon,
+                                    onBuildFleet = onBuildFleet,
+                                    selectedFleetId = uiState.selectedFleetId,
+                                    onSelectFleet = onSelectFleet,
+                                    onCreateFleet = onCreateFleet,
+                                    onBuildShip = onBuildShip,
+                                    onRecruitArmy = onRecruitArmy,
+                                    onBuildDefenseBattery = onBuildDefenseBattery,
+                                    onEmbarkArmies = onEmbarkArmies,
+                                    onSetStance = onSetStance,
+                                    onLaunchInvasion = onLaunchInvasion
                                 )
                                 InspectorTab.WORLD -> WorldOverviewTab(
                                     star = star,
@@ -952,7 +1091,7 @@ fun SandboxScreen(
                 ) {
                     Row(
                         modifier = Modifier
-                            .clickable { if (gameAct == GameAct.TERRAFORMING) onOpenBioTree() else onOpenCivTree() }
+                            .clickable { onOpenTechTree(null) }
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -1018,7 +1157,7 @@ fun SandboxScreen(
                         Column(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .clickable { if (gameAct == GameAct.TERRAFORMING) onOpenBioTree() else onOpenCivTree() }
+                                .clickable { onOpenTechTree(activeResearchNode.id) }
                                 .padding(horizontal = 12.dp, vertical = 5.dp)
                                 .testTag("hud_active_research_pill"),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -1058,15 +1197,15 @@ fun SandboxScreen(
                     Row(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .clickable { if (gameAct == GameAct.TERRAFORMING) onOpenBioTree() else onOpenCivTree() }
+                            .clickable { onOpenTechTree(null) }
                             .padding(horizontal = 11.dp, vertical = 7.dp)
                             .testTag("bottom_bar_tree_btn"),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Filled.AccountTree, contentDescription = "Abrir árbol de investigación", tint = OrbitalCyan, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Filled.AccountTree, contentDescription = "Abrir tecnología", tint = OrbitalCyan, modifier = Modifier.size(14.dp))
                         Text(
-                            text = "Árbol",
+                            text = "Tecnología",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = OrbitalCyan,
                             maxLines = 1
@@ -1384,7 +1523,7 @@ fun SandboxScreen(
                 planetType = planet.exoplanetType,
                 onOpenTree = {
                     onDismissResearchComplete()
-                    if (gameAct == GameAct.TERRAFORMING) onOpenBioTree() else onOpenCivTree()
+                    onOpenTechTree(null)
                 },
                 onDismiss = onDismissResearchComplete
             )

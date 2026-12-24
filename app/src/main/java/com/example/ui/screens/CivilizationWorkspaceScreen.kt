@@ -33,10 +33,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.core.ArmyType
+import com.example.core.BombardmentStance
 import com.example.core.PlanetData
+import com.example.core.ShipClass
 import com.example.core.SimFormat
 import com.example.core.WeaponType
 import com.example.ui.ZeroEpochUiState
+import com.example.ui.components.AsyncDrawableImage
 import com.example.ui.components.CivilizationTab
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.StatusPill
@@ -62,6 +66,18 @@ fun CivilizationWorkspaceScreen(
     onLaunchWeapon: (String, WeaponType) -> Unit,
     onSelectPlanetBody: (String) -> Unit,
     onBackToPlanet: () -> Unit,
+    onUnifyRegionForce: (String) -> Unit = {},
+    onUnifyRegionDiplo: (String) -> Unit = {},
+    onColonizeMoon: (Int) -> Unit = {},
+    onBuildFleet: () -> Unit = {},
+    onSelectFleet: (String?) -> Unit = {},
+    onCreateFleet: () -> Unit = {},
+    onBuildShip: (ShipClass, String?) -> Unit = { _, _ -> },
+    onRecruitArmy: (ArmyType) -> Unit = {},
+    onBuildDefenseBattery: () -> Unit = {},
+    onEmbarkArmies: (String) -> Unit = {},
+    onSetStance: (String, BombardmentStance) -> Unit = { _, _ -> },
+    onLaunchInvasion: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBackToPlanet)
@@ -70,10 +86,11 @@ fun CivilizationWorkspaceScreen(
     val availCulture = maxOf(planet.culture, planet.sciencePoints)
 
     Box(modifier = modifier.fillMaxSize().background(CosmicVoid)) {
-        Image(
-            painter = painterResource(id = R.drawable.img_deep_space_bg_1797892877979),
+        AsyncDrawableImage(
+            resId = R.drawable.img_deep_space_bg_1797892877979,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            maxDimPx = 1280,
             modifier = Modifier.fillMaxSize()
         )
         Box(
@@ -169,6 +186,20 @@ fun CivilizationWorkspaceScreen(
                         onSelectPlanetBody(bodyId)
                         onBackToPlanet()
                     },
+                    initialSubTab = uiState.civInitialSubTab,
+                    onUnifyRegionForce = onUnifyRegionForce,
+                    onUnifyRegionDiplo = onUnifyRegionDiplo,
+                    onColonizeMoon = onColonizeMoon,
+                    onBuildFleet = onBuildFleet,
+                    selectedFleetId = uiState.selectedFleetId,
+                    onSelectFleet = onSelectFleet,
+                    onCreateFleet = onCreateFleet,
+                    onBuildShip = onBuildShip,
+                    onRecruitArmy = onRecruitArmy,
+                    onBuildDefenseBattery = onBuildDefenseBattery,
+                    onEmbarkArmies = onEmbarkArmies,
+                    onSetStance = onSetStance,
+                    onLaunchInvasion = onLaunchInvasion,
                     modifier = Modifier.padding(12.dp)
                 )
             }

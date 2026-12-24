@@ -10,9 +10,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,12 +28,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
@@ -43,6 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.BattleFleet
+import com.example.core.BattleVisualEvent
 import com.example.core.ExoplanetPreset
 import com.example.core.OrbitalStrike
 import com.example.core.PlanetData
@@ -50,6 +58,8 @@ import com.example.core.SimEngine
 import com.example.core.StarData
 import com.example.ui.SimSpeed
 import com.example.ui.theme.BioEmerald
+import com.example.ui.theme.CosmicGlass
+import com.example.ui.theme.CosmicGlassHairline
 import com.example.ui.theme.CosmicVoid
 import com.example.ui.theme.HydroTeal
 import com.example.ui.theme.OrbitalCyan
@@ -61,6 +71,7 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.VioletDebt
 import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
@@ -68,6 +79,13 @@ import kotlin.math.sin
 
 private data class BackgroundStar(val x: Float, val y: Float, val r: Float, val a: Float)
 
+/**
+ * Mapa táctico FIJO estilo Stellaris:
+ * - Planetas en posiciones orbitales deterministas fijas (cero mareo, lectura estratégica inmediata).
+ * - Carriles tácticos (hyperlanes internos), base estelar central y portales de salto exteriores.
+ * - Flotas en vivo desplazándose por los carriles con triángulos direccionales, barras
+ *   Escudo / Blindaje / Casco, estelas de propulsión, láseres, bombardeos orbitales e intercepciones.
+ */
 @Composable
 fun SolarSystemCanvas(
     epoch: Int,
@@ -82,6 +100,11 @@ fun SolarSystemCanvas(
     onSelectBody: (String) -> Unit,
     dysonSegments: Int = 0,
     activeStrikes: List<OrbitalStrike> = emptyList(),
+    fleets: List<BattleFleet> = emptyList(),
+    battleEvents: List<BattleVisualEvent> = emptyList(),
+    selectedFleetId: String? = null,
+    onSelectFleet: (String?) -> Unit = {},
+    onOrderFleetMove: (String, String) -> Unit = { _, _ -> },
     horizontalBias: Float = 0.50f,
     modifier: Modifier = Modifier
 ) {
@@ -91,15 +114,14 @@ fun SolarSystemCanvas(
         label = "solar_bias"
     )
     val textMeasurer = rememberTextMeasurer()
-    var simTimeSec by remember { mutableStateOf(0.0) }
+    var animTimeSec by remember { mutableStateOf(0.0) }
     var lastFrameNanos by remember { mutableLongStateOf(0L) }
     val meteorAnim = remember { Animatable(0f) }
     val eclipseAnim = remember { Animatable(0f) }
 
     val bodyPositions = remember { mutableMapOf<String, Offset>() }
+    val fleetPositions = remember { mutableMapOf<String, Offset>() }
     var starCenter by remember { mutableStateOf(Offset.Zero) }
-
-    val currentSimSpeed by androidx.compose.runtime.rememberUpdatedState(simSpeed)
 
     LaunchedEffect(Unit) {
         lastFrameNanos = 0L
@@ -107,11 +129,7 @@ fun SolarSystemCanvas(
             withFrameNanos { nanos ->
                 if (lastFrameNanos != 0L) {
                     val dt = ((nanos - lastFrameNanos) / 1_000_000_000.0).coerceIn(0.0, 0.05)
-                    val spd = currentSimSpeed
-                    val mult = if (spd == SimSpeed.PAUSE) 0.0 else 0.55 + spd.multiplier * 0.45
-                    if (mult > 0.0) {
-                        simTimeSec += dt * mult
-                    }
+                    animTimeSec += dt
                 }
                 lastFrameNanos = nanos
             }
@@ -137,7 +155,7 @@ fun SolarSystemCanvas(
         initialValue = 0.90f,
         targetValue = 1.10f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = LinearEasing),
+            animation = tween(durationMillis = 2400, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "pulse"
@@ -145,64 +163,101 @@ fun SolarSystemCanvas(
 
     val starfield = remember {
         var s = 918273645L
-        List(76) {
+        List(86) {
             s = s * 6364136223846793005L + 1442695040888963407L
             val x = ((s ushr 16) and 0xFFFF).toFloat() / 65535f
             s = s * 6364136223846793005L + 1442695040888963407L
             val y = ((s ushr 16) and 0xFFFF).toFloat() / 65535f
             s = s * 6364136223846793005L + 1442695040888963407L
-            val r = 0.6f + (((s ushr 16) and 0xFF).toFloat() / 255f) * 1.6f
-            val a = 0.14f + (((s ushr 8) and 0xFF).toFloat() / 255f) * 0.62f
+            val r = 0.6f + (((s ushr 16) and 0xFF).toFloat() / 255f) * 1.5f
+            val a = 0.14f + (((s ushr 8) and 0xFF).toFloat() / 255f) * 0.60f
             BackgroundStar(x, y, r, a)
         }
     }
 
     val asteroidBelt = remember {
         var s = 447182931L
-        List(92) {
+        List(84) {
             s = s * 6364136223846793005L + 1442695040888963407L
             val angle = (((s ushr 16) and 0xFFFF).toFloat() / 65535f) * (2f * PI.toFloat())
             s = s * 6364136223846793005L + 1442695040888963407L
             val jitter = (((s ushr 16) and 0xFF).toFloat() / 255f - 0.5f) * 0.14f
             s = s * 6364136223846793005L + 1442695040888963407L
-            val size = 1.0f + (((s ushr 8) and 0xFF).toFloat() / 255f) * 1.6f
+            val size = 1.0f + (((s ushr 8) and 0xFF).toFloat() / 255f) * 1.4f
             Triple(angle, jitter, size)
         }
     }
 
     val labelStyle = remember {
         TextStyle(
-            color = TextPrimary.copy(alpha = 0.90f),
+            color = TextPrimary.copy(alpha = 0.92f),
             fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+    val subLabelStyle = remember {
+        TextStyle(
+            color = TextMuted,
+            fontSize = 8.5.sp,
             fontWeight = FontWeight.Medium
         )
     }
+
+    val currentSelectedFleet by androidx.compose.runtime.rememberUpdatedState(selectedFleetId)
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(CosmicVoid)
-            .semantics { contentDescription = "Vista 2D del sistema solar con zona habitable, órbitas suaves, sombreado direccional, anillos y lunas." }
+            .semantics { contentDescription = "Mapa táctico fijo estilo Stellaris con carriles, flotas en movimiento y combates en vivo." }
     ) {
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) {
                     detectTapGestures { tap ->
-                        var hitId: String? = null
-                        var bestDist = 42.dp.toPx()
+                        // 1) Prioridad a flotas tácticas (tamaño de toque generoso)
+                        var hitFleetId: String? = null
+                        var bestFleetDist = 36.dp.toPx()
+                        fleetPositions.forEach { (id, pos) ->
+                            val d = hypot(tap.x - pos.x, tap.y - pos.y)
+                            if (d < bestFleetDist) {
+                                bestFleetDist = d
+                                hitFleetId = id
+                            }
+                        }
+                        if (hitFleetId != null) {
+                            onSelectFleet(if (currentSelectedFleet == hitFleetId) null else hitFleetId)
+                            return@detectTapGestures
+                        }
+
+                        // 2) Planetas fijos
+                        var hitPlanetId: String? = null
+                        var bestDist = 44.dp.toPx()
                         bodyPositions.forEach { (id, pos) ->
                             val d = hypot(tap.x - pos.x, tap.y - pos.y)
                             if (d < bestDist) {
                                 bestDist = d
-                                hitId = id
+                                hitPlanetId = id
                             }
                         }
-                        if (hitId == null) {
-                            val dStar = hypot(tap.x - starCenter.x, tap.y - starCenter.y)
-                            if (dStar < 48.dp.toPx()) hitId = "star"
+                        if (hitPlanetId != null) {
+                            val activeF = currentSelectedFleet
+                            if (activeF != null) {
+                                onOrderFleetMove(activeF, hitPlanetId!!)
+                            }
+                            onSelectBody(hitPlanetId!!)
+                            return@detectTapGestures
                         }
-                        if (hitId != null) onSelectBody(hitId!!)
+
+                        // 3) Estrella / Base Estelar central
+                        val dStar = hypot(tap.x - starCenter.x, tap.y - starCenter.y)
+                        if (dStar < 48.dp.toPx()) {
+                            onSelectFleet(null)
+                            onSelectBody("star")
+                        } else {
+                            onSelectFleet(null)
+                        }
                     }
                 }
         ) {
@@ -212,16 +267,34 @@ fun SolarSystemCanvas(
             val cx = w * animatedBias
             val cy = h * 0.50f
             starCenter = Offset(cx, cy)
-            val maxOrbitR = min(w * 0.58f, h) * 0.43f
-            val minOrbitR = min(w * 0.58f, h) * 0.14f
+            val maxOrbitR = min(w * 0.62f, h) * 0.43f
+            val minOrbitR = min(w * 0.62f, h) * 0.16f
 
-            val maxAu = (planets.maxOfOrNull { it.distanceAu } ?: 2.4).coerceAtLeast(2.4)
+            val sortedPlanets = planets.sortedBy { it.distanceAu }
+            val maxAu = (sortedPlanets.maxOfOrNull { it.distanceAu } ?: 2.4).coerceAtLeast(2.4)
             fun auToRadius(au: Double): Float {
-                val norm = ((au - 0.18) / (maxAu - 0.08)).toFloat().coerceIn(0.02f, 1.0f)
+                val norm = ((au - 0.18) / (maxAu - 0.08)).toFloat().coerceIn(0.05f, 1.0f)
                 return minOrbitR + norm * (maxOrbitR - minOrbitR)
             }
 
-            // Color estelar según catálogo de 5 tipos
+            // Posiciones fijas estilo Stellaris (distribución angular equilibrada y fija)
+            bodyPositions.clear()
+            sortedPlanets.forEachIndexed { idx, planet ->
+                val orbitR = if (sortedPlanets.size > 1) {
+                    val slotT = idx.toFloat() / (sortedPlanets.size - 1).coerceAtLeast(1)
+                    val blended = (auToRadius(planet.distanceAu) * 0.55f) + ((minOrbitR + slotT * (maxOrbitR - minOrbitR)) * 0.45f)
+                    blended
+                } else {
+                    (minOrbitR + maxOrbitR) * 0.48f
+                }
+                val fixedDeg = fixedTacticalAngleDeg(idx, sortedPlanets.size, planet.orbitAngle)
+                val rad = Math.toRadians(fixedDeg.toDouble())
+                bodyPositions[planet.id] = Offset(
+                    cx + cos(rad).toFloat() * orbitR,
+                    cy + sin(rad).toFloat() * orbitR
+                )
+            }
+
             val starBaseColor = when (star.starType) {
                 "RED" -> Color(0xFFFF6B57)
                 "ORANGE" -> Color(0xFFFF9E44)
@@ -230,13 +303,13 @@ fun SolarSystemCanvas(
                 else -> SolarAmber
             }
             val lumNorm = ((star.lum - 0.02) / 1.85).toFloat().coerceIn(0f, 1.1f)
-            val nebulaTint = lerp(Color(0xFF0D172B), starBaseColor.copy(alpha = 0.25f), (lumNorm * 0.65f).coerceIn(0f, 0.55f))
+            val nebulaTint = lerp(Color(0xFF0D172B), starBaseColor.copy(alpha = 0.22f), (lumNorm * 0.58f).coerceIn(0f, 0.48f))
 
             drawRect(
                 brush = Brush.radialGradient(
-                    colors = listOf(nebulaTint, Color(0xFF080D18), CosmicVoid),
+                    colors = listOf(nebulaTint, Color(0xFF070C16), CosmicVoid),
                     center = Offset(cx, cy),
-                    radius = maxOrbitR * 1.55f
+                    radius = maxOrbitR * 1.65f
                 )
             )
 
@@ -249,115 +322,121 @@ fun SolarSystemCanvas(
                 )
             }
 
-            // Anillo de Zona Habitable (dinámico según luminosidad)
+            // Retícula táctica de radar (estética Stellaris)
+            val outerGateR = maxOrbitR + 22.dp.toPx()
+            drawCircle(
+                color = Color(0xFF334155).copy(alpha = 0.22f),
+                radius = outerGateR,
+                center = Offset(cx, cy),
+                style = Stroke(width = 1.2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f))
+            )
+
+            // Zona habitable dinámica
             val (hzIn, hzOut) = SimEngine.habitableZoneAu(star.lum)
             if (hzOut > 0.0 && star.lum > 0.06) {
                 val rIn = auToRadius(hzIn)
                 val rOut = auToRadius(hzOut).coerceAtLeast(rIn + 10.dp.toPx())
                 val bandW = (rOut - rIn).coerceAtLeast(6.dp.toPx())
-                val midR = rIn + bandW * 0.5f
                 drawCircle(
-                    color = BioEmerald.copy(alpha = 0.09f),
-                    radius = midR,
+                    color = BioEmerald.copy(alpha = 0.075f),
+                    radius = rIn + bandW * 0.5f,
                     center = Offset(cx, cy),
                     style = Stroke(width = bandW)
                 )
-                drawCircle(
-                    color = BioEmerald.copy(alpha = 0.24f),
-                    radius = rIn,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = 1.0f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 8f), 0f))
-                )
-                drawCircle(
-                    color = BioEmerald.copy(alpha = 0.24f),
-                    radius = rOut,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = 1.0f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 8f), 0f))
-                )
             }
 
-            // Cinturón de asteroides animado entre la zona habitable exterior y gigantes
-            val beltAu = (maxAu * 0.68).coerceIn(1.35, 2.35)
-            val beltR = auToRadius(beltAu)
+            // Cinturón de asteroides estático-sutil
+            val beltR = auToRadius((maxAu * 0.68).coerceIn(1.35, 2.35))
             asteroidBelt.forEach { (ang0, jitter, sz) ->
-                val a = ang0 + simTimeSec * 0.045
-                val rr = beltR + jitter * (maxOrbitR - minOrbitR) * 0.45f
+                val rr = beltR + jitter * (maxOrbitR - minOrbitR) * 0.36f
                 drawCircle(
-                    color = Color(0xFF94A3B8).copy(alpha = 0.28f),
+                    color = Color(0xFF94A3B8).copy(alpha = 0.22f),
                     radius = sz,
-                    center = Offset(cx + cos(a).toFloat() * rr, cy + sin(a).toFloat() * rr)
+                    center = Offset(cx + cos(ang0) * rr, cy + sin(ang0) * rr)
                 )
             }
 
-            // Órbitas y estelas suaves
-            bodyPositions.clear()
-            planets.forEach { planet ->
-                val orbitR = auToRadius(planet.distanceAu)
+            // Anillos orbitales guía fijos
+            sortedPlanets.forEach { planet ->
+                val pos = bodyPositions[planet.id] ?: return@forEach
+                val orbitR = hypot(pos.x - cx, pos.y - cy)
                 val isSelected = selectedBodyId == planet.id
                 drawCircle(
-                    color = if (isSelected) OrbitalCyan.copy(alpha = 0.55f) else Color(0xFF334155).copy(alpha = 0.36f),
+                    color = if (isSelected) OrbitalCyan.copy(alpha = 0.48f) else Color(0xFF334155).copy(alpha = 0.28f),
                     radius = orbitR,
                     center = Offset(cx, cy),
-                    style = Stroke(width = if (isSelected) 2.0f else 1.0f)
-                )
-
-                // Estela luminosa detrás del planeta
-                val speed = SimEngine.orbitSpeedRadPerSec(planet)
-                val currentAngleDeg = Math.toDegrees(planet.orbitAngle + simTimeSec * speed).toFloat()
-                val trailColor = planetAccent(planet)
-                drawArc(
-                    color = trailColor.copy(alpha = 0.34f),
-                    startAngle = currentAngleDeg - 42f,
-                    sweepAngle = 42f,
-                    useCenter = false,
-                    topLeft = Offset(cx - orbitR, cy - orbitR),
-                    size = Size(orbitR * 2f, orbitR * 2f),
-                    style = Stroke(width = if (isSelected) 3.6f else 2.2f, cap = StrokeCap.Round)
+                    style = Stroke(width = if (isSelected) 1.8f else 1.0f)
                 )
             }
 
-            // Corona, rayos sutiles y núcleo estelar
-            val starRadius = 17.dp.toPx() + lumNorm * 8.dp.toPx()
-            val haloR = starRadius * (2.4f + lumNorm * 1.25f) * pulse
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        starBaseColor.copy(alpha = 0.22f + lumNorm * 0.45f),
-                        starBaseColor.copy(alpha = 0.06f),
-                        Color.Transparent
-                    ),
-                    center = Offset(cx, cy),
-                    radius = haloR
-                ),
-                radius = haloR,
-                center = Offset(cx, cy)
-            )
-            if (star.starType != "OFF") {
-                for (ray in 0 until 12) {
-                    val a = ray * (PI / 6.0) + simTimeSec * 0.10
-                    val lenMult = if (ray % 2 == 0) 1.58f else 1.24f
-                    val rayLen = starRadius * (lenMult + 0.18f * pulse)
+            // Carriles tácticos (hyperlanes internos fijos entre estrella, planetas y portales)
+            val laneDash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+            sortedPlanets.forEachIndexed { idx, planet ->
+                val pos = bodyPositions[planet.id] ?: return@forEachIndexed
+                if (idx == 0) {
                     drawLine(
-                        brush = Brush.linearGradient(
-                            colors = listOf(starBaseColor.copy(alpha = if (ray % 2 == 0) 0.34f else 0.18f), Color.Transparent),
-                            start = Offset(cx + cos(a).toFloat() * starRadius * 0.72f, cy + sin(a).toFloat() * starRadius * 0.72f),
-                            end = Offset(cx + cos(a).toFloat() * rayLen, cy + sin(a).toFloat() * rayLen)
-                        ),
-                        start = Offset(cx + cos(a).toFloat() * starRadius * 0.72f, cy + sin(a).toFloat() * starRadius * 0.72f),
-                        end = Offset(cx + cos(a).toFloat() * rayLen, cy + sin(a).toFloat() * rayLen),
-                        strokeWidth = if (ray % 2 == 0) 2.6f else 1.6f,
-                        cap = StrokeCap.Round
+                        color = OrbitalCyan.copy(alpha = 0.24f),
+                        start = Offset(cx, cy),
+                        end = pos,
+                        strokeWidth = 1.4f,
+                        pathEffect = laneDash
+                    )
+                }
+                if (idx + 1 < sortedPlanets.size) {
+                    val nextPos = bodyPositions[sortedPlanets[idx + 1].id]
+                    if (nextPos != null) {
+                        drawLine(
+                            color = OrbitalCyan.copy(alpha = 0.20f),
+                            start = pos,
+                            end = nextPos,
+                            strokeWidth = 1.2f,
+                            pathEffect = laneDash
+                        )
+                    }
+                }
+                if (idx >= 2 && idx % 2 == 0) {
+                    drawLine(
+                        color = Color(0xFF64748B).copy(alpha = 0.16f),
+                        start = Offset(cx, cy),
+                        end = pos,
+                        strokeWidth = 1.0f,
+                        pathEffect = laneDash
                     )
                 }
             }
-            if (selectedBodyId == "star") {
+
+            // Portales de hipervínculo exteriores (3 puntos de salto fijos)
+            val gateAngles = listOf(-48.0, 148.0, 212.0)
+            gateAngles.forEachIndexed { i, deg ->
+                val rad = Math.toRadians(deg)
+                val gx = cx + cos(rad).toFloat() * outerGateR
+                val gy = cy + sin(rad).toFloat() * outerGateR
                 drawCircle(
-                    color = OrbitalCyan,
-                    radius = starRadius + 8.dp.toPx(),
-                    center = Offset(cx, cy),
-                    style = Stroke(width = 2.4f)
+                    color = OrbitalCyan.copy(alpha = 0.18f),
+                    radius = 9.dp.toPx(),
+                    center = Offset(gx, gy)
                 )
+                drawCircle(
+                    color = OrbitalCyan.copy(alpha = 0.72f),
+                    radius = 4.2.dp.toPx(),
+                    center = Offset(gx, gy),
+                    style = Stroke(width = 1.6f)
+                )
+                val gLbl = textMeasurer.measure("Salto ${i + 1}", style = subLabelStyle)
+                drawText(gLbl, topLeft = Offset(gx - gLbl.size.width / 2f, gy + 7.dp.toPx()))
             }
+
+            // Estrella central + Base Estelar orbital estilo Stellaris
+            val starRadius = 17.dp.toPx() + lumNorm * 6.dp.toPx()
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(starBaseColor.copy(alpha = 0.36f + lumNorm * 0.35f), starBaseColor.copy(alpha = 0.06f), Color.Transparent),
+                    center = Offset(cx, cy),
+                    radius = starRadius * 2.8f * pulse
+                ),
+                radius = starRadius * 2.8f * pulse,
+                center = Offset(cx, cy)
+            )
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
@@ -371,19 +450,15 @@ fun SolarSystemCanvas(
                 radius = starRadius,
                 center = Offset(cx, cy)
             )
+            // Icono de Base Estelar orbital (hexágono táctico alrededor del sol)
+            val sbDist = starRadius + 10.dp.toPx()
+            drawStarbaseHex(cx + sbDist * 0.82f, cy - sbDist * 0.56f, 6.dp.toPx(), OrbitalCyan)
 
-            // Anillo de Dyson dorado rodeando la estrella (1..12 segmentos visibles)
             val segs = dysonSegments.coerceIn(0, 12)
             if (segs > 0) {
-                val dysonR = starRadius + 13.dp.toPx()
-                drawCircle(
-                    color = SolarAmber.copy(alpha = 0.20f),
-                    radius = dysonR,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = 1.4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 6f), 0f))
-                )
+                val dysonR = starRadius + 14.dp.toPx()
                 for (d in 0 until segs) {
-                    val startDeg = (simTimeSec * 22.0 + d * 30.0).toFloat() % 360f
+                    val startDeg = d * 30f
                     drawArc(
                         color = SolarAmberGlow,
                         startAngle = startDeg,
@@ -391,173 +466,226 @@ fun SolarSystemCanvas(
                         useCenter = false,
                         topLeft = Offset(cx - dysonR, cy - dysonR),
                         size = Size(dysonR * 2f, dysonR * 2f),
-                        style = Stroke(width = 3.8f, cap = StrokeCap.Round)
+                        style = Stroke(width = 3.4f, cap = StrokeCap.Round)
                     )
                 }
             }
 
-            // Planetas con sombreado direccional día/noche, anillos y lunas
-            planets.forEach { planet ->
-                val orbitR = auToRadius(planet.distanceAu)
-                val speed = SimEngine.orbitSpeedRadPerSec(planet)
-                val angle = planet.orbitAngle + simTimeSec * speed
-                val px = cx + cos(angle).toFloat() * orbitR
-                val py = cy + sin(angle).toFloat() * orbitR
-                val pos = Offset(px, py)
-                bodyPositions[planet.id] = pos
-
+            // Planetas fijos con anillos sombreados, lunas, fortificación y halo de facción
+            sortedPlanets.forEach { planet ->
+                val pos = bodyPositions[planet.id] ?: return@forEach
+                val px = pos.x
+                val py = pos.y
                 val isSelected = selectedBodyId == planet.id
-                val actualR = (8.5f + planet.radiusRel.toFloat() * 5.2f).dp.toPx().coerceIn(9.5.dp.toPx(), 18.5.dp.toPx())
+                val actualR = (9.5f + planet.radiusRel.toFloat() * 5.0f).dp.toPx().coerceIn(10.dp.toPx(), 19.dp.toPx())
                 val baseColor = planetAccent(planet)
+                val dist = hypot(cx - px, cy - py).coerceAtLeast(1f)
+                val toStarX = (cx - px) / dist
+                val toStarY = (cy - py) / dist
 
-                // Vector unitario hacia la estrella (lado iluminado)
-                val toStarX = (cx - px) / orbitR.coerceAtLeast(1f)
-                val toStarY = (cy - py) / orbitR.coerceAtLeast(1f)
-
-                // Anillos planetarios (Gigante gaseoso o helado)
                 if (planet.hasRings) {
-                    rotate(degrees = 20f, pivot = pos) {
+                    rotate(degrees = -16f, pivot = pos) {
                         drawOval(
-                            color = baseColor.copy(alpha = 0.42f),
-                            topLeft = Offset(px - actualR * 1.85f, py - actualR * 0.52f),
-                            size = Size(actualR * 3.7f, actualR * 1.04f),
-                            style = Stroke(width = 3.6f)
+                            color = baseColor.copy(alpha = 0.44f),
+                            topLeft = Offset(px - actualR * 1.92f, py - actualR * 0.48f),
+                            size = Size(actualR * 3.84f, actualR * 0.96f),
+                            style = Stroke(width = actualR * 0.24f)
+                        )
+                        drawOval(
+                            color = Color(0xFF060A14).copy(alpha = 0.65f),
+                            topLeft = Offset(px - actualR * 1.66f, py - actualR * 0.40f),
+                            size = Size(actualR * 3.32f, actualR * 0.80f),
+                            style = Stroke(width = 1.6f)
                         )
                     }
                 }
 
-                // Halo de refugio hidrotermal o colapso
-                if (planet.statusTag == "Refugio activo") {
-                    drawCircle(
-                        color = HydroTeal.copy(alpha = 0.45f * pulse),
-                        radius = actualR + 5.dp.toPx(),
-                        center = pos,
-                        style = Stroke(width = 2.0f)
-                    )
-                } else if (planet.civStage == "Colapsada") {
-                    drawCircle(
-                        color = SolarCrimson.copy(alpha = 0.72f),
-                        radius = actualR + 5.dp.toPx(),
-                        center = pos,
-                        style = Stroke(width = 1.8f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f), 0f))
+                // Halo táctico de facción / selección
+                val factionColor = when {
+                    planet.isPlayerControlled -> BioEmerald
+                    planet.diplomacyState == "WAR" -> SolarCrimson
+                    planet.diplomacyState == "ALLIED" -> OrbitalCyan
+                    else -> SolarAmber
+                }
+                drawCircle(
+                    color = factionColor.copy(alpha = if (isSelected) 0.92f else 0.42f),
+                    radius = actualR + (if (isSelected) 7.dp.toPx() else 4.dp.toPx()),
+                    center = pos,
+                    style = Stroke(width = if (isSelected) 2.5f else 1.4f)
+                )
+
+                // Arco de fortificación planetaria (solo si tiene civilización/defensas)
+                if (planet.civRank >= 6 || planet.defenseBatteries > 0) {
+                    val fortFrac = (planet.fortificationHp / planet.maxFortificationHp.coerceAtLeast(1.0)).toFloat().coerceIn(0f, 1f)
+                    drawArc(
+                        color = if (fortFrac > 0.4f) OrbitalCyan.copy(alpha = 0.85f) else SolarCrimson.copy(alpha = 0.9f),
+                        startAngle = -90f,
+                        sweepAngle = 360f * fortFrac,
+                        useCenter = false,
+                        topLeft = Offset(px - actualR - 10.dp.toPx(), py - actualR - 10.dp.toPx()),
+                        size = Size((actualR + 10.dp.toPx()) * 2f, (actualR + 10.dp.toPx()) * 2f),
+                        style = Stroke(width = 2.0f, cap = StrokeCap.Round)
                     )
                 }
 
-                // Selección activa
-                if (isSelected) {
-                    drawCircle(
-                        color = OrbitalCyan,
-                        radius = actualR + 7.5.dp.toPx(),
-                        center = pos,
-                        style = Stroke(width = 2.4f)
-                    )
-                }
-
-                // Cuerpo planetario con halo atmosférico sutil + sombreado direccional (luz hacia la estrella)
-                if (planet.atmosphere > 0.25 && planet.exoplanetType != ExoplanetPreset.GAS_GIANT.id) {
-                    drawCircle(
-                        color = baseColor.copy(alpha = 0.22f),
-                        radius = actualR * 1.24f,
-                        center = pos
-                    )
-                }
+                // Esfera con sombreado direccional hacia la estrella
                 val litCenter = Offset(px + toStarX * actualR * 0.48f, py + toStarY * actualR * 0.48f)
-                val darkSide = lerp(baseColor, Color(0xFF03060D), 0.80f)
+                val darkSide = lerp(baseColor, Color(0xFF03060D), 0.82f)
                 val litSide = if (star.starType == "OFF") lerp(baseColor, Color(0xFF334155), 0.45f)
-                else lerp(baseColor, Color.White, 0.40f)
+                else lerp(baseColor, Color.White, 0.42f)
 
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(litSide, baseColor, darkSide),
                         center = litCenter,
-                        radius = actualR * 1.58f
+                        radius = actualR * 1.56f
                     ),
                     radius = actualR,
                     center = pos
                 )
-                drawCircle(
-                    color = litSide.copy(alpha = 0.28f),
-                    radius = actualR,
-                    center = pos,
-                    style = Stroke(width = 1.1f)
-                )
 
-                // Lunas orbitales visibles (0 a 4)
+                // Lunas fijas con sombreado coherente
                 val mTotal = planet.moonCount.coerceIn(0, 4)
+                val colMoons = planet.moonColonies.filter { it.level > 0 }.map { it.moonIndex }.toSet()
                 for (m in 0 until mTotal) {
-                    val mAng = simTimeSec * (0.95 + m * 0.35) + m * (2.0 * PI / mTotal.coerceAtLeast(1))
-                    val mDist = actualR + (7f + m * 4.0f).dp.toPx()
+                    val mAng = -0.6 + m * 1.05
+                    val mDist = actualR + (9f + m * 5.2f).dp.toPx()
                     val mx = px + cos(mAng).toFloat() * mDist
                     val my = py + sin(mAng).toFloat() * mDist
+                    val mr = 3.2.dp.toPx()
                     drawCircle(
-                        color = Color(0xFFCBD5E1).copy(alpha = 0.85f),
-                        radius = 2.1.dp.toPx(),
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFFE2E8F0), Color(0xFF64748B), Color(0xFF0F172A)),
+                            center = Offset(mx + toStarX * mr * 0.5f, my + toStarY * mr * 0.5f),
+                            radius = mr * 1.5f
+                        ),
+                        radius = mr,
                         center = Offset(mx, my)
                     )
-                }
-
-                // Satélite, estación espacial o flota visible junto al planeta
-                if (planet.civRank >= 10 || planet.orbitalStations > 0) {
-                    val satAng = simTimeSec * 1.55 + planet.orbitAngle
-                    val sx = px + cos(satAng).toFloat() * (actualR + 4.8.dp.toPx())
-                    val sy = py + sin(satAng).toFloat() * (actualR + 4.8.dp.toPx())
-                    drawCircle(color = SolarAmberGlow, radius = if (planet.orbitalStations > 0) 3.4.dp.toPx() else 2.6.dp.toPx(), center = Offset(sx, sy))
-                }
-                if (planet.combatFleet > 0) {
-                    val flAng = -simTimeSec * 1.25 + planet.orbitAngle * 1.7
-                    val fx = px + cos(flAng).toFloat() * (actualR + 7.2.dp.toPx())
-                    val fy = py + sin(flAng).toFloat() * (actualR + 7.2.dp.toPx())
-                    drawCircle(color = SolarCrimson, radius = 2.5.dp.toPx(), center = Offset(fx, fy))
-                }
-                // Halo diplomático en mundos vecinos IA
-                if (!planet.isPlayerControlled && planet.diplomacyState != "UNCONTACTED") {
-                    val dipColor = when (planet.diplomacyState) {
-                        "ALLIED" -> BioEmerald
-                        "WAR" -> SolarCrimson
-                        else -> SolarAmber
+                    if (colMoons.contains(m)) {
+                        drawCircle(OrbitalCyan, radius = mr + 1.8.dp.toPx(), center = Offset(mx, my), style = Stroke(width = 1.2f))
                     }
-                    drawCircle(
-                        color = dipColor.copy(alpha = 0.62f),
-                        radius = actualR + 4.2.dp.toPx(),
-                        center = pos,
-                        style = Stroke(width = 1.6f)
-                    )
                 }
 
-                // Destello y onda de choque por meteorito
+                // Onda de choque de meteorito
                 if (meteorPlanetId == planet.id && meteorAnim.value > 0f && meteorAnim.value < 1f) {
                     val t = meteorAnim.value
                     drawCircle(
-                        color = Color.White.copy(alpha = (1f - t) * 0.85f),
-                        radius = actualR * (1.0f + t * 0.7f),
-                        center = pos
-                    )
-                    drawCircle(
-                        color = SolarCrimson.copy(alpha = (1f - t) * 0.92f),
-                        radius = actualR + t * 38.dp.toPx(),
+                        color = SolarCrimson.copy(alpha = (1f - t) * 0.9f),
+                        radius = actualR + t * 36.dp.toPx(),
                         center = pos,
                         style = Stroke(width = (1f - t) * 5.5f)
                     )
                 }
 
-                // Etiqueta limpia con etapa evolutiva
-                val suffix = when {
-                    planet.statusTag == "Extinta" -> "EXT"
-                    planet.civRank >= 11 -> "ESP"
-                    planet.civRank >= 6 -> "CIV"
-                    planet.civRank >= 2 -> "BIO"
-                    planet.isMoon -> "LUNA"
-                    else -> ""
+                val roleTag = when {
+                    planet.isPlayerControlled -> "TUYO"
+                    planet.diplomacyState == "WAR" -> "GUERRA"
+                    planet.diplomacyState == "ALLIED" -> "ALIADO"
+                    planet.civRank >= 6 -> "CIV ${planet.civRank}"
+                    else -> "E${planet.civRank}"
                 }
-                val caption = if (suffix.isNotEmpty()) "${planet.name} · $suffix" else planet.name
+                val caption = "${planet.name} · $roleTag"
                 val measured = textMeasurer.measure(caption, style = labelStyle)
                 drawText(
                     textLayoutResult = measured,
-                    topLeft = Offset(px - measured.size.width / 2f, py + actualR + 5.dp.toPx())
+                    topLeft = Offset(px - measured.size.width / 2f, py + actualR + 8.dp.toPx())
                 )
             }
 
-            // Estelas activas de comercio o guerra orbital entre planetas
+            // Rutas y flotas en vivo estilo Stellaris
+            fleetPositions.clear()
+            val orbitSlotCounter = mutableMapOf<String, Int>()
+            fleets.filter { it.totalShips > 0 }.forEach { flt ->
+                val srcPos = bodyPositions[flt.currentPlanetId] ?: starCenter
+                val dstPos = if (flt.status == "MOVING" && flt.targetPlanetId.isNotBlank()) {
+                    bodyPositions[flt.targetPlanetId] ?: srcPos
+                } else null
+
+                val fPos: Offset
+                val headingRad: Float
+                if (dstPos != null) {
+                    val smoothProg = flt.travelProgress.toFloat().coerceIn(0f, 1f)
+                    fPos = Offset(
+                        srcPos.x + (dstPos.x - srcPos.x) * smoothProg,
+                        srcPos.y + (dstPos.y - srcPos.y) * smoothProg
+                    )
+                    headingRad = atan2(dstPos.y - srcPos.y, dstPos.x - srcPos.x)
+                    // Línea luminosa de orden de tránsito
+                    drawLine(
+                        color = (if (flt.isPlayerControlled) OrbitalCyan else SolarCrimson).copy(alpha = 0.68f),
+                        start = fPos,
+                        end = dstPos,
+                        strokeWidth = 2.0f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), -(animTimeSec.toFloat() * 28f))
+                    )
+                } else {
+                    val slotIdx = orbitSlotCounter.getOrDefault(flt.currentPlanetId, 0)
+                    orbitSlotCounter[flt.currentPlanetId] = slotIdx + 1
+                    val ang = (-1.1 + slotIdx * 0.9 + (if (flt.isPlayerControlled) 0.0 else PI * 0.5))
+                    val offsetR = 28.dp.toPx()
+                    fPos = Offset(srcPos.x + cos(ang).toFloat() * offsetR, srcPos.y + sin(ang).toFloat() * offsetR)
+                    headingRad = (ang + PI * 0.5).toFloat()
+                }
+                fleetPositions[flt.id] = fPos
+
+                val isFleetSelected = selectedFleetId == flt.id
+                val fColor = when {
+                    flt.isPlayerControlled -> OrbitalCyan
+                    else -> SolarCrimson
+                }
+                if (isFleetSelected) {
+                    drawCircle(
+                        color = SolarAmber.copy(alpha = 0.85f * pulse),
+                        radius = 15.dp.toPx(),
+                        center = fPos,
+                        style = Stroke(width = 2.2f)
+                    )
+                }
+
+                // Estela de motor + nave triangular táctica
+                drawFleetChevron(fPos, headingRad, fColor, sizePx = 8.5.dp.toPx())
+
+                // Barra triple compacta: Escudo (Cyan) / Blindaje (Amber) / Casco (Crimson)
+                val barW = 24.dp.toPx()
+                val bx = fPos.x - barW * 0.5f
+                val by = fPos.y - 14.dp.toPx()
+                val sFrac = if (flt.maxShields > 0) (flt.shields / flt.maxShields).toFloat().coerceIn(0f, 1f) else 0f
+                val aFrac = if (flt.maxArmor > 0) (flt.armor / flt.maxArmor).toFloat().coerceIn(0f, 1f) else 0f
+                val hFrac = if (flt.maxHull > 0) (flt.hull / flt.maxHull).toFloat().coerceIn(0f, 1f) else 0f
+                drawRect(Color(0xAA020617), Offset(bx - 1f, by - 1f), Size(barW + 2f, 8.5f))
+                drawRect(OrbitalCyan, Offset(bx, by), Size(barW * sFrac, 2.2f))
+                drawRect(SolarAmber, Offset(bx, by + 2.8f), Size(barW * aFrac, 2.2f))
+                drawRect(SolarCrimson, Offset(bx, by + 5.6f), Size(barW * hFrac, 2.2f))
+
+                val badge = textMeasurer.measure("${flt.totalShips}◈", style = subLabelStyle.copy(color = fColor))
+                drawText(badge, topLeft = Offset(fPos.x - badge.size.width / 2f, fPos.y + 8.dp.toPx()))
+
+                // Efectos visuales de combate directo si la flota pelea o bombardea
+                if (flt.status == "IN_COMBAT") {
+                    val spark = (sin(animTimeSec * 16.0).toFloat() * 0.5f + 0.5f)
+                    drawCircle(
+                        color = OrbitalCyan.copy(alpha = 0.25f + spark * 0.35f),
+                        radius = 12.dp.toPx(),
+                        center = fPos,
+                        style = Stroke(width = 1.6f)
+                    )
+                } else if (flt.status == "BOMBARDING") {
+                    val pTarget = bodyPositions[flt.currentPlanetId]
+                    if (pTarget != null) {
+                        val pulseB = (sin(animTimeSec * 14.0).toFloat() * 0.5f + 0.5f)
+                        drawLine(
+                            color = SolarCrimson.copy(alpha = 0.55f + pulseB * 0.45f),
+                            start = fPos,
+                            end = pTarget,
+                            strokeWidth = 2.6f + pulseB * 2.0f,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+            }
+
+            // Proyectiles interplanetarios viajando sobre los carriles tácticos
             for (st in activeStrikes) {
                 val pFrom = bodyPositions[st.fromPlanetId]
                 val pTo = bodyPositions[st.toPlanetId]
@@ -569,35 +697,119 @@ fun SolarSystemCanvas(
                         else -> SolarCrimson
                     }
                     drawLine(
-                        color = col.copy(alpha = 0.78f),
+                        color = col.copy(alpha = 0.52f),
                         start = pFrom,
                         end = pTo,
-                        strokeWidth = if (st.kind == "WMD") 3.4f else 2.2f,
-                        pathEffect = if (st.kind == "TRADE") PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f) else null,
+                        strokeWidth = if (st.kind == "WMD") 3.0f else 1.8f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), -(animTimeSec.toFloat() * 44f)),
                         cap = StrokeCap.Round
                     )
+                    val prog = ((animTimeSec * 0.65 + (st.id.hashCode() and 0xF) * 0.06) % 1.0).toFloat()
+                    val tx = pFrom.x + (pTo.x - pFrom.x) * prog
+                    val ty = pFrom.y + (pTo.y - pFrom.y) * prog
+                    drawCircle(col, radius = if (st.kind == "WMD") 4.5.dp.toPx() else 3.2.dp.toPx(), center = Offset(tx, ty))
+                    drawCircle(Color.White, radius = 1.6.dp.toPx(), center = Offset(tx, ty))
                 }
             }
 
-            // Destello suave de eclipse al apagar el sol
+            // Eventos de batalla en vivo (láseres, bombardeos, intercepciones, explosiones)
+            for (ev in battleEvents) {
+                val aPos = fleetPositions[ev.fromId] ?: bodyPositions[ev.fromId] ?: continue
+                val bPos = fleetPositions[ev.toId] ?: bodyPositions[ev.toId] ?: aPos
+                val flicker = (sin(animTimeSec * 22.0 + ev.id.hashCode()).toFloat() * 0.5f + 0.5f)
+                when (ev.kind) {
+                    "LASER" -> {
+                        val beamTarget = Offset(bPos.x + (flicker - 0.5f) * 26f, bPos.y + (0.5f - flicker) * 18f)
+                        drawLine(SolarAmberGlow.copy(alpha = 0.85f), aPos, beamTarget, strokeWidth = 2.6f, cap = StrokeCap.Round)
+                    }
+                    "INTERCEPT" -> {
+                        val mid = Offset((aPos.x + bPos.x) * 0.5f, (aPos.y + bPos.y) * 0.5f)
+                        drawCircle(OrbitalCyan.copy(alpha = 0.85f), radius = 10.dp.toPx() * (0.6f + flicker * 0.5f), center = mid, style = Stroke(width = 2.2f))
+                    }
+                    "SHIELD_HIT" -> {
+                        drawCircle(OrbitalCyan.copy(alpha = 0.55f * flicker), radius = 22.dp.toPx(), center = aPos, style = Stroke(width = 2.0f))
+                    }
+                    "EXPLOSION" -> {
+                        drawCircle(SolarCrimson.copy(alpha = 0.65f * flicker), radius = 28.dp.toPx() * (0.5f + flicker * 0.5f), center = aPos)
+                        drawCircle(SolarAmber.copy(alpha = 0.85f), radius = 12.dp.toPx() * flicker, center = aPos)
+                    }
+                }
+            }
+
             if (eclipseAnim.value > 0.01f) {
                 drawRect(color = OrbitalCyan.copy(alpha = eclipseAnim.value * 0.22f))
             }
-
             if (_rev < 0) drawCircle(color = VioletDebt, radius = 0f, center = Offset.Zero)
         }
 
-        // Guía sutil inferior izquierda (sin solaparse con los controles flotantes)
-        Text(
-            text = if (star.starType == "OFF") "Sin luz solar · Refugios geotérmicos"
-            else "Zona habitable en verde · ${planets.size} cuerpos",
-            style = MaterialTheme.typography.labelSmall,
-            color = TextMuted,
+        // Leyenda compacta inferior izquierda
+        Row(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 16.dp, bottom = 72.dp)
-        )
+                .padding(start = 14.dp, bottom = 72.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(CosmicGlass.copy(alpha = 0.72f))
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val hint = if (selectedFleetId != null) {
+                "Flota seleccionada · Toca un planeta para mover o atacar"
+            } else {
+                "Sistema táctico fijo · ${planets.size} mundos · ${fleets.size} flotas"
+            }
+            Text(
+                text = hint,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selectedFleetId != null) SolarAmber else TextMuted
+            )
+        }
     }
+}
+
+private fun fixedTacticalAngleDeg(idx: Int, total: Int, seedAngle: Double): Double {
+    if (total <= 1) return -28.0
+    val baseOffsets = listOf(-32.0, 146.0, 38.0, -142.0, 96.0, -96.0, 12.0, 178.0)
+    return baseOffsets[idx % baseOffsets.size] + ((seedAngle % 0.4) * 14.0)
+}
+
+private fun DrawScope.drawStarbaseHex(cx: Float, cy: Float, r: Float, color: Color) {
+    val path = Path().apply {
+        for (i in 0 until 6) {
+            val a = i * (PI / 3.0) - PI / 6.0
+            val vx = cx + cos(a).toFloat() * r
+            val vy = cy + sin(a).toFloat() * r
+            if (i == 0) moveTo(vx, vy) else lineTo(vx, vy)
+        }
+        close()
+    }
+    drawPath(path, color = Color(0xFF0B1220))
+    drawPath(path, color = color, style = Stroke(width = 1.8f))
+    drawCircle(Color.White, radius = 1.8f, center = Offset(cx, cy))
+}
+
+private fun DrawScope.drawFleetChevron(center: Offset, angleRad: Float, color: Color, sizePx: Float) {
+    val cosA = cos(angleRad)
+    val sinA = sin(angleRad)
+    val tip = Offset(center.x + cosA * sizePx, center.y + sinA * sizePx)
+    val left = Offset(
+        center.x + cos(angleRad + 2.45f) * sizePx * 0.92f,
+        center.y + sin(angleRad + 2.45f) * sizePx * 0.92f
+    )
+    val right = Offset(
+        center.x + cos(angleRad - 2.45f) * sizePx * 0.92f,
+        center.y + sin(angleRad - 2.45f) * sizePx * 0.92f
+    )
+    val tail = Offset(center.x - cosA * sizePx * 0.35f, center.y - sinA * sizePx * 0.35f)
+    val path = Path().apply {
+        moveTo(tip.x, tip.y)
+        lineTo(left.x, left.y)
+        lineTo(tail.x, tail.y)
+        lineTo(right.x, right.y)
+        close()
+    }
+    drawPath(path, color = color.copy(alpha = 0.92f))
+    drawPath(path, color = Color.White.copy(alpha = 0.72f), style = Stroke(width = 1.0f))
 }
 
 private fun planetAccent(planet: PlanetData): Color = when {

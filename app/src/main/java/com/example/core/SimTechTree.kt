@@ -1189,12 +1189,15 @@ object SimTechTree {
         kotlin.math.ceil((node.genomeCost + node.cultureCost) * COST_MULT)
 
     fun durationEras(node: TechNode): Int = when {
-        node.id.startsWith("form_") -> 8
-        node.minCivRank == 0 -> if (node.isMilestone) 10 else 6
-        node.minCivRank <= 2 -> if (node.isMilestone) 12 else 8
-        node.minCivRank <= 5 -> if (node.isMilestone) 15 else 10
-        node.minCivRank <= 9 -> if (node.isMilestone) 18 else 13
-        else -> if (node.isMilestone) 26 else 18
+        node.id.startsWith("form_") -> 14
+        node.id.startsWith("sel_lin_") -> 18
+        node.minCivRank == 0 -> if (node.isMilestone) 26 else 18
+        node.minCivRank <= 2 -> if (node.isMilestone) 28 else 22
+        node.minCivRank <= 5 -> if (node.isMilestone) 34 else 26
+        node.minCivRank <= 7 -> if (node.isMilestone) 36 else 28
+        node.minCivRank <= 9 -> if (node.isMilestone) 42 else 34
+        node.minCivRank <= 11 -> if (node.isMilestone) 50 else 40
+        else -> 58
     }
 
     /**

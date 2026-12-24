@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -45,22 +46,25 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        enterImmersiveMode()
         setContent {
             ZeroEpochTheme {
                 ZeroEpochApp(viewModel)
             }
         }
+        window.decorView.post { enterImmersiveMode() }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            enterImmersiveMode()
+            window.decorView.post { enterImmersiveMode() }
         }
     }
 
     private fun enterImmersiveMode() {
+        val insets = ViewCompat.getRootWindowInsets(window.decorView)
+        val barsVisible = insets?.isVisible(WindowInsetsCompat.Type.systemBars()) ?: true
+        if (!barsVisible) return
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -69,7 +73,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        enterImmersiveMode()
+        window.decorView.post { enterImmersiveMode() }
         viewModel.setAppPaused(false)
     }
 
@@ -176,9 +180,22 @@ private fun TabContent(
                     onSelectBody = { viewModel.selectBody(it) },
                     onSetViewMode = { viewModel.setViewMode(it) },
                     onOpenTelemetry = { viewModel.selectTab(AppTab.TELEMETRY) },
-                    onOpenBioTree = { viewModel.selectTab(AppTab.BIO_TREE) },
-                    onOpenCivTree = { viewModel.selectTab(AppTab.CIV_TREE) },
-                    onOpenCivHub = { viewModel.selectTab(AppTab.CIV_HUB) },
+                    onOpenTechTree = { focusId -> viewModel.selectTab(AppTab.TECH_TREE, focusNodeId = focusId) },
+                    onOpenCivHub = { viewModel.selectTab(AppTab.CIV_HUB, civSubTab = 0) },
+                    onOpenCivHubTab = { subTab -> viewModel.selectTab(AppTab.CIV_HUB, civSubTab = subTab) },
+                    onUnifyRegionForce = { viewModel.unifyRegionByForce(it) },
+                    onUnifyRegionDiplo = { viewModel.unifyRegionByDiplomacy(it) },
+                    onColonizeMoon = { viewModel.colonizeMoon(it) },
+                    onBuildFleet = { viewModel.buildInvasionFleet() },
+                    onSelectFleet = { viewModel.selectFleet(it) },
+                    onCreateFleet = { viewModel.createNewFleet() },
+                    onBuildShip = { shipClass, fleetId -> viewModel.buildShipClass(shipClass, fleetId) },
+                    onRecruitArmy = { viewModel.recruitArmy(it) },
+                    onBuildDefenseBattery = { viewModel.buildDefenseBattery() },
+                    onEmbarkArmies = { viewModel.embarkArmies(it) },
+                    onOrderFleetMove = { fleetId, planetId -> viewModel.orderFleetMove(fleetId, planetId) },
+                    onSetStance = { fleetId, stance -> viewModel.setFleetStance(fleetId, stance) },
+                    onLaunchInvasion = { fleetId, planetId -> viewModel.launchGroundInvasion(fleetId, planetId) },
                     onToggleSummary = { viewModel.toggleSummarySheet() },
                     onDismissSummary = { viewModel.dismissSummarySheet() },
                     onToggleAudio = { viewModel.toggleAudio() },
@@ -242,26 +259,12 @@ private fun TabContent(
                 )
             )
 
-            AppTab.BIO_TREE -> TreeWorkspaceScreen(
+            AppTab.TECH_TREE -> TreeWorkspaceScreen(
                 uiState = uiState,
-                isSocietyMode = false,
-                onSwitchMode = { isSociety ->
-                    viewModel.selectTab(if (isSociety) AppTab.CIV_TREE else AppTab.BIO_TREE)
-                },
                 onPurchaseTech = { viewModel.purchaseTech(it) },
                 onCancelResearch = { viewModel.cancelActiveResearch() },
-                onBackToPlanet = { viewModel.selectTab(AppTab.SANDBOX) }
-            )
-
-            AppTab.CIV_TREE -> TreeWorkspaceScreen(
-                uiState = uiState,
-                isSocietyMode = true,
-                onSwitchMode = { isSociety ->
-                    viewModel.selectTab(if (isSociety) AppTab.CIV_TREE else AppTab.BIO_TREE)
-                },
-                onPurchaseTech = { viewModel.purchaseTech(it) },
-                onCancelResearch = { viewModel.cancelActiveResearch() },
-                onBackToPlanet = { viewModel.selectTab(AppTab.SANDBOX) }
+                onBackToPlanet = { viewModel.selectTab(AppTab.SANDBOX) },
+                focusNodeId = uiState.focusTechNodeId
             )
 
             AppTab.CIV_HUB -> CivilizationWorkspaceScreen(
@@ -279,7 +282,19 @@ private fun TabContent(
                     viewModel.selectBody(it)
                     viewModel.selectTab(AppTab.SANDBOX)
                 },
-                onBackToPlanet = { viewModel.selectTab(AppTab.SANDBOX) }
+                onBackToPlanet = { viewModel.selectTab(AppTab.SANDBOX) },
+                onUnifyRegionForce = { viewModel.unifyRegionByForce(it) },
+                onUnifyRegionDiplo = { viewModel.unifyRegionByDiplomacy(it) },
+                onColonizeMoon = { viewModel.colonizeMoon(it) },
+                onBuildFleet = { viewModel.buildInvasionFleet() },
+                onSelectFleet = { viewModel.selectFleet(it) },
+                onCreateFleet = { viewModel.createNewFleet() },
+                onBuildShip = { shipClass, fleetId -> viewModel.buildShipClass(shipClass, fleetId) },
+                onRecruitArmy = { viewModel.recruitArmy(it) },
+                onBuildDefenseBattery = { viewModel.buildDefenseBattery() },
+                onEmbarkArmies = { viewModel.embarkArmies(it) },
+                onSetStance = { fleetId, stance -> viewModel.setFleetStance(fleetId, stance) },
+                onLaunchInvasion = { fleetId, planetId -> viewModel.launchGroundInvasion(fleetId, planetId) }
             )
 
             AppTab.TELEMETRY -> TelemetryScreen(

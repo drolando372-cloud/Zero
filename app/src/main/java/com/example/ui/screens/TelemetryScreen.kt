@@ -45,6 +45,7 @@ import com.example.R
 import com.example.core.EpochSnapshot
 import com.example.ui.ZeroEpochUiState
 import com.example.ui.components.ChartSeries
+import com.example.ui.components.AsyncDrawableImage
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassSegmentPill
 import com.example.ui.components.ReferenceLine
@@ -82,10 +83,11 @@ fun TelemetryScreen(
     val hydroFloor = uiState.world.planets.firstOrNull()?.species?.getOrNull(1)?.refugeFloor ?: 221.0
 
     Box(modifier = modifier.fillMaxSize().background(CosmicVoid)) {
-        Image(
-            painter = painterResource(id = R.drawable.img_deep_space_bg_1797892877979),
+        AsyncDrawableImage(
+            resId = R.drawable.img_deep_space_bg_1797892877979,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            maxDimPx = 1280,
             modifier = Modifier.fillMaxSize()
         )
         Box(

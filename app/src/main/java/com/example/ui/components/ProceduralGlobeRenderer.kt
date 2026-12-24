@@ -7,7 +7,10 @@ import com.example.core.SimLifeBranches
 import com.example.core.StarData
 import com.example.core.StarPreset
 import com.example.core.WeatherState
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
@@ -18,20 +21,126 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Renderizador procedural 3D en Kotlin puro (248x248) con:
- * - Relieve continental fBM 4 octavas + campo procedural de cráteres multi-escala en mundos áridos/rocosos/desolados
- * - Bump-mapping normalizado para cordilleras, cañones tectónicos y bordes iluminados de cráteres
- * - Ciclones espirales orgánicos integrados en la capa de nubes con sombras proyectadas
- * - Reflejo especular oceánico y dispersión atmosférica Rayleigh en el terminador + Fresnel
- * - Emergencia progresiva: mundo desolado -> océanos -> atmósfera/nubes -> arrecifes/flora -> luces urbanas nocturnas
+ * Motor procedural 3D de 60 FPS basado en:
+ * 1) Textura equirectangular cacheada en segundo plano (albedo, relieve, máscara oceánica,
+ *    luces nocturnas/lava y capa de nubes con ciclones).
+ * 2) Tabla esférica precalculada (SphereLut): cada fotograma solo desplaza UVs sin ruido 3D en CPU.
+ * 3) Mezcla suave (crossfade) entre texturas al avanzar de era para eliminar saltos gráficos.
+ * 4) Lunas procedurales unificadas con el mismo vector de luz estelar y luces si están colonizadas.
+ * 5) Anillos procedurales realistas (bandas de hielo/polvo, División de Cassini y sombra planetaria real).
  */
 object ProceduralGlobeRenderer {
     const val SIZE = 248
+    const val TEX_W = 384
+    const val TEX_H = 192
+    const val MOON_SIZE = 80
+    const val RING_W = 480
+    const val RING_H = 156
 
-    // Vector de luz solar desde arriba-izquierda-frente (terminador dramático estilo TerraGenesis)
+    // Vector de luz solar desde arriba-izquierda-frente
     private const val LX = -0.74f
     private const val LY = -0.24f
     private const val LZ = 0.63f
+    private const val TILT_ANGLE = 0.09f
+    private const val TWO_PI = (2.0 * PI).toFloat()
+    private const val INV_TWO_PI = 1f / TWO_PI
+
+    class PlanetSurfaceCache(
+        val signature: String,
+        val albedoRgb: IntArray,      // 0xRRGGBB (sin sombra día/noche)
+        val nightRgb: IntArray,       // 0xRRGGBB (ciudades, bioluminiscencia, lava)
+        val cloudAlpha: FloatArray,   // 0..1 densidad de nubes
+        val reliefSlope: FloatArray,  // pendiente de relieve [-1..1] para cráteres y cordilleras
+        val oceanMask: ByteArray,     // 1 si es océano
+        val isGas: Boolean,
+        val hasClouds: Boolean,
+        val avgTemp: Float,
+        val atmPresence: Float,
+        val frozen: Float,
+        val pol: Float,
+        val ar: Float,
+        val ag: Float,
+        val ab: Float,
+        val sr: Float,
+        val sg: Float,
+        val sb: Float,
+        val sunIntensity: Float,
+        val isStarOff: Boolean
+    )
+
+    private class SphereLut {
+        val count = SIZE * SIZE
+        val inside = BooleanArray(count)
+        val nx = FloatArray(count)
+        val ny = FloatArray(count)
+        val nz = FloatArray(count)
+        val edgeAlpha = FloatArray(count)
+        val baseNdotL = FloatArray(count)
+        val fresnelBase = FloatArray(count)
+        val specBase = FloatArray(count)
+        val uBase = FloatArray(count)
+        val vIdx = IntArray(count)
+        val vFrac = FloatArray(count)
+        val shadowUOffset = FloatArray(count)
+
+        init {
+            val half = SIZE * 0.5f
+            val invR = 1f / (half * 0.965f)
+            val cosTilt = cos(TILT_ANGLE)
+            val sinTilt = sin(TILT_ANGLE)
+            val hx = LX
+            val hy = LY
+            val hz = LZ + 1f
+            val hLen = sqrt(hx * hx + hy * hy + hz * hz)
+
+            for (py in 0 until SIZE) {
+                val y = (py - half) * invR
+                val y2 = y * y
+                val row = py * SIZE
+                for (px in 0 until SIZE) {
+                    val idx = row + px
+                    val x = (px - half) * invR
+                    val r2 = x * x + y2
+                    if (r2 > 1f) {
+                        inside[idx] = false
+                        continue
+                    }
+                    inside[idx] = true
+                    val rDist = sqrt(r2)
+                    edgeAlpha[idx] = ((1f - rDist) / 0.024f).coerceIn(0f, 1f)
+                    val z = sqrt(max(0f, 1f - r2))
+                    nx[idx] = x
+                    ny[idx] = y
+                    nz[idx] = z
+
+                    val ty = (y * cosTilt - z * sinTilt).coerceIn(-0.9999f, 0.9999f)
+                    val tz = y * sinTilt + z * cosTilt
+                    val lon = atan2(x, tz) // -pi..pi
+                    val lat = asin(ty)     // -pi/2..pi/2
+                    uBase[idx] = ((lon + PI.toFloat()) * INV_TWO_PI)
+                    val vFloat = (0.5f - lat / PI.toFloat()).coerceIn(0f, 1f) * (TEX_H - 1)
+                    val vi = vFloat.toInt().coerceIn(0, TEX_H - 2)
+                    vIdx[idx] = vi
+                    vFrac[idx] = vFloat - vi
+
+                    val ndl = x * LX + y * LY + z * LZ
+                    baseNdotL[idx] = ndl
+                    fresnelBase[idx] = (1f - z).pow(2.9f)
+                    specBase[idx] = max(0f, (x * hx + y * hy + z * hz) / hLen).pow(48f)
+
+                    // Desplazamiento horizontal aproximado para sombra de nubes
+                    val shNx = x + LX * 0.026f
+                    val shZ = sqrt(max(0.01f, 1f - (shNx * shNx + y2).coerceAtMost(0.99f)))
+                    val shLon = atan2(shNx, y * sinTilt + shZ * cosTilt)
+                    shadowUOffset[idx] = (shLon - lon) * INV_TWO_PI
+                }
+            }
+        }
+    }
+
+    private val lut: SphereLut by lazy { SphereLut() }
+    private val moonBitmapCache = ConcurrentHashMap<String, Bitmap>()
+    private val ringBitmapCache = ConcurrentHashMap<String, Pair<Bitmap, Bitmap>>()
 
     private fun hash3(ix: Int, iy: Int, iz: Int): Float {
         var n = ix * 374761393 + iy * 668265263 + iz * 1274126177
@@ -39,7 +148,19 @@ object ProceduralGlobeRenderer {
         return ((n xor (n shr 16)) and 0x7fffffff).toFloat() / 2147483647f
     }
 
+    private fun hash1(i: Int): Float {
+        var n = i * 1103515245 + 12345
+        n = (n xor (n shr 13)) * 1274126177
+        return ((n xor (n shr 16)) and 0x7fffffff).toFloat() / 2147483647f
+    }
+
     private fun smooth(t: Float): Float = t * t * (3f - 2f * t)
+
+    private fun noise1(x: Float): Float {
+        val ix = floor(x).toInt()
+        val fx = smooth(x - ix)
+        return hash1(ix) + (hash1(ix + 1) - hash1(ix)) * fx
+    }
 
     private fun noise3(x: Float, y: Float, z: Float): Float {
         val ix = floor(x).toInt()
@@ -80,10 +201,6 @@ object ProceduralGlobeRenderer {
         return value
     }
 
-    /**
-     * Campo procedural celular 3D que genera cráteres con depresión central y borde elevado.
-     * Devuelve un delta de altura [-0.26 .. +0.12] para alimentar albedo y normal bump-mapping.
-     */
     private fun proceduralCraterHeight(x: Float, y: Float, z: Float, scale: Float, seedOff: Float): Float {
         val sx = x * scale + seedOff
         val sy = y * scale + seedOff * 0.7f
@@ -124,11 +241,9 @@ object ProceduralGlobeRenderer {
         if (cellChance <= 0.46f || minD > cellRad * 1.38f) return 0f
         val q = minD / cellRad
         return if (q < 0.82f) {
-            // Cuenca cóncava del cráter
             val bowl = 1f - (q / 0.82f)
             -(bowl * bowl) * 0.24f
         } else {
-            // Borde elevado suave
             val rimDist = abs(q - 0.96f) / 0.36f
             val rim = (1f - rimDist).coerceIn(0f, 1f)
             rim * rim * 0.11f
@@ -138,6 +253,13 @@ object ProceduralGlobeRenderer {
     private fun mix(a: Float, b: Float, t: Float): Float {
         val c = t.coerceIn(0f, 1f)
         return a + (b - a) * c
+    }
+
+    private fun packRgb(r: Float, g: Float, b: Float): Int {
+        val ir = (r.coerceIn(0f, 1f) * 255f).toInt()
+        val ig = (g.coerceIn(0f, 1f) * 255f).toInt()
+        val ib = (b.coerceIn(0f, 1f) * 255f).toInt()
+        return (ir shl 16) or (ig shl 8) or ib
     }
 
     private fun packArgb(a: Float, r: Float, g: Float, b: Float): Int {
@@ -154,7 +276,6 @@ object ProceduralGlobeRenderer {
         cwz: Float,
         cycloneEyes: Array<FloatArray>,
         cycloneCount: Int,
-        swirlPhase: Float,
         cloudThresh: Float,
         cloudStrength: Float
     ): Float {
@@ -176,7 +297,7 @@ object ProceduralGlobeRenderer {
                 val normD = (dist / rad).coerceIn(0f, 1f)
                 val falloff = (1f - normD).pow(1.65f)
                 val dir = eye[4]
-                val twist = falloff * 3.8f * dir + swirlPhase * 0.25f * dir * falloff
+                val twist = falloff * 3.8f * dir
                 val ct = cos(twist)
                 val st = sin(twist)
                 wx += (dx * (ct - 1f) - dy * st) * 0.65f
@@ -184,7 +305,7 @@ object ProceduralGlobeRenderer {
                 wz += dz * (ct - 1f) * 0.25f
 
                 val ang = atan2(dy, dx) * dir
-                val arm = sin(ang * 2.0f + normD * 9.5f - swirlPhase * 1.15f) * 0.5f + 0.5f
+                val arm = sin(ang * 2.0f + normD * 9.5f) * 0.5f + 0.5f
                 val eyeClear = (normD / 0.16f).coerceIn(0f, 1f)
                 spiralBoost = max(spiralBoost, arm * falloff * eyeClear * 0.36f)
             }
@@ -196,18 +317,31 @@ object ProceduralGlobeRenderer {
         return ((combined - cloudThresh) * 3.45f).coerceIn(0f, 0.90f) * cloudStrength
     }
 
-    fun renderInto(
-        bitmap: Bitmap,
-        pixels: IntArray,
-        star: StarData,
-        planet: PlanetData,
-        weather: WeatherState,
-        spinRad: Float,
-        cloudSpinRad: Float,
-        pulsePhase: Float
-    ) {
-        val half = SIZE * 0.5f
-        val invR = 1f / (half * 0.965f)
+    /**
+     * Firma compacta que determina cuándo debe reconstruirse la textura equirectangular.
+     * Evita reconstrucciones innecesarias por ligeras variaciones continuas.
+     */
+    fun surfaceSignature(star: StarData, planet: PlanetData, weather: WeatherState): String {
+        val wBucket = (planet.waterResources / 3.0).toInt()
+        val tBucket = (planet.avgTemp / 8.0).toInt()
+        val fBucket = (planet.floraLevel / 4.0).toInt()
+        val aBucket = (planet.atmosphere * 14.0).toInt()
+        val pBucket = (weather.smogDensity * 10f).toInt()
+        val cBucket = (weather.cloudDensity * 10f).toInt()
+        return "${planet.id}|${planet.name}|${planet.exoplanetType}|${star.starType}|$wBucket|$tBucket|$fBucket|$aBucket|$pBucket|$cBucket|${planet.civRank}|${planet.unlockedTechs.size}|${planet.lifeBranchId}|${planet.craters.size}|${planet.tectonicScars.size}|${planet.cities.size}|${weather.cycloneCount}"
+    }
+
+    /**
+     * Pre-genera el mapa equirectangular del planeta en segundo plano (Dispatchers.Default).
+     */
+    fun bakeSurfaceCache(star: StarData, planet: PlanetData, weather: WeatherState): PlanetSurfaceCache {
+        val sig = surfaceSignature(star, planet, weather)
+        val total = TEX_W * TEX_H
+        val albedoRgb = IntArray(total)
+        val nightRgb = IntArray(total)
+        val cloudAlpha = FloatArray(total)
+        val reliefSlope = FloatArray(total)
+        val oceanMask = ByteArray(total)
 
         val avgT = planet.avgTemp.toFloat()
         val water = (planet.waterResources / 100.0).toFloat().coerceIn(0f, 1f)
@@ -224,7 +358,6 @@ object ProceduralGlobeRenderer {
 
         val floraBoost = (if (hasVascular) 0.12f else 0f) + (if (hasIrrigation) 0.08f else 0f)
         val flora = ((planet.floraLevel / 100.0).toFloat() + floraBoost).coerceIn(0f, 1f)
-        val atm = (planet.atmosphere / 1.4).toFloat().coerceIn(0.02f, 1.30f)
         val pol = weather.smogDensity
         val frozen = ((268f - avgT) / 52f).coerceIn(0f, 1f)
         val heatTint = ((avgT - 335f) / 72f).coerceIn(0f, 1f)
@@ -236,7 +369,6 @@ object ProceduralGlobeRenderer {
         val isSterile = planet.exoplanetType == ExoplanetPreset.STERILE.id
         val isRocky = planet.exoplanetType == ExoplanetPreset.ROCKY.id || isSterile
 
-        // Cráteres naturales intensos en mundos rocosos/desolados/áridos y moderados mientras haya poca erosión
         val erosionSmooth = (water * 0.55f + flora * 0.45f + (planet.atmosphere.toFloat() * 0.18f)).coerceIn(0f, 0.88f)
         val craterIntensity = when {
             isGas -> 0f
@@ -248,7 +380,6 @@ object ProceduralGlobeRenderer {
             else -> (0.58f - erosionSmooth * 0.55f).coerceIn(0.08f, 0.58f)
         }
 
-        // Tinte de luz estelar
         val (sr, sg, sb) = when (star.starType) {
             StarPreset.RED.id -> Triple(1.0f, 0.60f, 0.46f)
             StarPreset.ORANGE.id -> Triple(1.0f, 0.82f, 0.58f)
@@ -258,7 +389,6 @@ object ProceduralGlobeRenderer {
         }
         val sunIntensity = star.lum.toFloat().coerceIn(0.14f, 1.25f)
 
-        // Tinte de vegetación priorizando la rama evolutiva
         val branch = SimLifeBranches.getById(planet.lifeBranchId)
         val (fr, fg, fb) = branch?.floraRgb ?: when (planet.lifeArchetype) {
             "Criovida" -> Triple(0.16f, 0.64f, 0.62f)
@@ -268,7 +398,6 @@ object ProceduralGlobeRenderer {
             else -> Triple(0.14f, 0.60f, 0.24f)
         }
 
-        // Tinte de atmósfera Fresnel
         val (ar, ag, ab) = when {
             pol > 0.42f -> Triple(mix(0.24f, 0.85f, pol), mix(0.70f, 0.54f, pol), mix(0.98f, 0.28f, pol))
             isVolcanic -> Triple(0.96f, 0.44f, 0.22f)
@@ -294,19 +423,21 @@ object ProceduralGlobeRenderer {
             else -> baseCity
         }
 
-        val tiltAngle = 0.09f
-        val cosTilt = cos(tiltAngle)
-        val sinTilt = sin(tiltAngle)
-        val cosS = cos(spinRad)
-        val sinS = sin(spinRad)
-        val cosC = cos(cloudSpinRad)
-        val sinC = sin(cloudSpinRad)
         val seedShift = (planet.name.hashCode() and 0xFF) * 0.13f
-        val lavaGlowBeat = 0.78f + 0.24f * sin(pulsePhase * 1.9f)
         val cloudThresh = (0.58f - weather.cloudDensity * 0.19f).coerceIn(0.35f, 0.62f)
         val cloudStrength = (0.48f + weather.cloudDensity * 0.52f).coerceIn(0f, 1f)
         val hasClouds = !isGas && planet.atmosphere > 0.16 && weather.cloudDensity > 0.10f
         val allowLavaCracks = isVolcanic || avgT > 395f
+        val showNightCivilization = planet.civRank >= 7 || (planet.civRank >= 6 && hasHearth)
+        val urbanThreshold = when {
+            planet.civRank >= 12 -> 0.53f
+            planet.civRank >= 11 -> 0.58f
+            planet.civRank >= 10 || hasDigitalGrid -> 0.63f
+            planet.civRank >= 9 || hasSteam -> 0.68f
+            planet.civRank >= 8 -> 0.74f
+            planet.civRank == 7 || hasIrrigation -> 0.79f
+            else -> 0.84f
+        }
 
         val cycloneCount = if (hasClouds) weather.cycloneCount.coerceIn(0, 3) else 0
         val cycloneEyes = Array(3) { i ->
@@ -329,25 +460,13 @@ object ProceduralGlobeRenderer {
         val craters = planet.craters.map { cm ->
             val cl = cm.lon.toFloat()
             val ca = cm.lat.toFloat()
-            val cx = cos(ca) * sin(cl)
-            val cy = sin(ca)
-            val cz = cos(ca) * cos(cl)
-            FloatArray(5).also {
-                it[0] = cx; it[1] = cy; it[2] = cz; it[3] = cm.radius.toFloat(); it[4] = cm.age.toFloat()
-            }
+            floatArrayOf(cos(ca) * sin(cl), sin(ca), cos(ca) * cos(cl), cm.radius.toFloat(), cm.age.toFloat())
         }
-
         val cities = planet.cities.map { ct ->
             val cl = ct.lon.toFloat()
             val ca = ct.lat.toFloat()
-            val cx = cos(ca) * sin(cl)
-            val cy = sin(ca)
-            val cz = cos(ca) * cos(cl)
-            FloatArray(4).also {
-                it[0] = cx; it[1] = cy; it[2] = cz; it[3] = ct.level.toFloat()
-            }
+            floatArrayOf(cos(ca) * sin(cl), sin(ca), cos(ca) * cos(cl), ct.level.toFloat())
         }
-
         val scars = planet.tectonicScars.map { sc ->
             val sl = sc.lon.toFloat()
             val sa = sc.lat.toFloat()
@@ -361,55 +480,35 @@ object ProceduralGlobeRenderer {
             val nzLat = -sin(sa) * cos(sl)
             val ca = cos(sc.angleRad.toFloat())
             val saAng = sin(sc.angleRad.toFloat())
-            val tx = ex * ca + nxLat * saAng
-            val ty = nyLat * saAng
-            val tz = ez * ca + nzLat * saAng
-            FloatArray(9).also {
-                it[0] = px; it[1] = py; it[2] = pz
-                it[3] = tx; it[4] = ty; it[5] = tz
-                it[6] = sc.length.toFloat() * 0.5f
-                it[7] = sc.age.toFloat()
-                it[8] = if (sc.isVolcanic) 1f else 0f
-            }
+            floatArrayOf(
+                px, py, pz,
+                ex * ca + nxLat * saAng, nyLat * saAng, ez * ca + nzLat * saAng,
+                sc.length.toFloat() * 0.5f, sc.age.toFloat(), if (sc.isVolcanic) 1f else 0f
+            )
         }
 
-        for (py in 0 until SIZE) {
-            val ny = (py - half) * invR
-            val ny2 = ny * ny
-            val rowOff = py * SIZE
+        for (v in 0 until TEX_H) {
+            val lat = (0.5f - v.toFloat() / (TEX_H - 1).toFloat()) * PI.toFloat()
+            val wy = sin(lat)
+            val cosLat = cos(lat)
+            val rowOff = v * TEX_W
 
-            for (px in 0 until SIZE) {
-                val nx = (px - half) * invR
-                val r2 = nx * nx + ny2
-                if (r2 > 1f) {
-                    pixels[rowOff + px] = 0
-                    continue
-                }
+            for (u in 0 until TEX_W) {
+                val lon = (u.toFloat() / TEX_W.toFloat()) * TWO_PI - PI.toFloat()
+                val wx = cosLat * sin(lon)
+                val wz = cosLat * cos(lon)
+                val idx = rowOff + u
 
-                // Suavizado anti-aliasing limpio en el borde exacto del disco (0.97..1.0)
-                val rDist = sqrt(r2)
-                val edgeAlpha = ((1f - rDist) / 0.022f).coerceIn(0f, 1f)
-
-                val nz = sqrt(max(0f, 1f - r2))
-                val ty = ny * cosTilt - nz * sinTilt
-                val tz = ny * sinTilt + nz * cosTilt
-                val wx = nx * cosS + tz * sinS
-                val wy = ty
-                val wz = -nx * sinS + tz * cosS
-
-                val baseNdotL = nx * LX + ny * LY + nz * LZ
-                var shadeNdotL = baseNdotL
-
-                var rr = 0f
-                var gg = 0f
-                var bb = 0f
+                var rr: Float
+                var gg: Float
+                var bb: Float
+                var nR = 0f
+                var nG = 0f
+                var nB = 0f
+                var slope = 0f
                 var isOcean = false
-                var isLand = false
                 var elevation = 0f
                 var floraMask = 0f
-                var lavaEmissiveR = 0f
-                var lavaEmissiveG = 0f
-                var lavaEmissiveB = 0f
 
                 if (isGas) {
                     val shear = noise3(wx * 2.4f + seedShift, wy * 8.5f, wz * 2.4f) - 0.5f
@@ -421,6 +520,7 @@ object ProceduralGlobeRenderer {
                     rr = mix(0.46f, 0.94f, mixB)
                     gg = mix(0.28f, 0.78f, mixB)
                     bb = mix(0.18f, 0.58f, mixB)
+                    slope = (fine - 0.5f) * 0.14f
 
                     val dx = wx - 0.30f
                     val dy = wy - 0.22f
@@ -432,7 +532,7 @@ object ProceduralGlobeRenderer {
                         bb = mix(bb, 0.72f, rim)
                         if (stormD < 1f) {
                             val st = (1f - stormD).pow(0.75f)
-                            val swirl = sin(atan2(dy, dx) * 2f + stormD * 6f - pulsePhase * 0.8f) * 0.1f + 0.9f
+                            val swirl = sin(atan2(dy, dx) * 2f + stormD * 6f) * 0.1f + 0.9f
                             rr = mix(rr, 0.88f * swirl, st * 0.82f)
                             gg = mix(gg, 0.32f * swirl, st * 0.82f)
                             bb = mix(bb, 0.18f * swirl, st * 0.82f)
@@ -470,10 +570,7 @@ object ProceduralGlobeRenderer {
                         gg = mix(gg, 0.91f, oceanFreeze)
                         bb = mix(bb, 0.99f, oceanFreeze)
                     } else {
-                        isLand = true
                         val hLand = ((elevation - seaLevel) / (1f - seaLevel).coerceAtLeast(0.1f)).coerceIn(0f, 1f)
-
-                        // Altura combinada de terreno + cráteres procedurales (macro + micro) para bump-mapping nítido
                         val craterMacro = if (craterIntensity > 0.05f) {
                             proceduralCraterHeight(wx, wy, wz, 4.2f, seedShift) * craterIntensity
                         } else 0f
@@ -482,18 +579,11 @@ object ProceduralGlobeRenderer {
                         } else 0f
                         val craterTotal = craterMacro + craterMicro
 
-                        val eps = 0.016f
-                        val eX = noise3((wx + eps) * 2.35f + seedShift + cWarp * 0.34f, wy * 2.35f, wz * 2.35f) +
-                            (if (craterIntensity > 0.05f) proceduralCraterHeight(wx + eps, wy, wz, 4.2f, seedShift) * craterIntensity + proceduralCraterHeight(wx + eps, wy, wz, 9.6f, seedShift + 11.4f) * craterIntensity * 0.65f else 0f)
-                        val eY = noise3(wx * 2.35f + seedShift + cWarp * 0.34f, (wy + eps) * 2.35f, wz * 2.35f) +
-                            (if (craterIntensity > 0.05f) proceduralCraterHeight(wx, wy + eps, wz, 4.2f, seedShift) * craterIntensity + proceduralCraterHeight(wx, wy + eps, wz, 9.6f, seedShift + 11.4f) * craterIntensity * 0.65f else 0f)
-                        val curH = elevation + craterTotal
-
-                        val bumpScale = (0.62f + hLand * 1.95f) * 3.4f
-                        val bnx = nx - (eX - curH) * bumpScale
-                        val bny = ny - (eY - curH) * bumpScale
-                        val bnLen = sqrt(bnx * bnx + bny * bny + nz * nz).coerceAtLeast(0.01f)
-                        shadeNdotL = ((bnx * LX + bny * LY + nz * LZ) / bnLen).coerceIn(-1f, 1f)
+                        val eps = 0.018f
+                        val eShift = noise3((wx + eps) * 2.35f + seedShift + cWarp * 0.34f, (wy + eps) * 2.35f, wz * 2.35f) +
+                            (if (craterIntensity > 0.05f) proceduralCraterHeight(wx + eps, wy + eps, wz, 4.2f, seedShift) * craterIntensity else 0f)
+                        val curH = elevation + craterMacro
+                        slope = ((curH - eShift) * (2.6f + hLand * 3.8f)).coerceIn(-0.48f, 0.48f)
 
                         var lr = when {
                             isVolcanic -> mix(0.20f, 0.38f, detail)
@@ -517,7 +607,6 @@ object ProceduralGlobeRenderer {
                             else -> mix(0.39f, 0.29f, hLand.coerceAtMost(0.72f))
                         }
 
-                        // Sombreado de albedo en cuencas y crestas de cráteres
                         if (craterTotal < -0.02f) {
                             val darken = (-craterTotal * 2.2f).coerceIn(0f, 0.46f)
                             lr *= (1f - darken)
@@ -567,14 +656,41 @@ object ProceduralGlobeRenderer {
                             val threshold = if (isVolcanic) 0.028f else 0.018f
                             if (crack < threshold) {
                                 val heatScale = if (isVolcanic) 0.95f else ((avgT - 395f) / 65f).coerceIn(0.2f, 0.85f)
-                                val lava = (1f - crack / threshold).pow(1.8f) * lavaGlowBeat * heatScale
-                                lavaEmissiveR = max(lavaEmissiveR, lava * 0.90f)
-                                lavaEmissiveG = max(lavaEmissiveG, lava * 0.28f)
+                                val lava = (1f - crack / threshold).pow(1.8f) * heatScale
+                                nR = max(nR, lava * 0.95f)
+                                nG = max(nG, lava * 0.32f)
+                            }
+                        }
+
+                        if (hasSymbiosis && floraMask > 0.38f) {
+                            val bioField = noise3(wx * 22.0f + seedShift, wy * 22.0f, wz * 22.0f)
+                            if (bioField > 0.74f) {
+                                val glow = ((bioField - 0.74f) * 3.5f).coerceIn(0f, 0.55f)
+                                nR = max(nR, 0.14f * glow)
+                                nG = max(nG, 0.95f * glow)
+                                nB = max(nB, 0.68f * glow)
+                            }
+                        }
+
+                        if (showNightCivilization && elevation < 0.78f) {
+                            val cityField = noise3(wx * 15.0f + seedShift, wy * 15.0f, wz * 15.0f)
+                            val cityPin = noise3(wx * 36f + seedShift, wy * 36f, wz * 36f)
+                            if (cityField > urbanThreshold && cityPin > 0.48f) {
+                                val intensity = ((cityField - urbanThreshold) * 7.2f).coerceIn(0f, 1f) * (0.72f + cityPin * 0.48f)
+                                nR = max(nR, cr * intensity)
+                                nG = max(nG, cg * intensity)
+                                nB = max(nB, cb * intensity)
+                            }
+                            if (hasCleanGeo && cityPin > 0.78f && cityField > 0.66f) {
+                                val domeGlow = ((cityPin - 0.78f) * 4.5f).coerceIn(0f, 1f)
+                                nR = max(nR, 0.22f * domeGlow)
+                                nG = max(nG, 0.96f * domeGlow)
+                                nB = max(nB, 0.88f * domeGlow)
                             }
                         }
                     }
 
-                    // Cráteres dinámicos de impactos reales ocurridos en la partida
+                    // Cráteres dinámicos de impactos reales
                     for (cr in craters) {
                         val dx = wx - cr[0]
                         val dy = wy - cr[1]
@@ -589,9 +705,9 @@ object ProceduralGlobeRenderer {
                                 gg = mix(gg, 0.13f, bowl * 0.76f * fade)
                                 bb = mix(bb, 0.14f, bowl * 0.76f * fade)
                                 if (cr[4] < 3.0f) {
-                                    val heat = (1f - cr[4] / 3.0f) * bowl * lavaGlowBeat * 0.75f
-                                    lavaEmissiveR = max(lavaEmissiveR, heat * 0.94f)
-                                    lavaEmissiveG = max(lavaEmissiveG, heat * 0.30f)
+                                    val heat = (1f - cr[4] / 3.0f) * bowl * 0.75f
+                                    nR = max(nR, heat * 0.94f)
+                                    nG = max(nG, heat * 0.30f)
                                 }
                             } else {
                                 val rim = (1f - abs(d - rad) / (rad * 0.34f)).coerceIn(0f, 1f)
@@ -603,7 +719,7 @@ object ProceduralGlobeRenderer {
                     }
                 }
 
-                // Fallas tectónicas: cañones profundos realistas (solo brillan si el evento fue volcánico o en mundos extremos)
+                // Fallas tectónicas
                 for (sc in scars) {
                     val dx = wx - sc[0]
                     val dy = wy - sc[1]
@@ -622,145 +738,507 @@ object ProceduralGlobeRenderer {
                         gg = mix(gg, 0.13f, scarCore * 0.74f)
                         bb = mix(bb, 0.15f, scarCore * 0.74f)
                         if (sc[8] > 0.5f || isVolcanic || avgT > 390f) {
-                            val glow = scarCore * (0.65f + 0.25f * lavaGlowBeat)
-                            lavaEmissiveR = max(lavaEmissiveR, glow * 0.96f)
-                            lavaEmissiveG = max(lavaEmissiveG, glow * 0.30f)
+                            nR = max(nR, scarCore * 0.92f)
+                            nG = max(nG, scarCore * 0.28f)
                         } else if (isIce) {
-                            val glow = scarCore * 0.45f
-                            lavaEmissiveG = max(lavaEmissiveG, glow * 0.55f)
-                            lavaEmissiveB = max(lavaEmissiveB, glow * 0.85f)
+                            nG = max(nG, scarCore * 0.45f)
+                            nB = max(nB, scarCore * 0.75f)
                         }
                     }
                 }
 
-                val diffuse = max(0f, shadeNdotL)
-                val baseDiffuse = max(0f, baseNdotL)
-                val ambient = 0.042f + (if (star.starType == StarPreset.OFF.id) 0.045f else 0.0f)
-                val light = ambient + diffuse * 0.98f * sunIntensity
-                val terminatorGlow = (1f - abs(baseNdotL) * 4.5f).coerceIn(0f, 1f) * atm * 0.30f
-
-                var outR = rr * light * sr + terminatorGlow * ar + lavaEmissiveR
-                var outG = gg * light * sg + terminatorGlow * ag * 0.78f + lavaEmissiveG
-                var outB = bb * light * sb + terminatorGlow * ab + lavaEmissiveB
-
-                if (isOcean && frozen < 0.7f && star.starType != StarPreset.OFF.id) {
-                    val hx = LX
-                    val hy = LY
-                    val hz = LZ + 1f
-                    val hLen = sqrt(hx * hx + hy * hy + hz * hz)
-                    val spec = max(0f, (nx * hx + ny * hy + nz * hz) / hLen).pow(48f) * (1f - frozen) * sunIntensity * 0.30f
-                    outR += spec * sr
-                    outG += spec * sg
-                    outB += spec * sb
-                }
-
-                if (isLand && hasSymbiosis && floraMask > 0.38f && baseNdotL < 0.10f) {
-                    val bioField = noise3(wx * 22.0f + seedShift, wy * 22.0f, wz * 22.0f)
-                    if (bioField > 0.74f) {
-                        val nightF = ((0.10f - baseNdotL) / 0.45f).coerceIn(0f, 1f)
-                        val glow = ((bioField - 0.74f) * 3.5f).coerceIn(0f, 0.55f) * nightF
-                        outR = max(outR, 0.14f * glow)
-                        outG = max(outG, 0.95f * glow)
-                        outB = max(outB, 0.68f * glow)
-                    }
-                }
-
-                val showNightCivilization = planet.civRank >= 7 || (planet.civRank >= 6 && hasHearth)
-                if (isLand && showNightCivilization && baseNdotL < 0.16f) {
-                    val nightFactor = ((0.16f - baseNdotL) / 0.48f).coerceIn(0f, 1f)
-                    val urbanThreshold = when {
-                        planet.civRank >= 12 -> 0.53f
-                        planet.civRank >= 11 -> 0.58f
-                        planet.civRank >= 10 || hasDigitalGrid -> 0.63f
-                        planet.civRank >= 9 || hasSteam -> 0.68f
-                        planet.civRank >= 8 -> 0.74f
-                        planet.civRank == 7 || hasIrrigation -> 0.79f
-                        else -> 0.84f
-                    }
-                    val cityField = noise3(wx * 15.0f + seedShift, wy * 15.0f, wz * 15.0f)
-                    val cityPin = noise3(wx * 36f + seedShift, wy * 36f, wz * 36f)
-                    if (cityField > urbanThreshold && cityPin > 0.48f && elevation < 0.78f) {
-                        val intensity = ((cityField - urbanThreshold) * 7.2f).coerceIn(0f, 1f) * nightFactor * (0.72f + cityPin * 0.48f)
-                        outR = max(outR, cr * intensity)
-                        outG = max(outG, cg * intensity)
-                        outB = max(outB, cb * intensity)
-                    }
-                    if (hasCleanGeo && cityPin > 0.78f && cityField > 0.66f) {
-                        val domeGlow = ((cityPin - 0.78f) * 4.5f).coerceIn(0f, 1f) * nightFactor
-                        outR = max(outR, 0.22f * domeGlow)
-                        outG = max(outG, 0.96f * domeGlow)
-                        outB = max(outB, 0.88f * domeGlow)
-                    }
-                }
-
                 if (!isGas && cities.isNotEmpty()) {
-                    val nightWeight = ((0.28f - baseNdotL) / 0.55f).coerceIn(0.32f, 1f)
                     for (ct in cities) {
                         val dx = wx - ct[0]
                         val dy = wy - ct[1]
                         val dz = wz - ct[2]
                         val d2 = dx * dx + dy * dy + dz * dz
-                        val rad = 0.052f + ct[3] * 0.012f
+                        val rad = 0.056f + ct[3] * 0.013f
                         if (d2 < rad * rad) {
                             val d = sqrt(d2)
                             val urbanPin = noise3(wx * 52f + seedShift, wy * 52f, wz * 52f)
-                            val halo = (1f - d / rad).pow(1.4f) * nightWeight * (0.45f + urbanPin * 0.75f)
-                            outR = max(outR, cr * halo * 1.05f)
-                            outG = max(outG, cg * halo * 1.05f)
-                            outB = max(outB, cb * halo * 1.05f)
+                            val halo = (1f - d / rad).pow(1.4f) * (0.50f + urbanPin * 0.70f)
+                            nR = max(nR, cr * halo * 1.05f)
+                            nG = max(nG, cg * halo * 1.05f)
+                            nB = max(nB, cb * halo * 1.05f)
                         }
                     }
                 }
 
                 if (hasClouds) {
-                    val shNx = nx + LX * 0.028f
-                    val shNy = ny + LY * 0.028f
-                    val shNz = sqrt(max(0.01f, 1f - (shNx * shNx + shNy * shNy).coerceAtMost(0.99f)))
-                    val sCwx = shNx * cosC + shNz * sinC
-                    val sCwz = -shNx * sinC + shNz * cosC
-                    val shadowMask = sampleCloudDensity(
-                        sCwx, shNy, sCwz, cycloneEyes, cycloneCount, pulsePhase, cloudThresh, cloudStrength
-                    ) * 0.44f * baseDiffuse
-                    if (shadowMask > 0.02f) {
-                        val shade = 1f - shadowMask * 0.72f
-                        outR *= shade
-                        outG *= shade
-                        outB *= shade
-                    }
-
-                    val cwx = nx * cosC + nz * sinC
-                    val cwz = -nx * sinC + nz * cosC
-                    val cloudMask = sampleCloudDensity(
-                        cwx, ny, cwz, cycloneEyes, cycloneCount, pulsePhase, cloudThresh, cloudStrength
+                    cloudAlpha[idx] = sampleCloudDensity(
+                        wx, wy, wz, cycloneEyes, cycloneCount, cloudThresh, cloudStrength
                     )
-                    if (cloudMask > 0.02f) {
-                        val clLight = (0.12f + baseDiffuse * 0.96f) * sunIntensity
-                        val clR = mix(0.98f, 0.76f, pol * 0.85f) * clLight * sr
-                        val clG = mix(0.99f, 0.62f, pol * 0.85f) * clLight * sg
-                        val clB = mix(1.0f, 0.44f, pol * 0.85f) * clLight * sb
-                        outR = mix(outR, clR, cloudMask)
-                        outG = mix(outG, clG, cloudMask)
-                        outB = mix(outB, clB, cloudMask)
-                    }
                 }
 
-                if (pol > 0.25f) {
-                    val smogVeil = ((pol - 0.25f) * 0.34f) * (0.35f + baseDiffuse * 0.65f)
-                    outR = mix(outR, 0.68f * sunIntensity, smogVeil)
-                    outG = mix(outG, 0.52f * sunIntensity, smogVeil)
-                    outB = mix(outB, 0.30f * sunIntensity, smogVeil)
-                }
-
-                val atmPresence = (planet.atmosphere.toFloat() / 0.9f).coerceIn(0.03f, 1.15f)
-                val fresnel = (1f - nz).pow(2.9f) * atmPresence * (0.35f + baseDiffuse * 0.85f).coerceAtMost(1.08f)
-                outR += ar * fresnel * 0.94f
-                outG += ag * fresnel * 0.94f
-                outB += ab * fresnel * 0.94f
-
-                pixels[rowOff + px] = packArgb(edgeAlpha, outR, outG, outB)
+                albedoRgb[idx] = packRgb(rr, gg, bb)
+                nightRgb[idx] = packRgb(nR, nG, nB)
+                reliefSlope[idx] = slope
+                oceanMask[idx] = if (isOcean) 1 else 0
             }
         }
 
+        return PlanetSurfaceCache(
+            signature = sig,
+            albedoRgb = albedoRgb,
+            nightRgb = nightRgb,
+            cloudAlpha = cloudAlpha,
+            reliefSlope = reliefSlope,
+            oceanMask = oceanMask,
+            isGas = isGas,
+            hasClouds = hasClouds,
+            avgTemp = avgT,
+            atmPresence = (planet.atmosphere.toFloat() / 0.9f).coerceIn(0.03f, 1.15f),
+            frozen = frozen,
+            pol = pol,
+            ar = ar,
+            ag = ag,
+            ab = ab,
+            sr = sr,
+            sg = sg,
+            sb = sb,
+            sunIntensity = sunIntensity,
+            isStarOff = star.starType == StarPreset.OFF.id
+        )
+    }
+
+    /**
+     * Composición ultrarrápida (60 FPS reales): solo lectura de tabla LUT + textura equirectangular cacheada.
+     * Soporta mezcla suave (`blendAlpha` 0..1) entre `prev` y `curr` para eliminar saltos entre eras.
+     */
+    fun compositeFromCache(
+        bitmap: Bitmap,
+        pixels: IntArray,
+        curr: PlanetSurfaceCache,
+        prev: PlanetSurfaceCache?,
+        blendAlpha: Float,
+        spinRad: Float,
+        cloudSpinRad: Float
+    ) {
+        val inv255 = 1f / 255f
+        val spinU = (spinRad * INV_TWO_PI) % 1f
+        val cloudU = (cloudSpinRad * INV_TWO_PI) % 1f
+        val useBlend = prev != null && blendAlpha < 0.995f
+        val t = blendAlpha.coerceIn(0f, 1f)
+        val invT = 1f - t
+        val ambient = 0.045f + (if (curr.isStarOff) 0.045f else 0.0f)
+        val sunI = curr.sunIntensity
+        val atm = curr.atmPresence
+        val sr = curr.sr
+        val sg = curr.sg
+        val sb = curr.sb
+        val ar = curr.ar
+        val ag = curr.ag
+        val ab = curr.ab
+        val pol = curr.pol
+        val frozen = curr.frozen
+        val isStarOff = curr.isStarOff
+        val hasClouds = curr.hasClouds || (useBlend && prev!!.hasClouds)
+
+        val currAlbedo = curr.albedoRgb
+        val currNight = curr.nightRgb
+        val currCloud = curr.cloudAlpha
+        val currSlope = curr.reliefSlope
+        val currOcean = curr.oceanMask
+
+        val prevAlbedo = prev?.albedoRgb
+        val prevNight = prev?.nightRgb
+        val prevCloud = prev?.cloudAlpha
+        val prevSlope = prev?.reliefSlope
+
+        val insideArr = lut.inside
+        val edgeArr = lut.edgeAlpha
+        val baseNdotLArr = lut.baseNdotL
+        val fresnelArr = lut.fresnelBase
+        val specArr = lut.specBase
+        val uArr = lut.uBase
+        val vIdxArr = lut.vIdx
+        val shadowUArr = lut.shadowUOffset
+
+        for (i in 0 until lut.count) {
+            if (!insideArr[i]) {
+                pixels[i] = 0
+                continue
+            }
+
+            var uf = uArr[i] + spinU
+            if (uf >= 1f) uf -= 1f else if (uf < 0f) uf += 1f
+            val uPx = (uf * TEX_W).toInt().coerceIn(0, TEX_W - 1)
+            val rowOff = vIdxArr[i] * TEX_W
+            val tIdx = rowOff + uPx
+
+            val cRgb = currAlbedo[tIdx]
+            var rr = ((cRgb shr 16) and 0xFF) * inv255
+            var gg = ((cRgb shr 8) and 0xFF) * inv255
+            var bb = (cRgb and 0xFF) * inv255
+            var slope = currSlope[tIdx]
+
+            val cNight = currNight[tIdx]
+            var nR = ((cNight shr 16) and 0xFF) * inv255
+            var nG = ((cNight shr 8) and 0xFF) * inv255
+            var nB = (cNight and 0xFF) * inv255
+
+            if (useBlend && prevAlbedo != null && prevNight != null && prevSlope != null) {
+                val pRgb = prevAlbedo[tIdx]
+                rr = rr * t + (((pRgb shr 16) and 0xFF) * inv255) * invT
+                gg = gg * t + (((pRgb shr 8) and 0xFF) * inv255) * invT
+                bb = bb * t + ((pRgb and 0xFF) * inv255) * invT
+                slope = slope * t + prevSlope[tIdx] * invT
+
+                val pN = prevNight[tIdx]
+                nR = nR * t + (((pN shr 16) and 0xFF) * inv255) * invT
+                nG = nG * t + (((pN shr 8) and 0xFF) * inv255) * invT
+                nB = nB * t + ((pN and 0xFF) * inv255) * invT
+            }
+
+            val baseNdotL = baseNdotLArr[i]
+            val shadeNdotL = (baseNdotL + slope * 0.42f).coerceIn(0f, 1f)
+            val baseDiffuse = max(0f, baseNdotL)
+            val light = ambient + shadeNdotL * 0.98f * sunI
+            val terminatorGlow = (1f - abs(baseNdotL) * 4.5f).coerceIn(0f, 1f) * atm * 0.28f
+
+            var outR = rr * light * sr + terminatorGlow * ar
+            var outG = gg * light * sg + terminatorGlow * ag * 0.78f
+            var outB = bb * light * sb + terminatorGlow * ab
+
+            // Emisión nocturna (ciudades / bioluminiscencia / lava)
+            if (nR > 0.01f || nG > 0.01f || nB > 0.01f) {
+                val nightWeight = ((0.22f - baseNdotL) / 0.50f).coerceIn(0.18f, 1f)
+                outR = max(outR, nR * nightWeight)
+                outG = max(outG, nG * nightWeight)
+                outB = max(outB, nB * nightWeight)
+            }
+
+            // Brillo especular oceánico
+            if (currOcean[tIdx].toInt() == 1 && frozen < 0.7f && !isStarOff) {
+                val spec = specArr[i] * (1f - frozen) * sunI * 0.30f
+                outR += spec * sr
+                outG += spec * sg
+                outB += spec * sb
+            }
+
+            // Capa de nubes + sombra proyectada
+            if (hasClouds) {
+                var cuf = uArr[i] + cloudU
+                if (cuf >= 1f) cuf -= 1f else if (cuf < 0f) cuf += 1f
+                val cuPx = (cuf * TEX_W).toInt().coerceIn(0, TEX_W - 1)
+                val ctIdx = rowOff + cuPx
+
+                var suf = cuf + shadowUArr[i]
+                if (suf >= 1f) suf -= 1f else if (suf < 0f) suf += 1f
+                val suPx = (suf * TEX_W).toInt().coerceIn(0, TEX_W - 1)
+                val stIdx = rowOff + suPx
+
+                var clMask = if (curr.hasClouds) currCloud[ctIdx] else 0f
+                var shMask = if (curr.hasClouds) currCloud[stIdx] else 0f
+                if (useBlend && prevCloud != null) {
+                    val pCl = if (prev!!.hasClouds) prevCloud[ctIdx] else 0f
+                    val pSh = if (prev.hasClouds) prevCloud[stIdx] else 0f
+                    clMask = clMask * t + pCl * invT
+                    shMask = shMask * t + pSh * invT
+                }
+                if (shMask > 0.03f && baseDiffuse > 0.02f) {
+                    val shade = 1f - shMask * 0.32f * baseDiffuse
+                    outR *= shade
+                    outG *= shade
+                    outB *= shade
+                }
+                if (clMask > 0.02f) {
+                    val clLight = (0.12f + baseDiffuse * 0.96f) * sunI
+                    val clR = mix(0.98f, 0.76f, pol * 0.85f) * clLight * sr
+                    val clG = mix(0.99f, 0.62f, pol * 0.85f) * clLight * sg
+                    val clB = mix(1.0f, 0.44f, pol * 0.85f) * clLight * sb
+                    outR = mix(outR, clR, clMask)
+                    outG = mix(outG, clG, clMask)
+                    outB = mix(outB, clB, clMask)
+                }
+            }
+
+            if (pol > 0.25f) {
+                val smogVeil = ((pol - 0.25f) * 0.34f) * (0.35f + baseDiffuse * 0.65f)
+                outR = mix(outR, 0.68f * sunI, smogVeil)
+                outG = mix(outG, 0.52f * sunI, smogVeil)
+                outB = mix(outB, 0.30f * sunI, smogVeil)
+            }
+
+            val fresnel = fresnelArr[i] * atm * (0.35f + baseDiffuse * 0.85f).coerceAtMost(1.08f)
+            outR += ar * fresnel * 0.90f
+            outG += ag * fresnel * 0.90f
+            outB += ab * fresnel * 0.90f
+
+            pixels[i] = packArgb(edgeArr[i], outR, outG, outB)
+        }
+
         bitmap.setPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
+    }
+
+    /**
+     * Compatibilidad directa: genera una caché instantánea y la compone (útil para miniaturas o pruebas).
+     */
+    fun renderInto(
+        bitmap: Bitmap,
+        pixels: IntArray,
+        star: StarData,
+        planet: PlanetData,
+        weather: WeatherState,
+        spinRad: Float,
+        cloudSpinRad: Float,
+        pulsePhase: Float
+    ) {
+        val cache = bakeSurfaceCache(star, planet, weather)
+        compositeFromCache(bitmap, pixels, cache, null, 1f, spinRad, cloudSpinRad)
+    }
+
+    /**
+     * Genera y cachea una luna procedural unificada con el mismo motor de iluminación,
+     * cráteres bump-mapped, terminador día/noche y luces si está colonizada.
+     */
+    fun getOrBakeMoonBitmap(
+        planet: PlanetData,
+        star: StarData,
+        moonIndex: Int,
+        isColonized: Boolean
+    ): Bitmap {
+        val key = "${planet.id}|${planet.exoplanetType}|$moonIndex|${star.starType}|$isColonized"
+        moonBitmapCache[key]?.let { return it }
+
+        val bmp = Bitmap.createBitmap(MOON_SIZE, MOON_SIZE, Bitmap.Config.ARGB_8888)
+        val pxBuf = IntArray(MOON_SIZE * MOON_SIZE)
+        val half = MOON_SIZE * 0.5f
+        val invR = 1f / (half * 0.92f)
+        val seedOff = ((planet.name.hashCode() xor (moonIndex * 7919)) and 0xFF) * 0.17f
+        val isIcyMoon = planet.exoplanetType == ExoplanetPreset.ICE.id || (planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id && moonIndex % 2 == 1)
+        val isVolcMoon = planet.exoplanetType == ExoplanetPreset.VOLCANIC.id && moonIndex == 0
+
+        val (sr, sg, sb) = when (star.starType) {
+            StarPreset.RED.id -> Triple(1.0f, 0.65f, 0.52f)
+            StarPreset.ORANGE.id -> Triple(1.0f, 0.84f, 0.62f)
+            StarPreset.BLUE.id -> Triple(0.76f, 0.90f, 1.0f)
+            StarPreset.OFF.id -> Triple(0.35f, 0.44f, 0.60f)
+            else -> Triple(1.0f, 0.96f, 0.90f)
+        }
+
+        for (py in 0 until MOON_SIZE) {
+            val ny = (py - half) * invR
+            val rowOff = py * MOON_SIZE
+            for (px in 0 until MOON_SIZE) {
+                val nx = (px - half) * invR
+                val r2 = nx * nx + ny * ny
+                if (r2 > 1f) {
+                    pxBuf[rowOff + px] = 0
+                    continue
+                }
+                val rDist = sqrt(r2)
+                val edgeA = ((1f - rDist) / 0.055f).coerceIn(0f, 1f)
+                val nz = sqrt(max(0f, 1f - r2))
+
+                val baseH = fbm3(nx * 2.8f + seedOff, ny * 2.8f, nz * 2.8f, 3)
+                val detail = noise3(nx * 11.0f + seedOff, ny * 11.0f, nz * 11.0f)
+                val cr1 = proceduralCraterHeight(nx, ny, nz, 4.4f, seedOff)
+                val cr2 = proceduralCraterHeight(nx, ny, nz, 9.2f, seedOff + 7.1f) * 0.65f
+                val eps = 0.032f
+                val crDx = proceduralCraterHeight(nx + eps, ny, nz, 4.4f, seedOff) - cr1
+                val crDy = proceduralCraterHeight(nx, ny + eps, nz, 4.4f, seedOff) - cr1
+
+                val bnx = nx - crDx * 4.5f
+                val bny = ny - crDy * 4.5f
+                val bLen = sqrt(bnx * bnx + bny * bny + nz * nz).coerceAtLeast(0.01f)
+                val ndl = ((bnx * LX + bny * LY + nz * LZ) / bLen).coerceIn(-1f, 1f)
+                val baseNdl = nx * LX + ny * LY + nz * LZ
+
+                var rr: Float
+                var gg: Float
+                var bb: Float
+                if (isIcyMoon) {
+                    rr = mix(0.56f, 0.84f, baseH * 0.65f + detail * 0.35f)
+                    gg = mix(0.66f, 0.90f, baseH * 0.65f + detail * 0.35f)
+                    bb = mix(0.76f, 0.98f, baseH * 0.65f + detail * 0.35f)
+                } else if (isVolcMoon) {
+                    rr = mix(0.28f, 0.46f, baseH)
+                    gg = mix(0.20f, 0.31f, baseH)
+                    bb = mix(0.16f, 0.24f, baseH)
+                } else {
+                    // Regolito lunar realista con mares basálticos oscuros y crestas claras
+                    val mare = ((0.46f - baseH) * 2.2f).coerceIn(0f, 0.52f)
+                    val gTone = mix(0.52f, 0.78f, baseH * 0.55f + detail * 0.45f) * (1f - mare * 0.55f)
+                    rr = gTone * 1.02f
+                    gg = gTone * 0.99f
+                    bb = gTone * 0.95f
+                }
+
+                val cTot = cr1 + cr2
+                if (cTot < -0.02f) {
+                    val dark = (-cTot * 2.1f).coerceIn(0f, 0.42f)
+                    rr *= (1f - dark)
+                    gg *= (1f - dark)
+                    bb *= (1f - dark)
+                } else if (cTot > 0.015f) {
+                    val hi = (cTot * 2.8f).coerceIn(0f, 0.28f)
+                    rr = mix(rr, 0.90f, hi)
+                    gg = mix(gg, 0.89f, hi)
+                    bb = mix(bb, 0.86f, hi)
+                }
+
+                val light = 0.06f + max(0f, ndl) * 1.02f
+                var outR = rr * light * sr
+                var outG = gg * light * sg
+                var outB = bb * light * sb
+
+                // Grietas de lava sutiles en luna volcánica
+                if (isVolcMoon) {
+                    val crack = abs(noise3(nx * 6.5f + seedOff, ny * 6.5f, nz * 6.5f) - 0.5f)
+                    if (crack < 0.03f) {
+                        val lv = (1f - crack / 0.03f).pow(1.8f)
+                        outR = max(outR, lv * 0.96f)
+                        outG = max(outG, lv * 0.34f)
+                    }
+                }
+
+                // Luces de colonia si la luna fue colonizada
+                if (isColonized && baseNdl < 0.22f) {
+                    val lights = noise3(nx * 24f + seedOff, ny * 24f, nz * 24f)
+                    if (lights > 0.68f) {
+                        val nw = ((0.22f - baseNdl) / 0.5f).coerceIn(0.35f, 1f)
+                        val gl = ((lights - 0.68f) * 3.1f).coerceIn(0f, 1f) * nw
+                        outR = max(outR, 0.32f * gl)
+                        outG = max(outG, 0.92f * gl)
+                        outB = max(outB, 1.0f * gl)
+                    }
+                }
+
+                // Borde sutil de iluminación de retorno
+                val rim = (1f - nz).pow(3.2f) * max(0f, baseNdl) * 0.22f
+                outR += sr * rim
+                outG += sg * rim
+                outB += sb * rim
+
+                pxBuf[rowOff + px] = packArgb(edgeA, outR, outG, outB)
+            }
+        }
+        bmp.setPixels(pxBuf, 0, MOON_SIZE, 0, 0, MOON_SIZE, MOON_SIZE)
+        moonBitmapCache[key] = bmp
+        return bmp
+    }
+
+    /**
+     * Genera y cachea los anillos planetarios realistas (mitad trasera y delantera)
+     * con docenas de bandas de hielo/polvo, División de Cassini, bordes difuminados
+     * y sombra cónica real proyectada por el planeta.
+     */
+    fun getOrBakeRingBitmaps(planet: PlanetData, star: StarData): Pair<Bitmap, Bitmap> {
+        val key = "${planet.id}|${planet.exoplanetType}|${star.starType}"
+        ringBitmapCache[key]?.let { return it }
+
+        val backBmp = Bitmap.createBitmap(RING_W, RING_H, Bitmap.Config.ARGB_8888)
+        val frontBmp = Bitmap.createBitmap(RING_W, RING_H, Bitmap.Config.ARGB_8888)
+        val backPx = IntArray(RING_W * RING_H)
+        val frontPx = IntArray(RING_W * RING_H)
+
+        val cx = RING_W * 0.5f
+        val cy = RING_H * 0.5f
+        // Radio de planeta relativo dentro de este lienzo (anillos van de 1.24R a 2.18R)
+        val planetR = RING_W * 0.215f
+        val tiltSquash = 0.31f // relación vertical elipse
+        val seedOff = (planet.name.hashCode() and 0x7F) * 0.23f
+
+        val isIce = planet.exoplanetType == ExoplanetPreset.ICE.id
+        val isGas = planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id
+        val (baseR1, baseG1, baseB1) = when {
+            isIce -> Triple(0.84f, 0.93f, 1.0f)
+            isGas -> Triple(0.92f, 0.80f, 0.62f)
+            else -> Triple(0.76f, 0.68f, 0.58f)
+        }
+        val (baseR2, baseG2, baseB2) = when {
+            isIce -> Triple(0.52f, 0.68f, 0.86f)
+            isGas -> Triple(0.68f, 0.52f, 0.38f)
+            else -> Triple(0.48f, 0.42f, 0.36f)
+        }
+
+        val (sr, sg, sb) = when (star.starType) {
+            StarPreset.RED.id -> Triple(1.0f, 0.68f, 0.54f)
+            StarPreset.ORANGE.id -> Triple(1.0f, 0.86f, 0.66f)
+            StarPreset.BLUE.id -> Triple(0.80f, 0.92f, 1.0f)
+            StarPreset.OFF.id -> Triple(0.35f, 0.44f, 0.58f)
+            else -> Triple(1.0f, 0.96f, 0.90f)
+        }
+
+        // Vector de luz proyectado en el plano XZ del anillo
+        val lLen = sqrt(LX * LX + LZ * LZ).coerceAtLeast(0.01f)
+        val slx = LX / lLen
+        val slz = LZ / lLen
+
+        for (py in 0 until RING_H) {
+            val dy = py - cy
+            val rz = dy / (planetR * tiltSquash) // positivo = mitad delantera
+            val rowOff = py * RING_W
+
+            for (px in 0 until RING_W) {
+                val dx = px - cx
+                val rx = dx / planetR
+                val r = sqrt(rx * rx + rz * rz)
+                if (r < 1.20f || r > 2.24f) continue
+
+                // Envolvente suave de entrada/salida
+                val innerFade = ((r - 1.20f) / 0.12f).coerceIn(0f, 1f)
+                val outerFade = ((2.24f - r) / 0.11f).coerceIn(0f, 1f)
+                var density = innerFade * outerFade
+
+                // Micro-bandas concéntricas de hielo/polvo
+                val n1 = noise1(r * 26f + seedOff)
+                val n2 = noise1(r * 64f + seedOff * 1.7f)
+                val microBand = sin(r * 92f + n1 * 4f) * 0.5f + 0.5f
+                density *= (0.34f + n1 * 0.36f + n2 * 0.22f + microBand * 0.26f)
+
+                // División de Cassini (brecha oscura principal) y División de Encke
+                val cassini = abs(r - 1.74f)
+                if (cassini < 0.065f) {
+                    val gap = (cassini / 0.065f).pow(2.2f)
+                    density *= (0.06f + gap * 0.94f)
+                }
+                val encke = abs(r - 2.04f)
+                if (encke < 0.025f) {
+                    density *= (0.15f + (encke / 0.025f) * 0.85f)
+                }
+                // Anillo C interior más tenue
+                if (r < 1.44f) {
+                    density *= mix(0.28f, 1.0f, (r - 1.20f) / 0.24f)
+                }
+
+                density = (density * 0.86f).coerceIn(0f, 0.84f)
+                if (density < 0.01f) continue
+
+                // Sombra cilíndrica real del planeta sobre el lado opuesto a la estrella
+                val proj = rx * (-slx) + rz * (-slz)
+                var shadowFactor = 1.0f
+                if (proj > 0f) {
+                    val perpX = rx + slx * proj
+                    val perpZ = rz + slz * proj
+                    val perpDist = sqrt(perpX * perpX + perpZ * perpZ)
+                    if (perpDist < 1.08f) {
+                        val penumbra = ((perpDist - 0.88f) / 0.20f).coerceIn(0f, 1f)
+                        shadowFactor = mix(0.10f, 1.0f, penumbra)
+                    }
+                }
+
+                val mixTone = (n1 * 0.62f + microBand * 0.38f).coerceIn(0f, 1f)
+                val lum = (0.72f + (rx * slx + rz * slz).coerceIn(-0.4f, 0.6f) * 0.32f) * shadowFactor
+                val rr = mix(baseR2, baseR1, mixTone) * lum * sr
+                val gg = mix(baseG2, baseG1, mixTone) * lum * sg
+                val bb = mix(baseB2, baseB1, mixTone) * lum * sb
+
+                val color = packArgb(density, rr, gg, bb)
+                if (rz >= 0f) {
+                    frontPx[rowOff + px] = color
+                } else {
+                    backPx[rowOff + px] = color
+                }
+            }
+        }
+
+        backBmp.setPixels(backPx, 0, RING_W, 0, 0, RING_W, RING_H)
+        frontBmp.setPixels(frontPx, 0, RING_W, 0, 0, RING_W, RING_H)
+        val pair = backBmp to frontBmp
+        ringBitmapCache[key] = pair
+        return pair
     }
 }

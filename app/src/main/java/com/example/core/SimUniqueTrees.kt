@@ -3,15 +3,16 @@ package com.example.core
 import com.example.ui.components.PlanetVfxType
 
 /**
- * Catálogo de árboles evolutivos totalmente únicos en 3 capas:
- *  1) Etapa 1 (Planeta / Energía): 7 árboles exclusivos (1 por arquetipo planetario).
- *  2) Etapa 2 (Biología / Linaje): selector de 2–3 linajes por bioma + 13 árboles biológicos propios.
- *  3) Etapa 3 (Civilización Inteligente): 8 árboles exclusivos derivados del linaje y bioma.
+ * Catálogo de árboles evolutivos totalmente únicos en 3 capas (y 4 bandas visuales continuas):
+ *  1) Etapa 0–1 (Planeta / Energía): 7 árboles exclusivos (1 por arquetipo planetario, 5 nodos c/u).
+ *  2) Etapa 1–5 (Biología / Linaje): selector de 2–3 linajes por bioma + 13 árboles biológicos propios (5 nodos c/u).
+ *  3) Etapa 6–12 (Civilización y Cosmos): 8 árboles exclusivos de 15 nodos cada uno (120 nodos de civilización)
+ *     que cubren sociedad, leyes, unificación continental, industria, computación, colonización lunar,
+ *     armas orbitales a distancia, flotas de invasión y megaestructuras Dyson.
  *
- * Costos mixtos progresivos:
- *  - Inicio planetario: Energía pura.
- *  - Transición planetaria y Biología: Energía + Biomasa.
- *  - Civilización inteligente: Energía + Biomasa + Ciencia/Cultura.
+ * Garantía anti-bloqueo:
+ *  - Todo prereqId pertenece estrictamente al mismo bioma / linaje / civilización.
+ *  - Todo nodo hito requerido para pasar de etapa N a N+1 tiene minCivRank <= N.
  */
 object SimUniqueTrees {
 
@@ -114,53 +115,53 @@ object SimUniqueTrees {
     // ==================== 1. ÁRBOLES PLANETARIOS ÚNICOS (7 biomas × 5 nodos) ====================
     val planetaryByBiome: Map<String, List<TechNode>> = mapOf(
         ExoplanetPreset.ROCKY.id to listOf(
-            pNode("ROCKY", "tectonic_calm", "Deriva Continental Serena", "Estabiliza placas para formar continentes amplios y mares someros.", "+12 Estabilidad · +8% Agua", 9.0, 0.0, null, 0, 1, PlanetVfxType.TECTONIC_RIFT),
-            pNode("ROCKY", "iron_dynamo", "Dínamo de Hierro Líquido", "Activa el escudo magnético contra el viento estelar.", "+22 Campo Mag. · -16 Radiación", 11.0, 0.0, null, 2, 1, PlanetVfxType.SHIELD),
-            pNode("ROCKY", "hydro_rain", "Ciclo de Lluvias Templadas", "Consolida ríos, glaciares polares y cuencas fértiles.", "+16% Agua · +0.18 bar Atm.", 14.0, 0.0, "tectonic_calm", 0, 2, PlanetVfxType.WATER),
-            pNode("ROCKY", "ozone_canopy", "Velo de Ozono Estratosférico", "Filtra radiación ultravioleta y habilita nichos costeros.", "+5% O₂ · -20 Radiación", 16.0, 0.0, "iron_dynamo", 2, 2, PlanetVfxType.SHIELD),
-            pNode("ROCKY", "living_crust", "Santuario de Corteza Viva", "Equilibra suelo y clima para iniciar la explosión biológica.", "Despierta Etapa 1 Vida · +14 Estab.", 18.0, 10.0, "hydro_rain", 1, 3, PlanetVfxType.BIO_BLOOM, true, "Corteza Fértil")
+            pNode("ROCKY", "tectonic_calm", "Deriva Continental Serena", "Estabiliza placas para formar continentes amplios y mares someros.", "+12 Estabilidad · +8% Agua", 10.0, 0.0, null, 0, 1, PlanetVfxType.TECTONIC_RIFT),
+            pNode("ROCKY", "iron_dynamo", "Dínamo de Hierro Líquido", "Activa el escudo magnético contra el viento estelar.", "+22 Campo Mag. · -16 Radiación", 12.0, 0.0, null, 2, 1, PlanetVfxType.SHIELD),
+            pNode("ROCKY", "hydro_rain", "Ciclo de Lluvias Templadas", "Consolida ríos, glaciares polares y cuencas fértiles.", "+16% Agua · +0.18 bar Atm.", 16.0, 0.0, "tectonic_calm", 0, 2, PlanetVfxType.WATER),
+            pNode("ROCKY", "ozone_canopy", "Velo de Ozono Estratosférico", "Filtra radiación ultravioleta y habilita nichos costeros.", "+5% O₂ · -20 Radiación", 18.0, 0.0, "iron_dynamo", 2, 2, PlanetVfxType.SHIELD),
+            pNode("ROCKY", "living_crust", "Santuario de Corteza Viva", "Equilibra suelo y clima para iniciar la explosión biológica.", "Despierta Etapa 1 Vida · +14 Estab.", 22.0, 12.0, "hydro_rain", 1, 3, PlanetVfxType.BIO_BLOOM, true, "Corteza Fértil")
         ),
         ExoplanetPreset.SUPER_EARTH.id to listOf(
-            pNode("SUPER_EARTH", "mantle_vent", "Válvulas de Manto Pesado", "Libera presión interna sin colapsar la corteza gruesa.", "+18 Tectónica · +0.25 bar", 10.0, 0.0, null, 0, 1, PlanetVfxType.TECTONIC_RIFT),
-            pNode("SUPER_EARTH", "super_mag", "Super-Magnetósfera Titánica", "Blinda la alta gravedad frente a eyecciones estelares.", "+26 Campo Mag. · -20 Radiación", 12.0, 0.0, null, 2, 1, PlanetVfxType.SHIELD),
-            pNode("SUPER_EARTH", "dense_scrubber", "Depuración de Atmósfera Densa", "Modula el efecto invernadero para mares profundos.", "+12% Agua · +12 Estabilidad", 15.0, 0.0, "mantle_vent", 0, 2, PlanetVfxType.WATER),
-            pNode("SUPER_EARTH", "gravity_basin", "Cuencas de Alta Gravedad", "Estabiliza corrientes oceánicas de gran escala.", "+15% Flora · +10 Estabilidad", 17.0, 0.0, "super_mag", 2, 2, PlanetVfxType.WATER),
-            pNode("SUPER_EARTH", "titan_cradle", "Cuna del Mundo Titán", "Consolida un super-ecosistema robusto listo para vida compleja.", "Despierta Vida Densa · +16 Estab.", 20.0, 12.0, "dense_scrubber", 1, 3, PlanetVfxType.BIO_BLOOM, true, "Vigor Titánico")
+            pNode("SUPER_EARTH", "mantle_vent", "Válvulas de Manto Pesado", "Libera presión interna sin colapsar la corteza gruesa.", "+18 Tectónica · +0.25 bar", 11.0, 0.0, null, 0, 1, PlanetVfxType.TECTONIC_RIFT),
+            pNode("SUPER_EARTH", "super_mag", "Super-Magnetósfera Titánica", "Blinda la alta gravedad frente a eyecciones estelares.", "+26 Campo Mag. · -20 Radiación", 13.0, 0.0, null, 2, 1, PlanetVfxType.SHIELD),
+            pNode("SUPER_EARTH", "dense_scrubber", "Depuración de Atmósfera Densa", "Modula el efecto invernadero para mares profundos.", "+12% Agua · +12 Estabilidad", 17.0, 0.0, "mantle_vent", 0, 2, PlanetVfxType.WATER),
+            pNode("SUPER_EARTH", "gravity_basin", "Cuencas de Alta Gravedad", "Estabiliza corrientes oceánicas de gran escala.", "+15% Flora · +10 Estabilidad", 19.0, 0.0, "super_mag", 2, 2, PlanetVfxType.WATER),
+            pNode("SUPER_EARTH", "titan_cradle", "Cuna del Mundo Titán", "Consolida un super-ecosistema robusto listo para vida compleja.", "Despierta Vida Densa · +16 Estab.", 24.0, 14.0, "dense_scrubber", 1, 3, PlanetVfxType.BIO_BLOOM, true, "Vigor Titánico")
         ),
         ExoplanetPreset.OCEAN.id to listOf(
-            pNode("OCEAN", "thermocline", "Red Termoclina Global", "Distribuye calor desde el ecuador hasta los polos marinos.", "+14 Estabilidad · +0.16 bar", 9.0, 0.0, null, 0, 1, PlanetVfxType.WATER),
-            pNode("OCEAN", "trench_vents", "Fumarolas Abisales Activas", "Aporta minerales y calor geotérmico al fondo oceánico.", "+16 Tectónica · +12 Energía", 11.0, 0.0, null, 2, 1, PlanetVfxType.TECTONIC_RIFT),
-            pNode("OCEAN", "salt_balance", "Equilibrio Salino Pelágico", "Optimiza la flotabilidad y oxígeno disuelto en el agua.", "+6% O₂ · +10% Agua", 14.0, 0.0, "thermocline", 0, 2, PlanetVfxType.WATER),
-            pNode("OCEAN", "tidal_anchor", "Estabilizador de Mareas", "Armoniza las olas globales para crear arrecifes estables.", "+14 Estabilidad · -10 Radiación", 16.0, 0.0, "trench_vents", 2, 2, PlanetVfxType.SHIELD),
-            pNode("OCEAN", "hydro_sanctuary", "Santuario de Hidrosfera Viva", "Culmina un océano global listo para colmenas y corales.", "Despierta Vida Pelágica · +16 Estab.", 18.0, 10.0, "salt_balance", 1, 3, PlanetVfxType.BIO_BLOOM, true, "Océano Armónico")
+            pNode("OCEAN", "thermocline", "Red Termoclina Global", "Distribuye calor desde el ecuador hasta los polos marinos.", "+14 Estabilidad · +0.16 bar", 10.0, 0.0, null, 0, 1, PlanetVfxType.WATER),
+            pNode("OCEAN", "trench_vents", "Fumarolas Abisales Activas", "Aporta minerales y calor geotérmico al fondo oceánico.", "+16 Tectónica · +12 Energía", 12.0, 0.0, null, 2, 1, PlanetVfxType.TECTONIC_RIFT),
+            pNode("OCEAN", "salt_balance", "Equilibrio Salino Pelágico", "Optimiza la flotabilidad y oxígeno disuelto en el agua.", "+6% O₂ · +10% Agua", 16.0, 0.0, "thermocline", 0, 2, PlanetVfxType.WATER),
+            pNode("OCEAN", "tidal_anchor", "Estabilizador de Mareas", "Armoniza las olas globales para crear arrecifes estables.", "+14 Estabilidad · -10 Radiación", 18.0, 0.0, "trench_vents", 2, 2, PlanetVfxType.SHIELD),
+            pNode("OCEAN", "hydro_sanctuary", "Santuario de Hidrosfera Viva", "Culmina un océano global listo para colmenas y corales.", "Despierta Vida Pelágica · +16 Estab.", 22.0, 12.0, "salt_balance", 1, 3, PlanetVfxType.BIO_BLOOM, true, "Océano Armónico")
         ),
         ExoplanetPreset.ICE.id to listOf(
-            pNode("ICE", "cryo_tidal", "Calentamiento de Marea Criogénica", "Mantiene líquidos los mares ocultos bajo el hielo.", "+14 Tectónica · +12% Agua", 9.0, 0.0, null, 0, 1, PlanetVfxType.COOL),
-            pNode("ICE", "albedo_veil", "Velo Albedo de Cristal", "Controla el reflejo solar para evitar la congelación total.", "+14 Estabilidad · +0.14 bar", 11.0, 0.0, null, 2, 1, PlanetVfxType.SHIELD),
-            pNode("ICE", "subglacial_vault", "Bóvedas Térmicas Subglaciales", "Crea cámaras cálidas iluminadas por fisuras minerales.", "+10 Estabilidad · +10% Agua", 14.0, 0.0, "cryo_tidal", 0, 2, PlanetVfxType.WATER),
-            pNode("ICE", "aurora_grid", "Escudo de Auroras Polares", "Transforma partículas solares en energía para el manto.", "+22 Campo Mag. · -16 Radiación", 16.0, 0.0, "albedo_veil", 2, 2, PlanetVfxType.SHIELD),
-            pNode("ICE", "cryo_sanctuary", "Santuario del Abismo Helado", "Activa ecosistemas criogénicos bajo la coraza planetaria.", "Despierta Criovida · +15 Estab.", 18.0, 10.0, "subglacial_vault", 1, 3, PlanetVfxType.BIO_BLOOM, true, "Coraza Viva")
+            pNode("ICE", "cryo_tidal", "Calentamiento de Marea Criogénica", "Mantiene líquidos los mares ocultos bajo el hielo.", "+14 Tectónica · +12% Agua", 10.0, 0.0, null, 0, 1, PlanetVfxType.COOL),
+            pNode("ICE", "albedo_veil", "Velo Albedo de Cristal", "Controla el reflejo solar para evitar la congelación total.", "+14 Estabilidad · +0.14 bar", 12.0, 0.0, null, 2, 1, PlanetVfxType.SHIELD),
+            pNode("ICE", "subglacial_vault", "Bóvedas Térmicas Subglaciales", "Crea cámaras cálidas iluminadas por fisuras minerales.", "+10 Estabilidad · +10% Agua", 16.0, 0.0, "cryo_tidal", 0, 2, PlanetVfxType.WATER),
+            pNode("ICE", "aurora_grid", "Escudo de Auroras Polares", "Transforma partículas solares en energía para el manto.", "+22 Campo Mag. · -16 Radiación", 18.0, 0.0, "albedo_veil", 2, 2, PlanetVfxType.SHIELD),
+            pNode("ICE", "cryo_sanctuary", "Santuario del Abismo Helado", "Activa ecosistemas criogénicos bajo la coraza planetaria.", "Despierta Criovida · +15 Estab.", 22.0, 12.0, "subglacial_vault", 1, 3, PlanetVfxType.BIO_BLOOM, true, "Coraza Viva")
         ),
         ExoplanetPreset.ARID.id to listOf(
-            pNode("ARID", "dew_traps", "Trampas de Rocío en Cañones", "Condensa la humedad nocturna en cuencas protegidas.", "+8% Agua · +10 Estabilidad", 9.0, 0.0, null, 0, 1, PlanetVfxType.WATER),
-            pNode("ARID", "silica_shield", "Escudo Magnético de Sílice", "Reduce tormentas solares sobre las llanuras secas.", "+20 Campo Mag. · -18 Radiación", 11.0, 0.0, null, 2, 1, PlanetVfxType.SHIELD),
-            pNode("ARID", "aquifer_matrix", "Matriz de Acuíferos Profundos", "Conecta oasis subterráneos a lo largo de todo el planeta.", "+12% Agua · +0.16 bar", 14.0, 0.0, "dew_traps", 0, 2, PlanetVfxType.WATER),
-            pNode("ARID", "wind_dampener", "Amortiguador de Tormentas", "Calma frentes de arena para sostener la flora de oasis.", "+14 Estabilidad · -8 Polución", 16.0, 0.0, "silica_shield", 2, 2, PlanetVfxType.WARM),
-            pNode("ARID", "oasis_sanctuary", "Santuario de Dunas Doradas", "Habilita el florecimiento de ecosistemas resilientes.", "Despierta Flora de Oasis · +14 Estab.", 18.0, 10.0, "aquifer_matrix", 1, 3, PlanetVfxType.BIO_BLOOM, true, "Red de Oasis")
+            pNode("ARID", "dew_traps", "Trampas de Rocío en Cañones", "Condensa la humedad nocturna en cuencas protegidas.", "+8% Agua · +10 Estabilidad", 10.0, 0.0, null, 0, 1, PlanetVfxType.WATER),
+            pNode("ARID", "silica_shield", "Escudo Magnético de Sílice", "Reduce tormentas solares sobre las llanuras secas.", "+20 Campo Mag. · -18 Radiación", 12.0, 0.0, null, 2, 1, PlanetVfxType.SHIELD),
+            pNode("ARID", "aquifer_matrix", "Matriz de Acuíferos Profundos", "Conecta oasis subterráneos a lo largo de todo el planeta.", "+12% Agua · +0.16 bar", 16.0, 0.0, "dew_traps", 0, 2, PlanetVfxType.WATER),
+            pNode("ARID", "wind_dampener", "Amortiguador de Tormentas", "Calma frentes de arena para sostener la flora de oasis.", "+14 Estabilidad · -8 Polución", 18.0, 0.0, "silica_shield", 2, 2, PlanetVfxType.WARM),
+            pNode("ARID", "oasis_sanctuary", "Santuario de Dunas Doradas", "Habilita el florecimiento de ecosistemas resilientes.", "Despierta Flora de Oasis · +14 Estab.", 22.0, 12.0, "aquifer_matrix", 1, 3, PlanetVfxType.BIO_BLOOM, true, "Red de Oasis")
         ),
         ExoplanetPreset.VOLCANIC.id to listOf(
-            pNode("VOLCANIC", "basalt_siphon", "Sifones de Caldera Basáltica", "Canaliza energía geotérmica constante hacia la superficie.", "+18 Tectónica · +10 Energía", 9.0, 0.0, null, 0, 1, PlanetVfxType.TECTONIC_RIFT),
-            pNode("VOLCANIC", "sulfur_veil", "Condensador de Azufre SO₂", "Regula las nubes ácidas en capas químicas aprovechables.", "+0.30 bar · +12 Estabilidad", 11.0, 0.0, null, 2, 1, PlanetVfxType.WARM),
-            pNode("VOLCANIC", "obsidian_crust", "Endurecimiento de Obsidiana", "Crea mesetas firmes resistentes a flujos de lava.", "+14 Estabilidad · +10 Campo Mag.", 14.0, 0.0, "basalt_siphon", 0, 2, PlanetVfxType.TECTONIC_RIFT),
-            pNode("VOLCANIC", "magma_dynamo", "Dínamo Geotérmico de Anillo", "Potencia el escudo térmico frente a tormentas estelares.", "+24 Campo Mag. · -16 Radiación", 16.0, 0.0, "sulfur_veil", 2, 2, PlanetVfxType.SHIELD),
-            pNode("VOLCANIC", "pyro_sanctuary", "Santuario Piro-Termal", "Abre el camino para extremófilos minerales y silíceos.", "Despierta Extremófilos · +16 Estab.", 19.0, 10.0, "obsidian_crust", 1, 3, PlanetVfxType.BIO_BLOOM, true, "Caldera Viva")
+            pNode("VOLCANIC", "basalt_siphon", "Sifones de Caldera Basáltica", "Canaliza energía geotérmica constante hacia la superficie.", "+18 Tectónica · +10 Energía", 10.0, 0.0, null, 0, 1, PlanetVfxType.TECTONIC_RIFT),
+            pNode("VOLCANIC", "sulfur_veil", "Condensador de Azufre SO₂", "Regula las nubes ácidas en capas químicas aprovechables.", "+0.30 bar · +12 Estabilidad", 12.0, 0.0, null, 2, 1, PlanetVfxType.WARM),
+            pNode("VOLCANIC", "obsidian_crust", "Endurecimiento de Obsidiana", "Crea mesetas firmes resistentes a flujos de lava.", "+14 Estabilidad · +10 Campo Mag.", 16.0, 0.0, "basalt_siphon", 0, 2, PlanetVfxType.TECTONIC_RIFT),
+            pNode("VOLCANIC", "magma_dynamo", "Dínamo Geotérmico de Anillo", "Potencia el escudo térmico frente a tormentas estelares.", "+24 Campo Mag. · -16 Radiación", 18.0, 0.0, "sulfur_veil", 2, 2, PlanetVfxType.SHIELD),
+            pNode("VOLCANIC", "pyro_sanctuary", "Santuario Piro-Termal", "Abre el camino para extremófilos minerales y silíceos.", "Despierta Extremófilos · +16 Estab.", 23.0, 12.0, "obsidian_crust", 1, 3, PlanetVfxType.BIO_BLOOM, true, "Caldera Viva")
         ),
         ExoplanetPreset.GAS_GIANT.id to listOf(
-            pNode("GAS_GIANT", "banded_jets", "Motores de Bandas Atmosféricas", "Alinea corrientes de viento supersónico en franjas habitables.", "+14 Estabilidad · +0.25 bar", 10.0, 0.0, null, 0, 1, PlanetVfxType.WARM),
-            pNode("GAS_GIANT", "jovian_mag", "Magneto-Dínamo Joviano", "Aprovecha la rotación rápida para crear un escudo colosal.", "+28 Campo Mag. · -22 Radiación", 12.0, 0.0, null, 2, 1, PlanetVfxType.SHIELD),
-            pNode("GAS_GIANT", "ammonia_layer", "Estrato de Nubes de Amoníaco", "Genera plataformas químicas suspendidas a altitud segura.", "+14% Medio · +12 Estabilidad", 15.0, 0.0, "banded_jets", 0, 2, PlanetVfxType.COOL),
-            pNode("GAS_GIANT", "storm_harvester", "Cosecha de Relámpagos Globales", "Convierte descargas jovianas en reservas energéticas limpias.", "+16 Energía · +10 Estabilidad", 17.0, 0.0, "jovian_mag", 2, 2, PlanetVfxType.TECTONIC_RIFT),
-            pNode("GAS_GIANT", "aerostat_sanctuary", "Santuario de Estratos Flotantes", "Consolida las nubes superiores para vida aerostática.", "Despierta Vida Flotante · +16 Estab.", 20.0, 11.0, "ammonia_layer", 1, 3, PlanetVfxType.BIO_BLOOM, true, "Cielos de Metano")
+            pNode("GAS_GIANT", "banded_jets", "Motores de Bandas Atmosféricas", "Alinea corrientes de viento supersónico en franjas habitables.", "+14 Estabilidad · +0.25 bar", 11.0, 0.0, null, 0, 1, PlanetVfxType.WARM),
+            pNode("GAS_GIANT", "jovian_mag", "Magneto-Dínamo Joviano", "Aprovecha la rotación rápida para crear un escudo colosal.", "+28 Campo Mag. · -22 Radiación", 13.0, 0.0, null, 2, 1, PlanetVfxType.SHIELD),
+            pNode("GAS_GIANT", "ammonia_layer", "Estrato de Nubes de Amoníaco", "Genera plataformas químicas suspendidas a altitud segura.", "+14% Medio · +12 Estabilidad", 17.0, 0.0, "banded_jets", 0, 2, PlanetVfxType.COOL),
+            pNode("GAS_GIANT", "storm_harvester", "Cosecha de Relámpagos Globales", "Convierte descargas jovianas en reservas energéticas limpias.", "+16 Energía · +10 Estabilidad", 19.0, 0.0, "jovian_mag", 2, 2, PlanetVfxType.TECTONIC_RIFT),
+            pNode("GAS_GIANT", "aerostat_sanctuary", "Santuario de Estratos Flotantes", "Consolida las nubes superiores para vida aerostática.", "Despierta Vida Flotante · +16 Estab.", 24.0, 13.0, "ammonia_layer", 1, 3, PlanetVfxType.BIO_BLOOM, true, "Cielos de Metano")
         )
     )
 
@@ -173,8 +174,8 @@ object SimUniqueTrees {
         effectText = "${branch.shortTag} · Desbloquea su árbol biológico exclusivo",
         eraLabel = "Etapa 2 · Elegir Linaje",
         minCivRank = 1,
-        planetaryEnergyCost = 10.0,
-        biomassCost = 16.0,
+        planetaryEnergyCost = 12.0,
+        biomassCost = 18.0,
         prereqIds = emptyList(),
         isMilestone = true,
         branchCol = col,
@@ -222,99 +223,99 @@ object SimUniqueTrees {
 
     val biologyByBranch: Map<String, List<TechNode>> = mapOf(
         "emerald_photo" to listOf(
-            bNode("emerald_photo", "chloroplasts", "Cloroplastos de Alto Rendimiento", "Duplica la captura solar en mares y costas templadas.", "+14% Flora · +6% O₂", 1, 12.0, 22.0, 0.0, null, 0, 1),
-            bNode("emerald_photo", "root_anchors", "Raíces de Anclaje Mineral", "Permite conquistar continentes rocosos y fijar suelos.", "+12 Estabilidad · +10% Agua", 1, 15.0, 28.0, 0.0, null, 2, 1),
-            bNode("emerald_photo", "canopy_forest", "Doseles Forestales Gigantes", "Bosques continuos multiplican la biomasa planetaria.", "+22% Flora · +18 Progreso Etapa", 2, 24.0, 65.0, 0.0, "chloroplasts", 0, 2),
-            bNode("emerald_photo", "arboreal_fauna", "Fauna Arbórea y Polinizadores", "Crea cadenas tróficas cooperativas entre bosque y fauna.", "+20% Fauna · +40 Genoma", 3, 40.0, 130.0, 18.0, "root_anchors", 2, 2),
-            bNode("emerald_photo", "emerald_mind", "Cognición Verde Colectiva", "Culmina la rama esmeralda hacia Arquitectos Terrales.", "+28 Progreso Etapa · +14 Estab.", 4, 80.0, 290.0, 45.0, "canopy_forest", 1, 3, true, "Espíritu Esmeralda")
+            bNode("emerald_photo", "chloroplasts", "Cloroplastos de Alto Rendimiento", "Duplica la captura solar en mares y costas templadas.", "+14% Flora · +6% O₂", 1, 14.0, 24.0, 0.0, null, 0, 1),
+            bNode("emerald_photo", "root_anchors", "Raíces de Anclaje Mineral", "Permite conquistar continentes rocosos y fijar suelos.", "+12 Estabilidad · +10% Agua", 1, 16.0, 30.0, 0.0, null, 2, 1),
+            bNode("emerald_photo", "canopy_forest", "Doseles Forestales Gigantes", "Bosques continuos multiplican la biomasa planetaria.", "+22% Flora · +18 Progreso Etapa", 2, 26.0, 72.0, 0.0, "chloroplasts", 0, 2),
+            bNode("emerald_photo", "arboreal_fauna", "Fauna Arbórea y Polinizadores", "Crea cadenas tróficas cooperativas entre bosque y fauna.", "+20% Fauna · +40 Genoma", 3, 44.0, 145.0, 18.0, "root_anchors", 2, 2),
+            bNode("emerald_photo", "emerald_mind", "Cognición Verde Colectiva", "Culmina la rama esmeralda hacia Arquitectos Terrales.", "+28 Progreso Etapa · +14 Estab.", 4, 88.0, 320.0, 48.0, "canopy_forest", 1, 3, true, "Espíritu Esmeralda")
         ),
         "amber_fungal" to listOf(
-            bNode("amber_fungal", "spore_veins", "Hifas de Esporas Ámbar", "Penetran grietas minerales para nutrirse en la oscuridad.", "+14% Flora · +12 Estabilidad", 1, 12.0, 20.0, 0.0, null, 0, 1),
-            bNode("amber_fungal", "toxin_digest", "Digestión de Toxinas Minerales", "Limpia suelos hostiles y amortigua cambios climáticos.", "-14 Polución · +10 Estabilidad", 1, 14.0, 26.0, 0.0, null, 2, 1),
-            bNode("amber_fungal", "mycelial_web", "Red Micelial Continental", "Conecta bosques y cuevas mediante señales químicas.", "+18% Flora · +20 Progreso Etapa", 2, 24.0, 62.0, 0.0, "spore_veins", 0, 2),
-            bNode("amber_fungal", "symbiotic_hosts", "Huéspedes Simbióticos Subterráneos", "Fauna protegida comparte memoria química con la red.", "+18% Fauna · +48 Genoma", 3, 38.0, 120.0, 22.0, "toxin_digest", 2, 2),
-            bNode("amber_fungal", "amber_nexus", "Nexo Neuronal Subterráneo", "Despierta una inteligencia distribuida única.", "+30 Progreso Etapa · +16 Estab.", 4, 78.0, 275.0, 48.0, "mycelial_web", 1, 3, true, "Mente de Esporas")
+            bNode("amber_fungal", "spore_veins", "Hifas de Esporas Ámbar", "Penetran grietas minerales para nutrirse en la oscuridad.", "+14% Flora · +12 Estabilidad", 1, 14.0, 22.0, 0.0, null, 0, 1),
+            bNode("amber_fungal", "toxin_digest", "Digestión de Toxinas Minerales", "Limpia suelos hostiles y amortigua cambios climáticos.", "-14 Polución · +10 Estabilidad", 1, 16.0, 28.0, 0.0, null, 2, 1),
+            bNode("amber_fungal", "mycelial_web", "Red Micelial Continental", "Conecta bosques y cuevas mediante señales químicas.", "+18% Flora · +20 Progreso Etapa", 2, 26.0, 68.0, 0.0, "spore_veins", 0, 2),
+            bNode("amber_fungal", "symbiotic_hosts", "Huéspedes Simbióticos Subterráneos", "Fauna protegida comparte memoria química con la red.", "+18% Fauna · +48 Genoma", 3, 42.0, 135.0, 22.0, "toxin_digest", 2, 2),
+            bNode("amber_fungal", "amber_nexus", "Nexo Neuronal Subterráneo", "Despierta una inteligencia distribuida única.", "+30 Progreso Etapa · +16 Estab.", 4, 84.0, 300.0, 50.0, "mycelial_web", 1, 3, true, "Mente de Esporas")
         ),
         "violet_silicon" to listOf(
-            bNode("violet_silicon", "uv_pigment", "Fotopigmento Violeta UV", "Absorbe radiación intensa para producir energía celular.", "+16% Energía · +12% Flora", 1, 13.0, 20.0, 0.0, null, 0, 1),
-            bNode("violet_silicon", "crystal_cell", "Paredes Celulares de Silicio", "Brinda tolerancia extrema a calor, frío y tormentas.", "+16 Estabilidad · -12 Radiación", 1, 15.0, 25.0, 0.0, null, 2, 1),
-            bNode("violet_silicon", "prism_fronds", "Frondas Prismáticas Ópticas", "Enfocan la luz estelar para acelerar mutaciones útiles.", "+16% Ciencia · +18 Progreso Etapa", 2, 26.0, 60.0, 0.0, "uv_pigment", 0, 2),
-            bNode("violet_silicon", "optic_ganglia", "Ganglios Fotorreceptores", "Visión en espectro completo impulsa depredación y táctica.", "+20% Fauna · +55 Genoma", 3, 44.0, 125.0, 24.0, "crystal_cell", 2, 2),
-            bNode("violet_silicon", "photonic_cortex", "Córtex Fotónico Violeta", "Abre paso a la Tecnocracia Fotónica UV.", "+30 Progreso Etapa · +15% Ciencia", 4, 85.0, 280.0, 50.0, "prism_fronds", 1, 3, true, "Mente Prismática")
+            bNode("violet_silicon", "uv_pigment", "Fotopigmento Violeta UV", "Absorbe radiación intensa para producir energía celular.", "+16% Energía · +12% Flora", 1, 15.0, 22.0, 0.0, null, 0, 1),
+            bNode("violet_silicon", "crystal_cell", "Paredes Celulares de Silicio", "Brinda tolerancia extrema a calor, frío y tormentas.", "+16 Estabilidad · -12 Radiación", 1, 17.0, 28.0, 0.0, null, 2, 1),
+            bNode("violet_silicon", "prism_fronds", "Frondas Prismáticas Ópticas", "Enfocan la luz estelar para acelerar mutaciones útiles.", "+16% Ciencia · +18 Progreso Etapa", 2, 28.0, 66.0, 0.0, "uv_pigment", 0, 2),
+            bNode("violet_silicon", "optic_ganglia", "Ganglios Fotorreceptores", "Visión en espectro completo impulsa depredación y táctica.", "+20% Fauna · +55 Genoma", 3, 48.0, 138.0, 24.0, "crystal_cell", 2, 2),
+            bNode("violet_silicon", "photonic_cortex", "Córtex Fotónico Violeta", "Abre paso a la Tecnocracia Fotónica UV.", "+30 Progreso Etapa · +15% Ciencia", 4, 92.0, 310.0, 52.0, "prism_fronds", 1, 3, true, "Mente Prismática")
         ),
         "pelagic_hive" to listOf(
-            bNode("pelagic_hive", "plankton_bloom", "Floración de Plancton Biolumin.", "Tapiza el mar de nutrientes y eleva el O₂ disuelto.", "+18% Flora · +6% O₂", 1, 12.0, 22.0, 0.0, null, 0, 1),
-            bNode("pelagic_hive", "current_riders", "Nadadores de Corrientes Cálidas", "Coloniza océanos globales sin fronteras terrestres.", "+14 Estabilidad · +12% Agua", 1, 14.0, 26.0, 0.0, null, 2, 1),
-            bNode("pelagic_hive", "hive_rafts", "Colmenas Flotantes Vivas", "Grandes arrecifes móviles actúan como incubadoras.", "+22% Biomasa · +20 Progreso", 2, 24.0, 68.0, 0.0, "plankton_bloom", 0, 2),
-            bNode("pelagic_hive", "sonar_pods", "Manadas de Sonar Acústico", "Comunicación a cientos de kilómetros bajo el agua.", "+22% Fauna · +46 Genoma", 3, 40.0, 130.0, 20.0, "current_riders", 2, 2),
-            bNode("pelagic_hive", "pelagic_chorus", "Coro Neuronal del Océano", "Inicia la civilización acústica Coro Pelágico.", "+30 Progreso Etapa · +16 Estab.", 4, 80.0, 295.0, 48.0, "hive_rafts", 1, 3, true, "Canto Abisal")
+            bNode("pelagic_hive", "plankton_bloom", "Floración de Plancton Biolumin.", "Tapiza el mar de nutrientes y eleva el O₂ disuelto.", "+18% Flora · +6% O₂", 1, 14.0, 24.0, 0.0, null, 0, 1),
+            bNode("pelagic_hive", "current_riders", "Nadadores de Corrientes Cálidas", "Coloniza océanos globales sin fronteras terrestres.", "+14 Estabilidad · +12% Agua", 1, 16.0, 28.0, 0.0, null, 2, 1),
+            bNode("pelagic_hive", "hive_rafts", "Colmenas Flotantes Vivas", "Grandes arrecifes móviles actúan como incubadoras.", "+22% Biomasa · +20 Progreso", 2, 26.0, 74.0, 0.0, "plankton_bloom", 0, 2),
+            bNode("pelagic_hive", "sonar_pods", "Manadas de Sonar Acústico", "Comunicación a cientos de kilómetros bajo el agua.", "+22% Fauna · +46 Genoma", 3, 44.0, 142.0, 22.0, "current_riders", 2, 2),
+            bNode("pelagic_hive", "pelagic_chorus", "Coro Neuronal del Océano", "Inicia la civilización acústica Coro Pelágico.", "+30 Progreso Etapa · +16 Estab.", 4, 88.0, 325.0, 50.0, "hive_rafts", 1, 3, true, "Canto Abisal")
         ),
         "coral_amphib" to listOf(
-            bNode("coral_amphib", "calc_reefs", "Arrecifes Calcáreos Elevados", "Crea islas vivas donde convergen mar y atmósfera.", "+14% Flora · +12 Estabilidad", 1, 12.0, 21.0, 0.0, null, 0, 1),
-            bNode("coral_amphib", "amphib_gills", "Branquias y Pulmones Duales", "Permite conquistar costas e islotes emergentes.", "+16% Fauna · +5% O₂", 1, 15.0, 26.0, 0.0, null, 2, 1),
-            bNode("coral_amphib", "atoll_gardens", "Jardines de Atolón Vivo", "Estructura arrecifes en simetrías que capturan nutrientes.", "+20% Biomasa · +18 Progreso", 2, 25.0, 64.0, 0.0, "calc_reefs", 0, 2),
-            bNode("coral_amphib", "tidal_tribes", "Grupos Sociales de Marea", "Cooperación entre colonias costeras y profundas.", "+16 Unidad Social · +50 Genoma", 3, 42.0, 125.0, 22.0, "amphib_gills", 2, 2),
-            bNode("coral_amphib", "coral_mind", "Inteligencia Coralina Anfibia", "Desbloquea el Coro Pelágico con maestría costera.", "+28 Progreso Etapa · +12% Ciencia", 4, 82.0, 285.0, 50.0, "atoll_gardens", 1, 3, true, "Mente de Arrecife")
+            bNode("coral_amphib", "calc_reefs", "Arrecifes Calcáreos Elevados", "Crea islas vivas donde convergen mar y atmósfera.", "+14% Flora · +12 Estabilidad", 1, 14.0, 23.0, 0.0, null, 0, 1),
+            bNode("coral_amphib", "amphib_gills", "Branquias y Pulmones Duales", "Permite conquistar costas e islotes emergentes.", "+16% Fauna · +5% O₂", 1, 17.0, 28.0, 0.0, null, 2, 1),
+            bNode("coral_amphib", "atoll_gardens", "Jardines de Atolón Vivo", "Estructura arrecifes en simetrías que capturan nutrientes.", "+20% Biomasa · +18 Progreso", 2, 28.0, 70.0, 0.0, "calc_reefs", 0, 2),
+            bNode("coral_amphib", "tidal_tribes", "Grupos Sociales de Marea", "Cooperación entre colonias costeras y profundas.", "+16 Unidad Social · +50 Genoma", 3, 46.0, 138.0, 22.0, "amphib_gills", 2, 2),
+            bNode("coral_amphib", "coral_mind", "Inteligencia Coralina Anfibia", "Desbloquea el Coro Pelágico con maestría costera.", "+28 Progreso Etapa · +12% Ciencia", 4, 90.0, 315.0, 52.0, "atoll_gardens", 1, 3, true, "Mente de Arrecife")
         ),
         "cryo_biolum" to listOf(
-            bNode("cryo_biolum", "cold_enzymes", "Enzimas Anticongelantes", "Permite metabolismo activo bajo cero absoluto relativo.", "+16 Estabilidad · +12% Flora", 1, 12.0, 20.0, 0.0, null, 0, 1),
-            bNode("cryo_biolum", "bio_lanterns", "Órganos Bioluminiscentes", "Iluminan cavernas subglaciales para cazar y comunicarse.", "+14% Ciencia · +10% Fauna", 1, 15.0, 24.0, 0.0, null, 2, 1),
-            bNode("cryo_biolum", "vault_blooms", "Jardines de Bóveda Termal", "Colonias luminosas alrededor de chimeneas submarinas.", "+18% Flora · +20 Progreso", 2, 24.0, 60.0, 0.0, "cold_enzymes", 0, 2),
-            bNode("cryo_biolum", "echo_hunters", "Cazadores de Eco Glacial", "Detectan movimiento a través de kilómetros de hielo.", "+20% Fauna · +54 Genoma", 3, 42.0, 122.0, 24.0, "bio_lanterns", 2, 2),
-            bNode("cryo_biolum", "abyssal_spark", "Chispa Subglacial Consciente", "Conduce a los Vigías Subglaciales.", "+30 Progreso Etapa · +16% Ciencia", 4, 82.0, 270.0, 52.0, "vault_blooms", 1, 3, true, "Luz del Abismo")
+            bNode("cryo_biolum", "cold_enzymes", "Enzimas Anticongelantes", "Permite metabolismo activo bajo cero absoluto relativo.", "+16 Estabilidad · +12% Flora", 1, 14.0, 22.0, 0.0, null, 0, 1),
+            bNode("cryo_biolum", "bio_lanterns", "Órganos Bioluminiscentes", "Iluminan cavernas subglaciales para cazar y comunicarse.", "+14% Ciencia · +10% Fauna", 1, 17.0, 26.0, 0.0, null, 2, 1),
+            bNode("cryo_biolum", "vault_blooms", "Jardines de Bóveda Termal", "Colonias luminosas alrededor de chimeneas submarinas.", "+18% Flora · +20 Progreso", 2, 26.0, 66.0, 0.0, "cold_enzymes", 0, 2),
+            bNode("cryo_biolum", "echo_hunters", "Cazadores de Eco Glacial", "Detectan movimiento a través de kilómetros de hielo.", "+20% Fauna · +54 Genoma", 3, 46.0, 135.0, 24.0, "bio_lanterns", 2, 2),
+            bNode("cryo_biolum", "abyssal_spark", "Chispa Subglacial Consciente", "Conduce a los Vigías Subglaciales.", "+30 Progreso Etapa · +16% Ciencia", 4, 90.0, 298.0, 54.0, "vault_blooms", 1, 3, true, "Luz del Abismo")
         ),
         "frost_lichen" to listOf(
-            bNode("frost_lichen", "ice_carpets", "Tapetes de Liquen Azul", "Cubre grietas heladas y libera humedad tibia.", "+14% Flora · +8% Agua", 1, 12.0, 22.0, 0.0, null, 0, 1),
-            bNode("frost_lichen", "hibernation", "Criosueño Estacional", "Sobrevive intacto a eras de glaciación extrema.", "+18 Estabilidad · +4% O₂", 1, 14.0, 26.0, 0.0, null, 2, 1),
-            bNode("frost_lichen", "cryo_meadows", "Praderas de Escarcha Viva", "Estabiliza el clima superficial bajo cúpulas tenues.", "+20% Flora · +18 Progreso", 2, 24.0, 64.0, 0.0, "ice_carpets", 0, 2),
-            bNode("frost_lichen", "polar_herds", "Manadas Acorazadas de Hielo", "Megafauna térmica que preserva calor en comunidad.", "+20% Fauna · +46 Genoma", 3, 40.0, 128.0, 20.0, "hibernation", 2, 2),
-            bNode("frost_lichen", "glacial_pact", "Conciencia de la Escarcha", "Abre el árbol de Vigías Subglaciales.", "+28 Progreso Etapa · +16 Estab.", 4, 78.0, 280.0, 48.0, "cryo_meadows", 1, 3, true, "Piel Boreal")
+            bNode("frost_lichen", "ice_carpets", "Tapetes de Liquen Azul", "Cubre grietas heladas y libera humedad tibia.", "+14% Flora · +8% Agua", 1, 14.0, 24.0, 0.0, null, 0, 1),
+            bNode("frost_lichen", "hibernation", "Criosueño Estacional", "Sobrevive intacto a eras de glaciación extrema.", "+18 Estabilidad · +4% O₂", 1, 16.0, 28.0, 0.0, null, 2, 1),
+            bNode("frost_lichen", "cryo_meadows", "Praderas de Escarcha Viva", "Estabiliza el clima superficial bajo cúpulas tenues.", "+20% Flora · +18 Progreso", 2, 26.0, 70.0, 0.0, "ice_carpets", 0, 2),
+            bNode("frost_lichen", "polar_herds", "Manadas Acorazadas de Hielo", "Megafauna térmica que preserva calor en comunidad.", "+20% Fauna · +46 Genoma", 3, 44.0, 140.0, 22.0, "hibernation", 2, 2),
+            bNode("frost_lichen", "glacial_pact", "Conciencia de la Escarcha", "Abre el árbol de Vigías Subglaciales.", "+28 Progreso Etapa · +16 Estab.", 4, 86.0, 310.0, 50.0, "cryo_meadows", 1, 3, true, "Piel Boreal")
         ),
         "chemo_basalt" to listOf(
-            bNode("chemo_basalt", "sulfur_pump", "Bombas de Azufre Metabólico", "Convierte calor volcánico y SO₂ en vigor biológico.", "+16% Energía · +12% Flora", 1, 12.0, 20.0, 0.0, null, 0, 1),
-            bNode("chemo_basalt", "iron_scales", "Escamas Minerales de Basalto", "Resistencia física superior a erupciones e impactos.", "+16 Estabilidad · +10 Tectónica", 1, 15.0, 26.0, 0.0, null, 2, 1),
-            bNode("chemo_basalt", "caldera_groves", "Arboledas de Caldera Termal", "Estructuras minerales vivas coronan los cráteres.", "+20% Flora · +20 Progreso", 2, 24.0, 62.0, 0.0, "sulfur_pump", 0, 2),
-            bNode("chemo_basalt", "pyro_beasts", "Fauna Termo-Depredadora", "Bestias robustas adaptadas a ríos de ceniza y vapor.", "+24% Fauna · +48 Genoma", 3, 42.0, 125.0, 22.0, "iron_scales", 2, 2),
-            bNode("chemo_basalt", "ember_mind", "Razón Forjada en Brasa", "Desbloquea el imperio industrial Forja Ígnea.", "+30 Progreso Etapa · +18% Energía", 4, 84.0, 275.0, 46.0, "caldera_groves", 1, 3, true, "Mente de Magma")
+            bNode("chemo_basalt", "sulfur_pump", "Bombas de Azufre Metabólico", "Convierte calor volcánico y SO₂ en vigor biológico.", "+16% Energía · +12% Flora", 1, 14.0, 22.0, 0.0, null, 0, 1),
+            bNode("chemo_basalt", "iron_scales", "Escamas Minerales de Basalto", "Resistencia física superior a erupciones e impactos.", "+16 Estabilidad · +10 Tectónica", 1, 17.0, 28.0, 0.0, null, 2, 1),
+            bNode("chemo_basalt", "caldera_groves", "Arboledas de Caldera Termal", "Estructuras minerales vivas coronan los cráteres.", "+20% Flora · +20 Progreso", 2, 26.0, 68.0, 0.0, "sulfur_pump", 0, 2),
+            bNode("chemo_basalt", "pyro_beasts", "Fauna Termo-Depredadora", "Bestias robustas adaptadas a ríos de ceniza y vapor.", "+24% Fauna · +48 Genoma", 3, 46.0, 138.0, 22.0, "iron_scales", 2, 2),
+            bNode("chemo_basalt", "ember_mind", "Razón Forjada en Brasa", "Desbloquea el imperio industrial Forja Ígnea.", "+30 Progreso Etapa · +18% Energía", 4, 92.0, 305.0, 48.0, "caldera_groves", 1, 3, true, "Mente de Magma")
         ),
         "thermal_crystal" to listOf(
-            bNode("thermal_crystal", "lattice_dna", "Código en Retícula Silícea", "Sustituye moléculas frágiles por redes cristalinas.", "+16 Estabilidad · +12% Ciencia", 1, 13.0, 19.0, 0.0, null, 0, 1),
-            bNode("thermal_crystal", "heat_sink", "Disipadores de Calor Vivo", "Estabiliza el metabolismo en calderas ardientes.", "+18% Energía · +10 Estabilidad", 1, 16.0, 24.0, 0.0, null, 2, 1),
-            bNode("thermal_crystal", "quartz_spires", "Agujas de Cuarzo Resonante", "Generan impulsos armónicos con los temblores locales.", "+16% Ciencia · +20 Progreso", 2, 26.0, 58.0, 0.0, "lattice_dna", 0, 2),
-            bNode("thermal_crystal", "shard_swarm", "Enjambres de Esquirlas Vivas", "Organismos coordinados que comparten calor y datos.", "+18% Fauna · +56 Genoma", 3, 44.0, 120.0, 24.0, "heat_sink", 2, 2),
-            bNode("thermal_crystal", "silicon_sage", "Mente de Silicio Geotérmico", "Abre la rama avanzada de Forja Ígnea.", "+30 Progreso Etapa · +18% Ciencia", 4, 86.0, 270.0, 54.0, "quartz_spires", 1, 3, true, "Oráculo Silíceo")
+            bNode("thermal_crystal", "lattice_dna", "Código en Retícula Silícea", "Sustituye moléculas frágiles por redes cristalinas.", "+16 Estabilidad · +12% Ciencia", 1, 15.0, 21.0, 0.0, null, 0, 1),
+            bNode("thermal_crystal", "heat_sink", "Disipadores de Calor Vivo", "Estabiliza el metabolismo en calderas ardientes.", "+18% Energía · +10 Estabilidad", 1, 18.0, 26.0, 0.0, null, 2, 1),
+            bNode("thermal_crystal", "quartz_spires", "Agujas de Cuarzo Resonante", "Generan impulsos armónicos con los temblores locales.", "+16% Ciencia · +20 Progreso", 2, 28.0, 64.0, 0.0, "lattice_dna", 0, 2),
+            bNode("thermal_crystal", "shard_swarm", "Enjambres de Esquirlas Vivas", "Organismos coordinados que comparten calor y datos.", "+18% Fauna · +56 Genoma", 3, 48.0, 132.0, 24.0, "heat_sink", 2, 2),
+            bNode("thermal_crystal", "silicon_sage", "Mente de Silicio Geotérmico", "Abre la rama avanzada de Forja Ígnea.", "+30 Progreso Etapa · +18% Ciencia", 4, 94.0, 298.0, 56.0, "quartz_spires", 1, 3, true, "Oráculo Silíceo")
         ),
         "oasis_flora" to listOf(
-            bNode("oasis_flora", "wax_cuticle", "Cutícula de Cera Nocturna", "Reduce al mínimo la evaporación bajo soles intensos.", "+14% Flora · +10% Agua", 1, 12.0, 21.0, 0.0, null, 0, 1),
-            bNode("oasis_flora", "deep_roots", "Raíces de Cañón Profundo", "Extrae agua invisible desde mantos freáticos lejanos.", "+12% Agua · +12 Estabilidad", 1, 14.0, 26.0, 0.0, null, 2, 1),
-            bNode("oasis_flora", "oasis_canopy", "Bosques de Oasis Escalón", "Multiplican la biodiversidad en cada garganta húmeda.", "+22% Flora · +18 Progreso", 2, 24.0, 64.0, 0.0, "wax_cuticle", 0, 2),
-            bNode("oasis_flora", "canyon_striders", "Zancudos de Cañón y Sombra", "Fauna resistente que distribuye semillas entre oasis.", "+20% Fauna · +46 Genoma", 3, 40.0, 124.0, 20.0, "deep_roots", 2, 2),
-            bNode("oasis_flora", "oasis_wisdom", "Sabiduría del Agua Escasa", "Desbloquea la Concordia del Oasis.", "+28 Progreso Etapa · +16 Estab.", 4, 78.0, 278.0, 48.0, "oasis_canopy", 1, 3, true, "Guardia del Oasis")
+            bNode("oasis_flora", "wax_cuticle", "Cutícula de Cera Nocturna", "Reduce al mínimo la evaporación bajo soles intensos.", "+14% Flora · +10% Agua", 1, 14.0, 23.0, 0.0, null, 0, 1),
+            bNode("oasis_flora", "deep_roots", "Raíces de Cañón Profundo", "Extrae agua invisible desde mantos freáticos lejanos.", "+12% Agua · +12 Estabilidad", 1, 16.0, 28.0, 0.0, null, 2, 1),
+            bNode("oasis_flora", "oasis_canopy", "Bosques de Oasis Escalón", "Multiplican la biodiversidad en cada garganta húmeda.", "+22% Flora · +18 Progreso", 2, 26.0, 70.0, 0.0, "wax_cuticle", 0, 2),
+            bNode("oasis_flora", "canyon_striders", "Zancudos de Cañón y Sombra", "Fauna resistente que distribuye semillas entre oasis.", "+20% Fauna · +46 Genoma", 3, 44.0, 136.0, 22.0, "deep_roots", 2, 2),
+            bNode("oasis_flora", "oasis_wisdom", "Sabiduría del Agua Escasa", "Desbloquea la Concordia del Oasis.", "+28 Progreso Etapa · +16 Estab.", 4, 86.0, 308.0, 50.0, "oasis_canopy", 1, 3, true, "Guardia del Oasis")
         ),
         "dune_symbiot" to listOf(
-            bNode("dune_symbiot", "thermal_sails", "Velas Térmicas de Arena", "Usan vientos diurnos para migrar sin agotar recursos.", "+14% Ciencia · +12 Estabilidad", 1, 12.0, 20.0, 0.0, null, 0, 1),
-            bNode("dune_symbiot", "sand_armor", "Coraza de Sílice Compacta", "Protege a la colonia de tormentas abrasivas.", "+16 Estabilidad · -10 Radiación", 1, 15.0, 25.0, 0.0, null, 2, 1),
-            bNode("dune_symbiot", "nomad_blooms", "Ecosistemas Nómadas de Duna", "Grupos cooperativos siguen la humedad nocturna.", "+18% Flora · +20 Progreso", 2, 25.0, 60.0, 0.0, "thermal_sails", 0, 2),
-            bNode("dune_symbiot", "mirage_signal", "Señales Ópticas de Espejismo", "Lenguaje luminoso sobre horizontes despejados.", "+16% Ciencia · +52 Genoma", 3, 42.0, 122.0, 24.0, "sand_armor", 2, 2),
-            bNode("dune_symbiot", "dune_concord", "Mente Nómada del Desierto", "Abre el árbol comercial Concordia del Oasis.", "+30 Progreso Etapa · +15% Ciencia", 4, 80.0, 270.0, 50.0, "nomad_blooms", 1, 3, true, "Senda de Dunas")
+            bNode("dune_symbiot", "thermal_sails", "Velas Térmicas de Arena", "Usan vientos diurnos para migrar sin agotar recursos.", "+14% Ciencia · +12 Estabilidad", 1, 14.0, 22.0, 0.0, null, 0, 1),
+            bNode("dune_symbiot", "sand_armor", "Coraza de Sílice Compacta", "Protege a la colonia de tormentas abrasivas.", "+16 Estabilidad · -10 Radiación", 1, 17.0, 27.0, 0.0, null, 2, 1),
+            bNode("dune_symbiot", "nomad_blooms", "Ecosistemas Nómadas de Duna", "Grupos cooperativos siguen la humedad nocturna.", "+18% Flora · +20 Progreso", 2, 27.0, 66.0, 0.0, "thermal_sails", 0, 2),
+            bNode("dune_symbiot", "mirage_signal", "Señales Ópticas de Espejismo", "Lenguaje luminoso sobre horizontes despejados.", "+16% Ciencia · +52 Genoma", 3, 46.0, 134.0, 24.0, "sand_armor", 2, 2),
+            bNode("dune_symbiot", "dune_concord", "Mente Nómada del Desierto", "Abre el árbol comercial Concordia del Oasis.", "+30 Progreso Etapa · +15% Ciencia", 4, 88.0, 298.0, 52.0, "nomad_blooms", 1, 3, true, "Senda de Dunas")
         ),
         "methane_drifters" to listOf(
-            bNode("methane_drifters", "gas_bladders", "Vejigas de Flotación Térmica", "Permiten levitar en las bandas templadas de metano.", "+16% Flora · +12 Estabilidad", 1, 13.0, 21.0, 0.0, null, 0, 1),
-            bNode("methane_drifters", "mist_filter", "Filtros de Niebla de Amoníaco", "Extraen nutrientes químicos suspendidos en nubes.", "+14% Medio · +12% Energía", 1, 15.0, 25.0, 0.0, null, 2, 1),
-            bNode("methane_drifters", "sky_shoals", "Cardúmenes Celestes", "Formaciones de millones de organismos luminosos.", "+22% Biomasa · +20 Progreso", 2, 26.0, 66.0, 0.0, "gas_bladders", 0, 2),
-            bNode("methane_drifters", "storm_wings", "Aletas de Tormenta Joviana", "Aprovechan corrientes de chorro para viajar miles de km.", "+22% Fauna · +50 Genoma", 3, 44.0, 128.0, 22.0, "mist_filter", 2, 2),
-            bNode("methane_drifters", "sky_mind", "Conciencia de las Alturas", "Inicia la civilización Nómadas Aerostáticos.", "+30 Progreso Etapa · +16 Estab.", 4, 84.0, 285.0, 50.0, "sky_shoals", 1, 3, true, "Espíritu Celeste")
+            bNode("methane_drifters", "gas_bladders", "Vejigas de Flotación Térmica", "Permiten levitar en las bandas templadas de metano.", "+16% Flora · +12 Estabilidad", 1, 15.0, 23.0, 0.0, null, 0, 1),
+            bNode("methane_drifters", "mist_filter", "Filtros de Niebla de Amoníaco", "Extraen nutrientes químicos suspendidos en nubes.", "+14% Medio · +12% Energía", 1, 17.0, 27.0, 0.0, null, 2, 1),
+            bNode("methane_drifters", "sky_shoals", "Cardúmenes Celestes", "Formaciones de millones de organismos luminosos.", "+22% Biomasa · +20 Progreso", 2, 28.0, 72.0, 0.0, "gas_bladders", 0, 2),
+            bNode("methane_drifters", "storm_wings", "Aletas de Tormenta Joviana", "Aprovechan corrientes de chorro para viajar miles de km.", "+22% Fauna · +50 Genoma", 3, 48.0, 140.0, 22.0, "mist_filter", 2, 2),
+            bNode("methane_drifters", "sky_mind", "Conciencia de las Alturas", "Inicia la civilización Nómadas Aerostáticos.", "+30 Progreso Etapa · +16 Estab.", 4, 92.0, 315.0, 52.0, "sky_shoals", 1, 3, true, "Espíritu Celeste")
         ),
         "aerostat_symbionts" to listOf(
-            bNode("aerostat_symbionts", "volt_membranes", "Membranas Voltaicas", "Convierten estática nubosa directamente en vigor celular.", "+18% Energía · +12 Estabilidad", 1, 13.0, 20.0, 0.0, null, 0, 1),
-            bNode("aerostat_symbionts", "floating_domes", "Cúpulas Biológicas Colgantes", "Nidos simbióticos suspendidos en armonía de presión.", "+16 Estabilidad · +12% Ciencia", 1, 16.0, 24.0, 0.0, null, 2, 1),
-            bNode("aerostat_symbionts", "thunder_net", "Red Bioeléctrica de Tormenta", "Conecta colonias mediante pulsos en las nubes altas.", "+18% Ciencia · +20 Progreso", 2, 26.0, 62.0, 0.0, "volt_membranes", 0, 2),
-            bNode("aerostat_symbionts", "baro_senses", "Sentido Barométrico Colectivo", "Predice huracanes planetarios y coordina migraciones.", "+20% Fauna · +56 Genoma", 3, 44.0, 125.0, 24.0, "floating_domes", 2, 2),
-            bNode("aerostat_symbionts", "aerostat_cortex", "Córtex de la Estratosfera", "Conduce a los Nómadas Aerostáticos.", "+30 Progreso Etapa · +18% Ciencia", 4, 86.0, 280.0, 54.0, "thunder_net", 1, 3, true, "Cúpula Pensante")
+            bNode("aerostat_symbionts", "volt_membranes", "Membranas Voltaicas", "Convierten estática nubosa directamente en vigor celular.", "+18% Energía · +12 Estabilidad", 1, 15.0, 22.0, 0.0, null, 0, 1),
+            bNode("aerostat_symbionts", "floating_domes", "Cúpulas Biológicas Colgantes", "Nidos simbióticos suspendidos en armonía de presión.", "+16 Estabilidad · +12% Ciencia", 1, 18.0, 26.0, 0.0, null, 2, 1),
+            bNode("aerostat_symbionts", "thunder_net", "Red Bioeléctrica de Tormenta", "Conecta colonias mediante pulsos en las nubes altas.", "+18% Ciencia · +20 Progreso", 2, 28.0, 68.0, 0.0, "volt_membranes", 0, 2),
+            bNode("aerostat_symbionts", "baro_senses", "Sentido Barométrico Colectivo", "Predice huracanes planetarios y coordina migraciones.", "+20% Fauna · +56 Genoma", 3, 48.0, 138.0, 24.0, "floating_domes", 2, 2),
+            bNode("aerostat_symbionts", "aerostat_cortex", "Córtex de la Estratosfera", "Conduce a los Nómadas Aerostáticos.", "+30 Progreso Etapa · +18% Ciencia", 4, 94.0, 308.0, 56.0, "thunder_net", 1, 3, true, "Cúpula Pensante")
         )
     )
 
-    // ==================== 3. ÁRBOLES DE CIVILIZACIÓN INTELIGENTE (8 arquetipos × 5 nodos) ====================
+    // ==================== 3. ÁRBOLES DE CIVILIZACIÓN INTELIGENTE (8 arquetipos × 15 nodos) ====================
     private fun cNode(
         civId: String,
         suffix: String,
@@ -325,13 +326,13 @@ object SimUniqueTrees {
         eCost: Double,
         bCost: Double,
         cCost: Double,
-        prereq: String? = null,
+        prereqs: List<String> = emptyList(),
         col: Int,
         row: Int,
         milestone: Boolean = false,
         trait: String? = null
     ): TechNode {
-        val pre = if (prereq == null) emptyList() else listOf("civ_${civId}_$prereq")
+        val pre = prereqs.map { "civ_${civId}_$it" }
         return TechNode(
             id = "civ_${civId}_$suffix",
             phase = ProgressionPhase.SOCIETY,
@@ -347,68 +348,209 @@ object SimUniqueTrees {
             isMilestone = milestone,
             branchCol = col,
             gridRow = row,
-            vfx = if (minRank >= 10) PlanetVfxType.SHIELD else PlanetVfxType.BIO_BLOOM,
+            vfx = when {
+                milestone -> PlanetVfxType.DYSON_SURGE
+                minRank >= 10 -> PlanetVfxType.SHIELD
+                else -> PlanetVfxType.BIO_BLOOM
+            },
             traitReward = trait
         )
     }
 
-    val societyByCiv: Map<String, List<TechNode>> = mapOf(
-        "civ_terral_architects" to listOf(
-            cNode("terral_architects", "gardens", "Ciudades-Jardín Terrales", "Urbanismo en armonía con bosques y agricultura.", "+18 Unidad · +14 Estabilidad", 6, 95.0, 280.0, 80.0, null, 0, 0),
-            cNode("terral_architects", "charter", "Carta de Navegación Continental", "Unifica comercio y conocimiento entre hemisferios.", "+18% Ciencia · +120 Cultura", 7, 150.0, 520.0, 180.0, "gardens", 2, 0),
-            cNode("terral_architects", "bio_industry", "Industria Bio-Regenerativa", "Eleva la producción sin contaminar la atmósfera.", "-16 Polución · +20% Biomasa", 8, 280.0, 1200.0, 420.0, "charter", 0, 1),
-            cNode("terral_architects", "orbital_ring", "Elevadores y Anillo Orbital", "Consolida presencia permanente sobre la órbita baja.", "+2 Estaciones · +1 Flota", 10, 620.0, 3200.0, 1100.0, "bio_industry", 2, 1),
-            cNode("terral_architects", "verdan_dyson", "Corona Dyson Esmeralda", "Obra cúspide de los Arquitectos Terrales.", "+2 Segmentos Dyson · +2 Flotas", 11, 1400.0, 8500.0, 2800.0, "orbital_ring", 1, 2, true, "Hegemonía Verde")
-        ),
-        "civ_mycelial_mind" to listOf(
-            cNode("mycelial_mind", "root_council", "Concilio de Raíces Profundas", "Decisiones instantáneas compartidas por red micelial.", "+22 Unidad · +12 Estabilidad", 6, 90.0, 260.0, 85.0, null, 0, 0),
-            cNode("mycelial_mind", "spore_archive", "Archivos Vivientes de Esporas", "Almacena historia entera en colonias subterráneas.", "+20% Ciencia · +140 Cultura", 7, 145.0, 490.0, 195.0, "root_council", 2, 0),
-            cNode("mycelial_mind", "living_tunnels", "Metrópolis Cavernarias", "Cero huella térmica y resistencia total a impactos.", "+18 Estabilidad · -18 Polución", 8, 270.0, 1150.0, 440.0, "spore_archive", 0, 1),
-            cNode("mycelial_mind", "spore_ships", "Arcas de Esporas Orbitales", "Transporta conciencia simbiótica hacia mundos vecinos.", "+2 Estaciones · +1 Flota", 10, 600.0, 3000.0, 1200.0, "living_tunnels", 2, 1),
-            cNode("mycelial_mind", "galactic_mycelium", "Micelio Interestelar", "Conecta estrellas bajo una sola red mental.", "+2 Segmentos Dyson · +2 Flotas", 11, 1380.0, 8200.0, 3000.0, "spore_ships", 1, 2, true, "Red Galáctica")
-        ),
-        "civ_violet_photonic" to listOf(
-            cNode("violet_photonic", "prism_temples", "Observatorios de Prisma UV", "Cartografía temprana de órbitas y radiación estelar.", "+22% Ciencia · +120 Cultura", 6, 95.0, 250.0, 95.0, null, 0, 0),
-            cNode("violet_photonic", "optic_compute", "Cómputo Óptico de Silicio", "Procesamiento por luz violeta multiplica el avance.", "+24% Ciencia · +180 Cultura", 7, 160.0, 480.0, 210.0, "prism_temples", 2, 0),
-            cNode("violet_photonic", "laser_grid", "Red de Lentes Solares", "Concentra energía estelar limpia sobre todo el mundo.", "+28% Energía · +14 Estabilidad", 8, 300.0, 1100.0, 460.0, "optic_compute", 0, 1),
-            cNode("violet_photonic", "photonic_fleet", "Flotas de Vela Fotónica", "Naves veloces propulsadas por haces coherentes.", "+2 Estaciones · +2 Flotas", 10, 640.0, 2900.0, 1250.0, "laser_grid", 2, 1),
-            cNode("violet_photonic", "violet_dyson", "Lente Dyson Violeta", "Domina el espectro completo de la estrella natal.", "+3 Segmentos Dyson · +2 Flotas", 11, 1450.0, 8000.0, 3200.0, "photonic_fleet", 1, 2, true, "Señores de la Luz")
-        ),
-        "civ_pelagic_choir" to listOf(
-            cNode("pelagic_choir", "reef_agora", "Ágoras de Arrecife Acústico", "Asambleas marinas guiadas por canto armónico.", "+20 Unidad · +14 Estabilidad", 6, 92.0, 290.0, 80.0, null, 0, 0),
-            cNode("pelagic_choir", "sonar_net", "Red Global de Sonar", "Comunicación instantánea a través de todos los océanos.", "+20% Ciencia · +135 Cultura", 7, 150.0, 520.0, 185.0, "reef_agora", 2, 0),
-            cNode("pelagic_choir", "abyss_cities", "Cúpulas Abisales Presurizadas", "Expande la civilización al lecho oceánico profundo.", "+22% Biomasa · +16 Estabilidad", 8, 285.0, 1250.0, 420.0, "sonar_net", 0, 1),
-            cNode("pelagic_choir", "hydro_launch", "Lanzaderas Hidro-Orbitales", "Emprende vuelo espacial desde plataformas marinas.", "+2 Estaciones · +1 Flota", 10, 620.0, 3150.0, 1150.0, "abyss_cities", 2, 1),
-            cNode("pelagic_choir", "pelagic_dyson", "Esfera Coralina Estelar", "Canta entre las estrellas con estaciones oceánicas.", "+2 Segmentos Dyson · +2 Flotas", 11, 1400.0, 8600.0, 2900.0, "hydro_launch", 1, 2, true, "Voz de los Mares")
-        ),
-        "civ_cryo_watchers" to listOf(
-            cNode("cryo_watchers", "ice_sanctums", "Santuarios bajo la Bóveda", "Estabilidad serena lejos de tormentas superficiales.", "+18 Estabilidad · +120 Cultura", 6, 90.0, 260.0, 90.0, null, 0, 0),
-            cNode("cryo_watchers", "superconduct", "Superconductividad Glacial", "Aprovecha el frío natural para ciencia de frontera.", "+24% Ciencia · +190 Cultura", 7, 155.0, 490.0, 205.0, "ice_sanctums", 2, 0),
-            cNode("cryo_watchers", "aurora_beacons", "Balizas de Aurora Boreal", "Protegen el cielo y guían satélites criogénicos.", "+20 Campo Mag. · +18% Energía", 8, 290.0, 1120.0, 450.0, "superconduct", 0, 1),
-            cNode("cryo_watchers", "cryo_armada", "Cruceros Criogénicos", "Naves de largo alcance resistentes al vacío profundo.", "+2 Estaciones · +2 Flotas", 10, 610.0, 2950.0, 1220.0, "aurora_beacons", 2, 1),
-            cNode("cryo_watchers", "boreal_dyson", "Corona Boreal Dyson", "Enfriamiento estelar perfecto para energía suprema.", "+2 Segmentos Dyson · +2 Flotas", 11, 1420.0, 8100.0, 3100.0, "cryo_armada", 1, 2, true, "Oráculos del Hielo")
-        ),
-        "civ_igneous_forge" to listOf(
-            cNode("igneous_forge", "magma_kilns", "Hornos de Magma Comunal", "Metalurgia temprana extraordinaria en calderas.", "+22% Energía · +1 Flota", 6, 100.0, 270.0, 75.0, null, 0, 0),
-            cNode("igneous_forge", "basalt_citadels", "Ciudadelas de Basalto", "Fortalezas impenetrables y logística industrial.", "+18 Defensa · +150 Cultura", 7, 165.0, 500.0, 175.0, "magma_kilns", 2, 0),
-            cNode("igneous_forge", "mantle_reactors", "Reactores de Manto Profundo", "Energía colosal para flotas y defensa planetaria.", "+30% Energía · +1 Flota", 8, 320.0, 1180.0, 410.0, "basalt_citadels", 0, 1),
-            cNode("igneous_forge", "iron_armada", "Armada de Hierro Volcánico", "Poder militar temible en todo el sector estelar.", "+2 Estaciones · +3 Flotas", 10, 660.0, 3100.0, 1120.0, "mantle_reactors", 2, 1),
-            cNode("igneous_forge", "vulcan_dyson", "Forja Dyson Estelar", "Convierte el calor solar en un astillero galáctico.", "+2 Segmentos Dyson · +3 Flotas", 11, 1500.0, 8400.0, 2850.0, "iron_armada", 1, 2, true, "Imperio de Brasas")
-        ),
-        "civ_oasis_caravans" to listOf(
-            cNode("oasis_caravans", "water_law", "Ley Sagrada del Agua", "Pactos comerciales justos multiplican la unidad.", "+22 Unidad · +14 Estabilidad", 6, 92.0, 275.0, 85.0, null, 0, 0),
-            cNode("oasis_caravans", "canyon_rails", "Rutas de Cañón Veloz", "Conecta oasis aislados en una red de intercambio.", "+18% Ciencia · +145 Cultura", 7, 150.0, 500.0, 190.0, "water_law", 2, 0),
-            cNode("oasis_caravans", "solar_bazaars", "Bazares Solares Globales", "Cosecha el sol implacable del desierto como riqueza.", "+26% Energía · +14 Estabilidad", 8, 280.0, 1150.0, 430.0, "canyon_rails", 0, 1),
-            cNode("oasis_caravans", "mirage_corridor", "Corredor Comercial Orbital", "Estaciones que unen sistemas estelares vecinos.", "+2 Estaciones · +2 Flotas", 10, 610.0, 3050.0, 1180.0, "solar_bazaars", 2, 1),
-            cNode("oasis_caravans", "golden_dyson", "Corona Dorada de Comercio", "El eje económico y diplomático del sector.", "+2 Segmentos Dyson · +2 Flotas", 11, 1400.0, 8250.0, 2950.0, "mirage_corridor", 1, 2, true, "Ligas del Sol")
-        ),
-        "civ_aerostat_nomads" to listOf(
-            cNode("aerostat_nomads", "cloud_tents", "Cúpulas Nómadas del Viento", "Aldeas suspendidas que navegan corrientes cálidas.", "+18 Unidad · +14 Estabilidad", 6, 98.0, 265.0, 85.0, null, 0, 0),
-            cNode("aerostat_nomads", "thunder_sails", "Velas de Relámpago Joviano", "Almacena energía de tormentas para toda la flota.", "+26% Energía · +145 Cultura", 7, 160.0, 495.0, 195.0, "cloud_tents", 2, 0),
-            cNode("aerostat_nomads", "sky_arcologies", "Arcologías Estratosféricas", "Metrópolis suspendidas con laboratorios celestes.", "+22% Ciencia · +16 Estabilidad", 8, 295.0, 1140.0, 445.0, "thunder_sails", 0, 1),
-            cNode("aerostat_nomads", "gas_skimmers", "Astillero de Órbita Alta", "Lanzamiento espacial eficiente desde nubes altas.", "+2 Estaciones · +2 Flotas", 10, 630.0, 3000.0, 1200.0, "sky_arcologies", 2, 1),
-            cNode("aerostat_nomads", "aether_dyson", "Anillo Dyson del Éter", "Navega y cosecha el viento solar entre estrellas.", "+2 Segmentos Dyson · +2 Flotas", 11, 1440.0, 8200.0, 3050.0, "gas_skimmers", 1, 2, true, "Señores del Cielo")
+    private fun buildCiv15(
+        civId: String,
+        traitFinal: String,
+        labels: List<Triple<String, String, String>> // 15 entradas: (name, shortDesc, effectText)
+    ): List<TechNode> {
+        val keys = listOf(
+            "t01_language", "t02_tools",
+            "t03_agri", "t04_laws",
+            "t05_unification", "t06_metal",
+            "t07_writing", "t08_diplomacy",
+            "t09_industry", "t10_powergrid",
+            "t11_computing", "t12_biotech",
+            "t13_lunar", "t14_orbital_arms",
+            "t15_dyson_ark"
         )
+        val specs = listOf(
+            // (minRank, eCost, bCost, cCost, prereqs, col, row, milestone)
+            Triple(6, listOf(90.0, 260.0, 65.0), Triple(emptyList<String>(), 0, 0)),
+            Triple(6, listOf(120.0, 340.0, 95.0), Triple(listOf(keys[0]), 2, 0)),
+            Triple(7, listOf(170.0, 520.0, 150.0), Triple(listOf(keys[1]), 0, 1)),
+            Triple(7, listOf(190.0, 560.0, 180.0), Triple(listOf(keys[1]), 2, 1)),
+            Triple(7, listOf(240.0, 740.0, 250.0), Triple(listOf(keys[2], keys[3]), 1, 2)), // Unificación continental ★
+            Triple(8, listOf(310.0, 960.0, 340.0), Triple(listOf(keys[2]), 0, 3)),
+            Triple(8, listOf(340.0, 1020.0, 390.0), Triple(listOf(keys[4]), 1, 3)),       // Escritura y archivos
+            Triple(8, listOf(380.0, 1140.0, 460.0), Triple(listOf(keys[3], keys[4]), 2, 3)),
+            Triple(9, listOf(490.0, 1550.0, 640.0), Triple(listOf(keys[5], keys[6]), 0, 4)),
+            Triple(9, listOf(580.0, 1880.0, 820.0), Triple(listOf(keys[8]), 2, 4)),       // Red planetaria
+            Triple(10, listOf(780.0, 2600.0, 1250.0), Triple(listOf(keys[9]), 0, 5)),     // Cómputo
+            Triple(10, listOf(860.0, 2900.0, 1450.0), Triple(listOf(keys[9], keys[7]), 2, 5)),
+            Triple(11, listOf(1150.0, 4100.0, 2100.0), Triple(listOf(keys[10], keys[11]), 0, 6)), // Colonias lunares
+            Triple(11, listOf(1280.0, 4600.0, 2400.0), Triple(listOf(keys[10]), 2, 6)),   // Arsenal orbital a distancia
+            Triple(12, listOf(1850.0, 7400.0, 3800.0), Triple(listOf(keys[12], keys[13]), 1, 7))  // Arcas/Dyson ★
+        )
+        return keys.mapIndexed { idx, suffix ->
+            val (name, desc, effect) = labels[idx]
+            val (minRank, costs, layout) = specs[idx]
+            val (prereqs, col, row) = layout
+            val isMile = idx == 4 || idx == 12 || idx == 14
+            cNode(
+                civId = civId,
+                suffix = suffix,
+                name = name,
+                desc = desc,
+                effect = effect,
+                minRank = minRank,
+                eCost = costs[0],
+                bCost = costs[1],
+                cCost = costs[2],
+                prereqs = prereqs,
+                col = col,
+                row = row,
+                milestone = isMile,
+                trait = if (idx == 14) traitFinal else null
+            )
+        }
+    }
+
+    val societyByCiv: Map<String, List<TechNode>> = mapOf(
+        "civ_terral_architects" to buildCiv15("terral_architects", "Hegemonía Verde", listOf(
+            Triple("Dialecto del Dosel", "Primer lenguaje simbólico entre aldeas forestales.", "+10 Unidad · +6% Ciencia"),
+            Triple("Carpintería de Piedra Viva", "Herramientas compuestas y refugios sostenibles.", "+8 Estabilidad · +10 Cultura"),
+            Triple("Huertos Escalonados", "Agricultura circular que multiplica los excedentes.", "+14% Biomasa · +8 Estabilidad"),
+            Triple("Códice de los Jardines", "Leyes comunes para resolver disputas entre regiones.", "+12 Unidad · +12% Ciencia"),
+            Triple("Carta de Unificación Terral ★", "Pacto histórico para integrar las 4 regiones del mundo.", "Impulso Unificación · +18 Unidad"),
+            Triple("Forja Verde Templada", "Metalurgia limpia y maquinaria hidráulica temprana.", "+10 Defensa · +15% Energía"),
+            Triple("Archivos de Hoja y Plata", "Escritura sistemática y universidades continentales.", "+18% Ciencia · +180 Cultura"),
+            Triple("Ligas de Comercio Fluvial", "Diplomacia organizada y caravanas globales.", "+16 Relación IA · +12 Unidad"),
+            Triple("Industria Bio-Regenerativa", "Fábricas integradas al ecosistema sin colapsar el clima.", "-14 Polución · +18% Energía"),
+            Triple("Red Solar Continental", "Energía limpia enlazando cada ciudad del planeta.", "+22% Energía · +14 Estabilidad"),
+            Triple("Sintetizadores Cuánticos", "Redes de cálculo global para planificar la era espacial.", "+24% Ciencia · +260 Cultura"),
+            Triple("Longevidad Ecológica", "Biotecnología que refuerza población y resiliencia.", "+18 Estabilidad · +20% Biomasa"),
+            Triple("Bases Lunares Esmeralda ★", "Colonias científicas y defensivas sobre las lunas natales.", "+2 Defensa Orbital · +1 Colonia Lunar"),
+            Triple("Artillería Orbital de Precisión", "Armas de largo alcance para disuadir mundos rivales.", "+2 Defensa · +1 Flota"),
+            Triple("Corona Dyson Esmeralda ★", "Obra cúspide: esfera solar y flotas generacionales.", "+2 Segmentos Dyson · +3 Flotas")
+        )),
+        "civ_mycelial_mind" to buildCiv15("mycelial_mind", "Red Galáctica", listOf(
+            Triple("Señales Químicas de Tribu", "Sincroniza clanes mediante feromonas y recuerdos.", "+12 Unidad · +6% Ciencia"),
+            Triple("Cultivo de Espora Noble", "Domesticación de hongos nutritivos subterráneos.", "+14% Biomasa · +8 Estabilidad"),
+            Triple("Cavernas de Grano Ámbar", "Reservas alimentarias inmunes a sequías y ceniza.", "+16% Biomasa · +10 Estabilidad"),
+            Triple("Concilio de Raíces Profundas", "Asamblea colectiva de decisión rápida sin guerras civiles.", "+16 Unidad · +10% Ciencia"),
+            Triple("Pacto del Micelio Único ★", "Enlaza las 4 regiones bajo una sola conciencia pactada.", "Impulso Unificación · +20 Unidad"),
+            Triple("Fundición en Grieta Fértil", "Aleaciones endurecidas por biomineralización.", "+10 Defensa · +14% Energía"),
+            Triple("Archivos Vivientes de Esporas", "Almacena milenios de historia en redes subterráneas.", "+20% Ciencia · +190 Cultura"),
+            Triple("Embajadas de Simbiosis", "Protocolos de paz y comercio con mundos vecinos.", "+18 Relación IA · +12 Unidad"),
+            Triple("Metrópolis Cavernarias", "Cero huella térmica y resistencia frente a impactos.", "+16 Estabilidad · -16 Polución"),
+            Triple("Red Bio-Eléctrica del Manto", "Transporta energía por filamentos subterráneos.", "+24% Energía · +12 Estabilidad"),
+            Triple("Cómputo Neuronal Micelial", "Superinteligencia distribuida en kilómetros de suelo.", "+26% Ciencia · +280 Cultura"),
+            Triple("Regeneración Celular Simbiótica", "Cura enfermedades y estabiliza mundos extremos.", "+20 Estabilidad · +20% Biomasa"),
+            Triple("Cúpulas Lunares de Esporas ★", "Convierte las lunas en nodos pensantes del imperio.", "+2 Defensa Orbital · +1 Colonia Lunar"),
+            Triple("Esporas Balísticas Orbitales", "Sistemas de ataque y asedio a distancia interplanetaria.", "+2 Defensa · +1 Flota"),
+            Triple("Micelio Interestelar Dyson ★", "Conecta estrellas bajo una sola red mental.", "+2 Segmentos Dyson · +3 Flotas")
+        )),
+        "civ_violet_photonic" to buildCiv15("violet_photonic", "Señores de la Luz", listOf(
+            Triple("Lenguaje de Destellos UV", "Comunicación precisa a larga distancia mediante espejos.", "+12% Ciencia · +8 Unidad"),
+            Triple("Lentes de Cuarzo Violeta", "Instrumentos ópticos para astronomía y navegación.", "+14% Ciencia · +8 Energía"),
+            Triple("Invernaderos de Espectro Total", "Cultivos acelerados por luz filtrada artificial.", "+14% Biomasa · +10% Energía"),
+            Triple("Tribunal de la Óptica", "Leyes racionales guiadas por verificación científica.", "+14 Unidad · +12% Ciencia"),
+            Triple("Concordato Fotónico Global ★", "Une las 4 regiones mediante torres de señal óptica.", "Impulso Unificación · +18 Unidad"),
+            Triple("Forja de Silicio Puro", "Materiales cristalinos de altísima precisión industrial.", "+10 Defensa · +16% Energía"),
+            Triple("Observatorios de Prisma UV", "Cartografía completa del sistema estelar anfitrión.", "+22% Ciencia · +210 Cultura"),
+            Triple("Señales Diplomáticas Coherentes", "Contacto estelar temprano con vecinos inteligentes.", "+16 Relación IA · +12% Ciencia"),
+            Triple("Red de Lentes Solares", "Concentra luz estelar limpia hacia todo el planeta.", "+26% Energía · -12 Polución"),
+            Triple("Fotónica de Alta Potencia", "Industria de precisión con pérdidas mínimas.", "+24% Energía · +14 Estabilidad"),
+            Triple("Cómputo Óptico de Silicio", "Procesadores de luz violeta multiplican la ciencia.", "+28% Ciencia · +300 Cultura"),
+            Triple("Terapias de Resonancia UV", "Extiende la longevidad y protege contra radiación.", "+18 Estabilidad · -14 Radiación"),
+            Triple("Observatorios Lunares UV ★", "Bases lunares con telescopios y escudos fotónicos.", "+2 Defensa Orbital · +1 Colonia Lunar"),
+            Triple("Haces Orbitales de Defensa", "Láseres de largo alcance para neutralizar flotas rivales.", "+3 Defensa · +1 Flota"),
+            Triple("Lente Dyson Violeta ★", "Domina el espectro completo de la estrella natal.", "+3 Segmentos Dyson · +3 Flotas")
+        )),
+        "civ_pelagic_choir" to buildCiv15("pelagic_choir", "Voz de los Mares", listOf(
+            Triple("Canto de Marea y Nombre", "Tradición oral acústica que une cardúmenes y clanes.", "+12 Unidad · +6% Ciencia"),
+            Triple("Arpones de Coral Pulido", "Herramientas anfibias para recolectar recursos abisales.", "+10 Estabilidad · +12% Biomasa"),
+            Triple("Granjas de Kelp Luminoso", "Praderas marinas cultivan biomasa en masa.", "+18% Biomasa · +8 Estabilidad"),
+            Triple("Ágoras de Arrecife Acústico", "Asambleas oceánicas guiadas por armonía y pactos.", "+16 Unidad · +10% Ciencia"),
+            Triple("Coro de Unificación Oceánica ★", "Integra las 4 regiones costeras e insulares del planeta.", "Impulso Unificación · +20 Unidad"),
+            Triple("Metalurgia de Fumarola", "Fundición submarina usando presión y calor abisal.", "+10 Defensa · +15% Energía"),
+            Triple("Red Global de Sonar", "Comunicación instantánea a través de todos los mares.", "+20% Ciencia · +190 Cultura"),
+            Triple("Diplomacia de las Corrientes", "Acuerdos comerciales estables con mundos vecinos.", "+18 Relación IA · +12 Unidad"),
+            Triple("Cúpulas Abisales Presurizadas", "Metrópolis en el lecho profundo ricas en minerales.", "+18 Estabilidad · +20% Biomasa"),
+            Triple("Turbinas Termohalinas", "Aprovecha mareas y corrientes para energía perpetua.", "+22% Energía · +14 Estabilidad"),
+            Triple("Matrices Bio-Acústicas", "Cómputo paralelo inspirado en coros de sonar.", "+24% Ciencia · +270 Cultura"),
+            Triple("Génesis Anfibia Superior", "Permite colonizar tanto mares como continentes secos.", "+18 Estabilidad · +18% Biomasa"),
+            Triple("Estaciones Lunares Mareales ★", "Colonias lunares que regulan mareas y defensa orbital.", "+2 Defensa Orbital · +1 Colonia Lunar"),
+            Triple("Torpedos de Vacío Orbitales", "Armamento guiado desde plataformas marinas al espacio.", "+2 Defensa · +1 Flota"),
+            Triple("Esfera Coralina Dyson ★", "Canta entre las estrellas con estaciones oceánicas.", "+2 Segmentos Dyson · +3 Flotas")
+        )),
+        "civ_cryo_watchers" to buildCiv15("cryo_watchers", "Oráculos del Hielo", listOf(
+            Triple("Resonancia de Caverna Helada", "Señales sonoras que atraviesan bóvedas de escarcha.", "+10 Unidad · +8% Ciencia"),
+            Triple("Picos de Cuarzo Glacial", "Herramientas térmicas resistentes al frío extremo.", "+10 Estabilidad · +10 Cultura"),
+            Triple("Invernaderos Geotérmicos", "Cosechas tibias bajo el hielo alimentan grandes pueblos.", "+16% Biomasa · +10 Estabilidad"),
+            Triple("Santuarios bajo la Bóveda", "Gobierno sabio que prioriza la estabilidad social.", "+14 Unidad · +12% Ciencia"),
+            Triple("Alianza del Hielo Eterno ★", "Unifica las 4 regiones polares y subglaciales.", "Impulso Unificación · +18 Unidad"),
+            Triple("Acero Criogénico", "Aleaciones ultra resistentes a choques y vacío.", "+12 Defensa · +14% Energía"),
+            Triple("Superconductividad Glacial", "Aprovecha el frío natural para ciencia de frontera.", "+24% Ciencia · +210 Cultura"),
+            Triple("Pactos de Silencio y Saber", "Intercambio científico profundo con civilizaciones IA.", "+18 Relación IA · +14% Ciencia"),
+            Triple("Balizas de Aurora Boreal", "Protegen el cielo y canalizan partículas estelares.", "+18 Campo Mag. · +20% Energía"),
+            Triple("Reactores de Contraste Térmico", "Energía continua entre el núcleo tibio y la superficie.", "+24% Energía · +14 Estabilidad"),
+            Triple("Cómputo Cuántico Superconductor", "Ventaja tecnológica natural a temperaturas bajas.", "+28% Ciencia · +290 Cultura"),
+            Triple("Crio-Conservación de Especie", "Asegura resiliencia genética ante cualquier crisis.", "+20 Estabilidad · +16% Biomasa"),
+            Triple("Bastiones Lunares Boreales ★", "Colonias lunares con refrigeración perfecta para flotas.", "+2 Defensa Orbital · +1 Colonia Lunar"),
+            Triple("Rieles Magnéticos de Hielo", "Proyectiles hiperveloces disparados desde el limbo lunar.", "+3 Defensa · +1 Flota"),
+            Triple("Corona Boreal Dyson ★", "Enfriamiento estelar óptimo para energía suprema.", "+2 Segmentos Dyson · +3 Flotas")
+        )),
+        "civ_igneous_forge" to buildCiv15("igneous_forge", "Imperio de Brasas", listOf(
+            Triple("Gritos de Caldera", "Lenguaje marcial y pragmático nacido entre erupciones.", "+10 Unidad · +6% Energía"),
+            Triple("Hornos de Magma Comunal", "Metalurgia temprana extraordinaria en grietas activas.", "+16% Energía · +1 Flota"),
+            Triple("Terrazas de Ceniza Fértil", "Cultivos minerales nutren poblaciones robustas.", "+14% Biomasa · +10 Estabilidad"),
+            Triple("Código del Hierro y Brasa", "Disciplina legal orientada a la defensa común.", "+14 Unidad · +10 Defensa"),
+            Triple("Imperio Unificado de Calderas ★", "Somete o pacta con las 4 regiones volcánicas del planeta.", "Impulso Unificación · +18 Unidad · +1 Flota"),
+            Triple("Ciudadelas de Basalto", "Fortalezas impenetrables y logística industrial pesada.", "+14 Defensa · +160 Cultura"),
+            Triple("Tablas de Obsidiana", "Historia militar y ciencia física grabada en piedra.", "+18% Ciencia · +180 Cultura"),
+            Triple("Tributos y Comercio de Metal", "Intercambia aleaciones raras por ciencia y respeto.", "+14 Relación IA · +16% Energía"),
+            Triple("Reactores de Manto Profundo", "Energía colosal para industria y armamento planetario.", "+28% Energía · +1 Flota"),
+            Triple("Fundición Orbital Temprana", "Lanza bloques blindados desde volcanes electromagnéticos.", "+24% Energía · +12 Defensa"),
+            Triple("Motores de Cálculo Térmico", "Supercómputo optimizado para táctica e ingeniería.", "+22% Ciencia · +250 Cultura"),
+            Triple("Biología Piro-Resistente", "Refuerza colonos para mundos duros e invasiones.", "+18 Estabilidad · +18% Biomasa"),
+            Triple("Astilleros Lunares de Basalto ★", "Convierte las lunas en fortalezas y astilleros de guerra.", "+3 Defensa Orbital · +1 Colonia Lunar"),
+            Triple("Bombardeo Cinético de Caldera", "Lanza meteoritos e impactos de alta masa a distancia.", "+3 Defensa · +2 Flotas"),
+            Triple("Forja Dyson Estelar ★", "Convierte el calor solar en un astillero galáctico.", "+2 Segmentos Dyson · +4 Flotas")
+        )),
+        "civ_oasis_caravans" to buildCiv15("oasis_caravans", "Ligas del Sol", listOf(
+            Triple("Señas de Duna y Estrella", "Orientación y lengua franca para nómadas del desierto.", "+12 Unidad · +6% Ciencia"),
+            Triple("Cisternas Talladas en Roca", "Conserva cada gota de lluvia y rocío nocturno.", "+10 Estabilidad · +12% Biomasa"),
+            Triple("Jardines Escalón de Oasis", "Agricultura eficiente en gargantas sombreadas.", "+16% Biomasa · +10 Estabilidad"),
+            Triple("Ley Sagrada del Agua", "Pactos comerciales justos multiplican la estabilidad.", "+18 Unidad · +10% Ciencia"),
+            Triple("Concordia de los 4 Oasis ★", "Unifica las 4 regiones áridas mediante rutas y pactos.", "Impulso Unificación · +20 Unidad"),
+            Triple("Aleaciones de Sílice Ligera", "Estructuras resistentes a tormentas de arena.", "+10 Defensa · +15% Energía"),
+            Triple("Rutas de Cañón Veloz", "Conecta oasis lejanos en una red científica continua.", "+20% Ciencia · +200 Cultura"),
+            Triple("Embajadas de Mercaderes", "Gana influencia y ciencia con cada nación vecina.", "+20 Relación IA · +14 Unidad"),
+            Triple("Bazares Solares Globales", "Cosecha el sol implacable del desierto como riqueza.", "+26% Energía · +14 Estabilidad"),
+            Triple("Autopistas Fotovoltaicas", "Energía limpia y logística a través de todo el mundo.", "+24% Energía · -12 Polución"),
+            Triple("Cómputo de Arena de Silicio", "Procesamiento rápido con manufactura abundante.", "+25% Ciencia · +280 Cultura"),
+            Triple("Adaptación Hídrica Suprema", "Colonias autosuficientes en cualquier planeta seco.", "+20 Estabilidad · +18% Biomasa"),
+            Triple("Puertos Comerciales Lunares ★", "Colonias lunares como nodos de comercio y ciencia.", "+2 Defensa Orbital · +1 Colonia Lunar"),
+            Triple("Flota de Corso y Defensa", "Protege rutas espaciales y ataca rivales a distancia.", "+2 Defensa · +2 Flotas"),
+            Triple("Corona Dorada Dyson ★", "El eje económico y diplomático de todo el sector.", "+2 Segmentos Dyson · +3 Flotas")
+        )),
+        "civ_aerostat_nomads" to buildCiv15("aerostat_nomads", "Señores del Cielo", listOf(
+            Triple("Silbidos del Viento Alto", "Código acústico entre dirigibles y cúpulas flotantes.", "+12 Unidad · +6% Ciencia"),
+            Triple("Anclas de Tormenta", "Cosecha estática atmosférica para sostener campamentos.", "+14% Energía · +8 Estabilidad"),
+            Triple("Cultivos en Niebla de Metano", "Huerto suspendido de algas y biomasa ligera.", "+16% Biomasa · +10% Energía"),
+            Triple("Cúpulas Nómadas del Viento", "Aldeas móviles que evitan huracanes y guerras.", "+16 Unidad · +10 Estabilidad"),
+            Triple("Asamblea de las 4 Bandas ★", "Unifica las 4 regiones de corrientes atmosféricas.", "Impulso Unificación · +20 Unidad"),
+            Triple("Composite de Éter Ligero", "Materiales aeroespaciales desde la edad temprana.", "+10 Defensa · +16% Energía"),
+            Triple("Velas de Relámpago Joviano", "Almacena energía de tormentas para toda la civilización.", "+24% Energía · +190 Cultura"),
+            Triple("Flotas Mercantes de Nube", "Intercambio constante con civilizaciones del sistema.", "+18 Relación IA · +12% Ciencia"),
+            Triple("Arcologías Estratosféricas", "Metrópolis suspendidas con laboratorios celestes.", "+22% Ciencia · +16 Estabilidad"),
+            Triple("Colectores de Chorro Polar", "Energía continua de vientos supersónicos globales.", "+26% Energía · +12 Estabilidad"),
+            Triple("Cómputo Barométrico Global", "Modela climas y trayectorias orbitales con precisión.", "+26% Ciencia · +280 Cultura"),
+            Triple("Simbiosis de Alta Presión", "Habilita colonias rápidas en lunas y gigantes gaseosos.", "+18 Estabilidad · +18% Biomasa"),
+            Triple("Astillero de Órbita y Lunas ★", "Lanzamiento espacial eficiente desde nubes hacia lunas.", "+2 Defensa Orbital · +1 Colonia Lunar"),
+            Triple("Cruceros de Rayo Orbital", "Bombardeo energético a distancia desde la órbita alta.", "+2 Defensa · +2 Flotas"),
+            Triple("Anillo Dyson del Éter ★", "Navega y cosecha el viento solar entre estrellas.", "+2 Segmentos Dyson · +3 Flotas")
+        ))
     )
 
     val lineageSelectorNodes: List<TechNode> = SimLifeBranches.let { lb ->
@@ -424,7 +566,6 @@ object SimUniqueTrees {
                 ids.putIfAbsent("sel_lin_${branch.id}", lineageSelectorNode(branch, idx.coerceIn(0, 2)))
             }
         }
-        // Asegurar violet_silicon y amber_fungal incluidos para estrellas azules/rojas
         val blueStar = StarData(starType = StarPreset.BLUE.id)
         lb.branchesFor(blueStar, PlanetData(exoplanetType = ExoplanetPreset.ROCKY.id)).forEachIndexed { idx, branch ->
             ids.putIfAbsent("sel_lin_${branch.id}", lineageSelectorNode(branch, idx.coerceIn(0, 2)))
@@ -456,6 +597,58 @@ object SimUniqueTrees {
     fun civilizationTreeFor(civTreeId: String): List<TechNode> =
         societyByCiv[civTreeId] ?: societyByCiv["civ_terral_architects"]!!
 
+    /**
+     * Devuelve el árbol unificado continuo (Planeta -> Biología/Linaje -> Civilización -> Cosmos)
+     * para la única pestaña horizontal de Tecnología.
+     */
+    data class UnifiedColumn(
+        val colIndex: Int,
+        val bandIndex: Int, // 0=Planeta, 1=Biosfera, 2=Civilización, 3=Cosmos y Guerra
+        val label: String,
+        val nodes: List<TechNode>
+    )
+
+    fun unifiedTreeColumnsFor(star: StarData, planet: PlanetData, allFormNodes: List<TechNode>): List<UnifiedColumn> {
+        val unlocked = planet.unlockedTechs.toSet()
+        val chosenForm = allFormNodes.firstOrNull { unlocked.contains(it.id) }
+            ?: if (planet.planetFormed) allFormNodes.firstOrNull { it.id == "form_${planet.exoplanetType.lowercase()}" } else null
+        val col0Nodes = if (chosenForm != null) listOf(chosenForm) else allFormNodes
+        val planNodes = if (chosenForm != null) planetaryTreeFor(planet.exoplanetType) else emptyList()
+
+        val lineageChoices = lineageChoicesFor(star, planet)
+        val chosenLin = if (planet.lifeBranchId.isNotBlank()) {
+            listOfNotNull(byId["sel_lin_${planet.lifeBranchId}"])
+        } else {
+            lineageChoices
+        }
+        val bioNodes = if (planet.lifeBranchId.isNotBlank()) biologyTreeFor(planet.lifeBranchId) else emptyList()
+
+        val civId = resolveCivTreeId(planet)
+        val civNodes = civilizationTreeFor(civId)
+
+        val cols = mutableListOf<UnifiedColumn>()
+        var idx = 0
+        cols += UnifiedColumn(idx++, 0, "Arquetipo", col0Nodes)
+        for (r in 1..3) {
+            val rowNodes = planNodes.filter { it.gridRow == r }
+            if (rowNodes.isNotEmpty()) cols += UnifiedColumn(idx++, 0, "Planeta $r", rowNodes)
+        }
+        cols += UnifiedColumn(idx++, 1, "Linaje", chosenLin)
+        for (r in 1..3) {
+            val rowNodes = bioNodes.filter { it.gridRow == r }
+            if (rowNodes.isNotEmpty()) cols += UnifiedColumn(idx++, 1, "Vida $r", rowNodes)
+        }
+        val civLabels = listOf("Origen", "Agraria", "Unificación", "Clásica", "Industria", "Digital", "Lunas y Órbita", "Cosmos")
+        for (r in 0..7) {
+            val rowNodes = civNodes.filter { it.gridRow == r }
+            if (rowNodes.isNotEmpty()) {
+                val band = if (r <= 4) 2 else 3
+                cols += UnifiedColumn(idx++, band, civLabels.getOrElse(r) { "Civ $r" }, rowNodes)
+            }
+        }
+        return cols
+    }
+
     /** Aplica efectos mecánicos reales al completar cualquier nodo único de planeta, linaje o civilización. */
     fun applyUniqueNodeEffect(state: WorldState, planet: PlanetData, node: TechNode) {
         val id = node.id
@@ -466,7 +659,7 @@ object SimUniqueTrees {
                 if (branch != null) {
                     planet.lifeBranchId = branch.id
                     planet.lifeBranchName = branch.name
-                    planet.civTreeId = "" // se re-derivará del nuevo linaje
+                    planet.civTreeId = ""
                     resolveCivTreeId(planet)
                     planet.addTrait(branch.traitLabel)
                     planet.floraLevel = SimConstants.clampf(planet.floraLevel + 10.0, 0.0, 100.0)
@@ -530,23 +723,41 @@ object SimUniqueTrees {
                 }
             }
             id.startsWith("civ_") -> {
-                planet.societyUnity = SimConstants.clampf(planet.societyUnity + 12.0, 0.0, 100.0)
-                planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.16, 0.1, 3.5)
-                planet.culture += 120.0
+                planet.societyUnity = SimConstants.clampf(planet.societyUnity + 8.0, 0.0, 100.0)
+                planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.08, 0.1, 3.8)
+                planet.culture += 90.0
                 planet.sciencePoints = maxOf(planet.sciencePoints, planet.culture)
-                if (node.minCivRank >= 10) {
-                    planet.orbitalStations = (planet.orbitalStations + 2).coerceAtMost(8)
-                    planet.combatFleet = (planet.combatFleet + if (id.contains("forge") || id.contains("photonic")) 2 else 1).coerceAtMost(24)
+                planet.techLevel = SimConstants.clampf(planet.techLevel + 5.0, 0.0, 100.0)
+                SimEngine.ensureRegionsInitialized(planet)
+
+                when {
+                    id.contains("t05_unification") -> {
+                        planet.societyUnity = SimConstants.clampf(planet.societyUnity + 14.0, 0.0, 100.0)
+                        planet.addTrait("Pacto de Unificación")
+                    }
+                    id.contains("t09_industry") || id.contains("t10_powergrid") -> {
+                        planet.planetaryEnergyPerEra = SimConstants.clampf(planet.planetaryEnergyPerEra + 0.45, 0.5, 50.0)
+                    }
+                    id.contains("t13_lunar") -> {
+                        planet.orbitalDefense = (planet.orbitalDefense + 2).coerceAtMost(10)
+                        planet.orbitalStations = (planet.orbitalStations + 1).coerceAtMost(8)
+                        SimEngine.ensureMoonColonySlots(planet)
+                    }
+                    id.contains("t14_orbital_arms") -> {
+                        planet.orbitalDefense = (planet.orbitalDefense + 2).coerceAtMost(10)
+                        planet.groundDefense = (planet.groundDefense + 1).coerceAtMost(10)
+                        planet.combatFleet = (planet.combatFleet + 2).coerceAtMost(24)
+                    }
+                    id.contains("t15_dyson_ark") -> {
+                        state.dysonSegments = (state.dysonSegments + 2).coerceAtMost(12)
+                        planet.combatFleet = (planet.combatFleet + 3).coerceAtMost(24)
+                        planet.ships = maxOf(planet.ships, 4)
+                        planet.civRank = maxOf(planet.civRank, 12)
+                        planet.peakCivRank = maxOf(planet.peakCivRank, 12)
+                        planet.civStage = SimEngine.stageLabel(12)
+                    }
                 }
-                if (node.isMilestone) {
-                    state.dysonSegments = (state.dysonSegments + 2).coerceAtMost(12)
-                    planet.combatFleet = (planet.combatFleet + 2).coerceAtMost(24)
-                    planet.civRank = maxOf(planet.civRank, 12)
-                    planet.peakCivRank = maxOf(planet.peakCivRank, 12)
-                    planet.civStage = SimEngine.stageLabel(12)
-                } else {
-                    planet.stageProgress = (planet.stageProgress + 24.0).coerceAtMost(100.0)
-                }
+                planet.stageProgress = (planet.stageProgress + 16.0).coerceAtMost(100.0)
             }
         }
     }

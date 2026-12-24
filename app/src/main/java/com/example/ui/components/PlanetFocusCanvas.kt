@@ -110,8 +110,11 @@ fun PlanetFocusCanvas(
         label = "planet_bias"
     )
     var timeSec by remember { mutableFloatStateOf(0f) }
+    var manualSpinOffset by remember { mutableFloatStateOf(0f) }
+    var spinVelocity by remember { mutableFloatStateOf(0f) }
     val vfxProgress = remember { Animatable(1f) }
     val shakeAnim = remember { Animatable(0f) }
+    val blendAnim = remember { Animatable(1f) }
 
     val currentPaused by rememberUpdatedState(isPaused)
     val currentSpeedMult by rememberUpdatedState(simSpeedMultiplier)
@@ -132,6 +135,12 @@ fun PlanetFocusCanvas(
     var useFront by remember { mutableStateOf(true) }
     var currentImageBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
 
+    var prevSurfaceCache by remember { mutableStateOf<ProceduralGlobeRenderer.PlanetSurfaceCache?>(null) }
+    var currSurfaceCache by remember { mutableStateOf<ProceduralGlobeRenderer.PlanetSurfaceCache?>(null) }
+    var lastPlanetIdForCache by remember { mutableStateOf("") }
+    var moonImages by remember { mutableStateOf<Map<Int, ImageBitmap>>(emptyMap()) }
+    var ringImages by remember { mutableStateOf<Pair<ImageBitmap, ImageBitmap>?>(null) }
+
     val dustMotes = remember {
         List(32) { idx ->
             val h1 = ((idx * 9301 + 49297) % 233280) / 233280f
@@ -146,7 +155,7 @@ fun PlanetFocusCanvas(
         }
     }
 
-    // Giro continuo, sereno y proporcional a la velocidad de simulación (sin giro manual por arrastre)
+    // Reloj de 60 FPS continuo con inercia de giro táctil suave
     LaunchedEffect(Unit) {
         var lastNanos = 0L
         while (true) {
@@ -157,16 +166,99 @@ fun PlanetFocusCanvas(
                         0.0f
                     } else {
                         when {
-                            currentSpeedMult <= 0.6f -> 0.12f
-                            currentSpeedMult <= 1.1f -> 0.22f
-                            currentSpeedMult <= 2.1f -> 0.36f
-                            else -> 0.52f
+                            currentSpeedMult <= 0.6f -> 0.10f
+                            currentSpeedMult <= 1.1f -> 0.18f
+                            currentSpeedMult <= 2.1f -> 0.30f
+                            else -> 0.44f
                         }
                     }
                     timeSec += dt * angularVel
+                    if (abs(spinVelocity) > 0.002f) {
+                        manualSpinOffset += spinVelocity * dt
+                        spinVelocity *= (1f - (dt * 4.5f)).coerceIn(0f, 1f)
+                    } else {
+                        spinVelocity = 0f
+                    }
                 }
                 lastNanos = nanos
             }
+        }
+    }
+
+    // Hornea textura equirectangular en segundo plano SOLO cuando cambia la firma del planeta
+    val surfaceSig = remember(
+        planet.id,
+        planet.name,
+        planet.exoplanetType,
+        star.starType,
+        (planet.waterResources / 3.0).toInt(),
+        (planet.avgTemp / 8.0).toInt(),
+        (planet.floraLevel / 4.0).toInt(),
+        (planet.atmosphere * 14.0).toInt(),
+        (weather.smogDensity * 10f).toInt(),
+        (weather.cloudDensity * 10f).toInt(),
+        planet.civRank,
+        planet.unlockedTechs.size,
+        planet.lifeBranchId,
+        planet.craters.size,
+        planet.tectonicScars.size,
+        planet.cities.size,
+        weather.cycloneCount
+    ) {
+        ProceduralGlobeRenderer.surfaceSignature(star, planet, weather)
+    }
+
+    LaunchedEffect(surfaceSig) {
+        val baked = withContext(Dispatchers.Default) {
+            ProceduralGlobeRenderer.bakeSurfaceCache(latestStar, latestPlanet, latestWeather)
+        }
+        val samePlanet = lastPlanetIdForCache == latestPlanet.id && currSurfaceCache != null
+        if (samePlanet) {
+            prevSurfaceCache = currSurfaceCache
+            currSurfaceCache = baked
+            blendAnim.snapTo(0f)
+            blendAnim.animateTo(1f, tween(durationMillis = 560))
+            prevSurfaceCache = null
+        } else {
+            prevSurfaceCache = null
+            currSurfaceCache = baked
+            lastPlanetIdForCache = latestPlanet.id
+            blendAnim.snapTo(1f)
+        }
+    }
+
+    // Hornea lunas procedurales unificadas en segundo plano
+    val colonizedMoonMask = planet.moonColonies.filter { it.level > 0 }.map { it.moonIndex }.toSet()
+    LaunchedEffect(planet.id, planet.exoplanetType, planet.moonCount, star.starType, colonizedMoonMask) {
+        val count = planet.moonCount.coerceIn(0, 4)
+        val built = withContext(Dispatchers.Default) {
+            buildMap {
+                for (m in 0 until count) {
+                    put(
+                        m,
+                        ProceduralGlobeRenderer.getOrBakeMoonBitmap(
+                            planet = latestPlanet,
+                            star = latestStar,
+                            moonIndex = m,
+                            isColonized = colonizedMoonMask.contains(m)
+                        ).asImageBitmap()
+                    )
+                }
+            }
+        }
+        moonImages = built
+    }
+
+    // Hornea anillos realistas con División de Cassini y sombra planetaria en segundo plano
+    LaunchedEffect(planet.id, planet.exoplanetType, planet.hasRings, star.starType) {
+        if (!planet.hasRings) {
+            ringImages = null
+        } else {
+            val pair = withContext(Dispatchers.Default) {
+                val (back, front) = ProceduralGlobeRenderer.getOrBakeRingBitmaps(latestPlanet, latestStar)
+                back.asImageBitmap() to front.asImageBitmap()
+            }
+            ringImages = pair
         }
     }
 
@@ -191,91 +283,62 @@ fun PlanetFocusCanvas(
         }
     }
 
-    val spin = (timeSec * 0.85f) % (2f * PI.toFloat())
-    val cloudSpin = (timeSec * (1.06f + weather.windSpeed * 0.20f)) % (2f * PI.toFloat())
+    val spin = ((timeSec * 0.85f) + manualSpinOffset) % (2f * PI.toFloat())
+    val cloudSpin = ((timeSec * (1.06f + weather.windSpeed * 0.20f)) + manualSpinOffset * 0.92f) % (2f * PI.toFloat())
 
-    // Bucle persistente en Dispatchers.Default sin bloqueos ni asignaciones en el loop
-    LaunchedEffect(Unit) {
-        var lastSpin = Float.NaN
-        var lastRevision = -1
-        var lastPlanetId = ""
-        var lastTechCount = -1
-        var lastRank = -1
-        var lastCraters = -1
-        var lastScars = -1
-        var lastSpecies = -1
-        var lastCities = -1
+    // Composición a 60 FPS reales (solo lectura de tabla LUT + textura cacheada)
+    LaunchedEffect(currSurfaceCache) {
+        val initialCurr = currSurfaceCache ?: return@LaunchedEffect
+        var lastComposedSpin = Float.NaN
+        var lastComposedBlend = Float.NaN
+        var lastSig = ""
 
         while (true) {
-            val wSnap = latestWeather
-            val pSnap = latestPlanet
-            val sSnap = latestStar
-            val tSnap = timeSec
-            val revSnap = latestRevision
+            val activeCurr = currSurfaceCache ?: break
+            val activePrev = prevSurfaceCache
+            val bAlpha = blendAnim.value
+            val curSpin = ((timeSec * 0.85f) + manualSpinOffset) % (2f * PI.toFloat())
+            val curCloud = ((timeSec * (1.06f + latestWeather.windSpeed * 0.20f)) + manualSpinOffset * 0.92f) % (2f * PI.toFloat())
 
-            val curSpin = (tSnap * 0.85f) % (2f * PI.toFloat())
-            val curCloud = (tSnap * (1.06f + wSnap.windSpeed * 0.20f)) % (2f * PI.toFloat())
+            val needsCompose = lastComposedSpin.isNaN() ||
+                abs(curSpin - lastComposedSpin) > 0.0008f ||
+                abs(bAlpha - lastComposedBlend) > 0.008f ||
+                activeCurr.signature != lastSig ||
+                bAlpha < 0.995f
 
-            val needsRender = lastSpin.isNaN() ||
-                abs(curSpin - lastSpin) > 0.004f ||
-                revSnap != lastRevision ||
-                pSnap.id != lastPlanetId ||
-                pSnap.unlockedTechs.size != lastTechCount ||
-                pSnap.civRank != lastRank ||
-                pSnap.craters.size != lastCraters ||
-                pSnap.tectonicScars.size != lastScars ||
-                pSnap.species.size != lastSpecies ||
-                pSnap.cities.size != lastCities
-
-            if (needsRender) {
+            if (needsCompose) {
                 val target = if (useFront) backBitmap else frontBitmap
                 val img = withContext(Dispatchers.Default) {
-                    runCatching {
-                        ProceduralGlobeRenderer.renderInto(
-                            bitmap = target,
-                            pixels = pixelBuffer,
-                            star = sSnap,
-                            planet = pSnap,
-                            weather = wSnap,
-                            spinRad = curSpin,
-                            cloudSpinRad = curCloud,
-                            pulsePhase = tSnap * 3.0f
-                        )
-                        target.asImageBitmap()
-                    }.getOrElse { target.asImageBitmap() }
+                    ProceduralGlobeRenderer.compositeFromCache(
+                        bitmap = target,
+                        pixels = pixelBuffer,
+                        curr = activeCurr,
+                        prev = activePrev,
+                        blendAlpha = bAlpha,
+                        spinRad = curSpin,
+                        cloudSpinRad = curCloud
+                    )
+                    target.asImageBitmap()
                 }
                 currentImageBitmap = img
                 useFront = !useFront
-
-                lastSpin = curSpin
-                lastRevision = revSnap
-                lastPlanetId = pSnap.id
-                lastTechCount = pSnap.unlockedTechs.size
-                lastRank = pSnap.civRank
-                lastCraters = pSnap.craters.size
-                lastScars = pSnap.tectonicScars.size
-                lastSpecies = pSnap.species.size
-                lastCities = pSnap.cities.size
+                lastComposedSpin = curSpin
+                lastComposedBlend = bAlpha
+                lastSig = activeCurr.signature
             }
-
-            kotlinx.coroutines.delay(if (currentPaused) 60L else 16L)
+            withFrameNanos { }
+            if (activeCurr.signature == initialCurr.signature && !needsCompose && currentPaused && abs(spinVelocity) < 0.002f) {
+                kotlinx.coroutines.delay(40L)
+            }
         }
-    }
-
-    var initializedOnce by remember { mutableIntStateOf(0) }
-    if (currentImageBitmap == null && initializedOnce == 0) {
-        runCatching {
-            ProceduralGlobeRenderer.renderInto(frontBitmap, pixelBuffer, star, planet, weather, spin, cloudSpin, 0f)
-        }
-        currentImageBitmap = frontBitmap.asImageBitmap()
-        initializedOnce = 1
     }
 
     Box(modifier = modifier.fillMaxSize().background(CosmicVoid)) {
-        Image(
-            painter = painterResource(id = R.drawable.img_deep_space_bg_1797892877979),
+        AsyncDrawableImage(
+            resId = R.drawable.img_deep_space_bg_1797892877979,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            maxDimPx = 1280,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -283,9 +346,14 @@ fun PlanetFocusCanvas(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(zoom) {
-                    detectTransformGestures { _, _, gestureZoom, _ ->
+                    detectTransformGestures { _, pan, gestureZoom, _ ->
                         if (abs(gestureZoom - 1f) > 0.005f) {
                             onZoomChange((zoom * gestureZoom).coerceIn(0.70f, 2.35f))
+                        }
+                        if (abs(pan.x) > 0.5f && abs(gestureZoom - 1f) < 0.02f) {
+                            val delta = -pan.x * 0.0058f
+                            manualSpinOffset += delta
+                            spinVelocity = (delta * 26f).coerceIn(-2.2f, 2.2f)
                         }
                     }
                 }
@@ -341,12 +409,12 @@ fun PlanetFocusCanvas(
                 // 2. Anillos traseros y lunas detrás del disco
                 val showDyson = (planet.isPlayerControlled && dysonSegments > 0) || planet.unlockedTechs.contains("tech_dyson_lattice")
                 if (planet.hasRings) {
-                    drawPlanetRing(cx, cy, planetRadius, frontHalf = false, planet = planet)
+                    drawPlanetRing(cx, cy, planetRadius, frontHalf = false, planet = planet, ringBitmaps = ringImages)
                 }
                 if (showDyson) {
                     drawDysonRing(cx, cy, planetRadius, frontHalf = false, timeSec = timeSec)
                 }
-                drawNaturalMoons(cx, cy, planetRadius, planet, timeSec, frontHalf = false)
+                drawNaturalMoons(cx, cy, planetRadius, planet, timeSec, frontHalf = false, moonImages = moonImages)
 
                 // 3. Halo atmosférico difuso externo (solo perceptible cuando existe atmósfera real)
                 val atmPresence = ((planet.atmosphere.toFloat() - 0.04f) / 1.4f).coerceIn(0.02f, 0.78f)
@@ -431,12 +499,12 @@ fun PlanetFocusCanvas(
 
                 // 7. Anillos delanteros, Dyson delantera, lunas y ciudades activas con punticos vivos
                 if (planet.hasRings) {
-                    drawPlanetRing(cx, cy, planetRadius, frontHalf = true, planet = planet)
+                    drawPlanetRing(cx, cy, planetRadius, frontHalf = true, planet = planet, ringBitmaps = ringImages)
                 }
                 if (showDyson) {
                     drawDysonRing(cx, cy, planetRadius, frontHalf = true, timeSec = timeSec)
                 }
-                drawNaturalMoons(cx, cy, planetRadius, planet, timeSec, frontHalf = true)
+                drawNaturalMoons(cx, cy, planetRadius, planet, timeSec, frontHalf = true, moonImages = moonImages)
                 drawSurfaceCitiesAndActivity(cx, cy, planetRadius, planet, spin, timeSec)
 
                 // 8. Artefactos tecnológicos orbitales
@@ -498,37 +566,39 @@ private fun DrawScope.drawLiveWeatherOverlay(
     }
 }
 
-private fun DrawScope.drawPlanetRing(cx: Float, cy: Float, r: Float, frontHalf: Boolean, planet: PlanetData) {
-    val startAngle = if (frontHalf) 0f else 180f
-    val mainCol = if (planet.exoplanetType == ExoplanetPreset.ICE.id) PolarIce else Color(0xFFD9A66C)
+private fun DrawScope.drawPlanetRing(
+    cx: Float,
+    cy: Float,
+    r: Float,
+    frontHalf: Boolean,
+    planet: PlanetData,
+    ringBitmaps: Pair<ImageBitmap, ImageBitmap>?
+) {
+    val bmp = if (frontHalf) ringBitmaps?.second else ringBitmaps?.first
     rotate(degrees = -16f, pivot = Offset(cx, cy)) {
-        drawArc(
-            color = mainCol.copy(alpha = 0.40f),
-            startAngle = startAngle,
-            sweepAngle = 180f,
-            useCenter = false,
-            topLeft = Offset(cx - r * 1.76f, cy - r * 0.38f),
-            size = Size(r * 3.52f, r * 0.76f),
-            style = Stroke(width = r * 0.13f)
-        )
-        drawArc(
-            color = mainCol.copy(alpha = 0.22f),
-            startAngle = startAngle,
-            sweepAngle = 180f,
-            useCenter = false,
-            topLeft = Offset(cx - r * 1.50f, cy - r * 0.32f),
-            size = Size(r * 3.00f, r * 0.64f),
-            style = Stroke(width = r * 0.07f)
-        )
-        drawArc(
-            color = Color.White.copy(alpha = 0.16f),
-            startAngle = startAngle,
-            sweepAngle = 180f,
-            useCenter = false,
-            topLeft = Offset(cx - r * 1.66f, cy - r * 0.36f),
-            size = Size(r * 3.32f, r * 0.72f),
-            style = Stroke(width = 1.6f)
-        )
+        if (bmp != null) {
+            // Anillos procedurales cacheados con División de Cassini y sombra real del planeta
+            val dstW = (r * 4.65f).toInt().coerceAtLeast(32)
+            val dstH = (dstW * (ProceduralGlobeRenderer.RING_H.toFloat() / ProceduralGlobeRenderer.RING_W.toFloat())).toInt().coerceAtLeast(16)
+            drawImage(
+                image = bmp,
+                dstOffset = IntOffset((cx - dstW * 0.5f).toInt(), (cy - dstH * 0.5f).toInt()),
+                dstSize = IntSize(dstW, dstH),
+                filterQuality = FilterQuality.High
+            )
+        } else {
+            val startAngle = if (frontHalf) 0f else 180f
+            val mainCol = if (planet.exoplanetType == ExoplanetPreset.ICE.id) PolarIce else Color(0xFFD9A66C)
+            drawArc(
+                color = mainCol.copy(alpha = 0.28f),
+                startAngle = startAngle,
+                sweepAngle = 180f,
+                useCenter = false,
+                topLeft = Offset(cx - r * 1.78f, cy - r * 0.38f),
+                size = Size(r * 3.56f, r * 0.76f),
+                style = Stroke(width = r * 0.14f)
+            )
+        }
     }
 }
 
@@ -573,12 +643,14 @@ private fun DrawScope.drawNaturalMoons(
     r: Float,
     planet: PlanetData,
     timeSec: Float,
-    frontHalf: Boolean
+    frontHalf: Boolean,
+    moonImages: Map<Int, ImageBitmap>
 ) {
     val count = planet.moonCount.coerceIn(0, 4)
+    val colonized = planet.moonColonies.filter { it.level > 0 }.map { it.moonIndex }.toSet()
     for (m in 0 until count) {
-        val ox = r * (1.45f + m * 0.28f)
-        val oy = r * (0.35f + m * 0.10f)
+        val ox = r * (1.48f + m * 0.29f)
+        val oy = r * (0.34f + m * 0.10f)
         if (!frontHalf) {
             drawOval(
                 color = Color.White.copy(alpha = 0.08f),
@@ -587,41 +659,33 @@ private fun DrawScope.drawNaturalMoons(
                 style = Stroke(width = 1.0f)
             )
         }
-        val ang = timeSec * (0.85f + m * 0.22f) + m * 1.68f
+        val ang = timeSec * (0.58f + m * 0.16f) + m * 1.72f
         val isFront = sin(ang) >= 0f
         if (isFront != frontHalf) continue
 
         val mx = cx + cos(ang) * ox
         val my = cy + sin(ang) * oy
-        val mr = (r * 0.15f - m * 3.5f).coerceIn(16f, 38f)
-        drawCircle(color = Color(0xFF1E293B), radius = mr, center = Offset(mx, my))
-        drawCircle(
-            brush = Brush.radialGradient(
-                listOf(Color(0xFFF1F5F9), Color(0xFF94A3B8), Color(0xFF334155), Color(0xFF0F172A)),
-                center = Offset(mx - mr * 0.35f, my - mr * 0.28f),
-                radius = mr * 1.35f
-            ),
-            radius = mr,
-            center = Offset(mx, my)
-        )
-        // Cráteres lunares estilizados
-        drawCircle(
-            color = Color(0xFF64748B).copy(alpha = 0.5f),
-            radius = mr * 0.22f,
-            center = Offset(mx - mr * 0.15f, my - mr * 0.10f)
-        )
-        drawCircle(
-            color = Color(0xFF475569).copy(alpha = 0.45f),
-            radius = mr * 0.16f,
-            center = Offset(mx + mr * 0.20f, my + mr * 0.22f)
-        )
-        // Resplandor de borde tenue
-        drawCircle(
-            color = Color.White.copy(alpha = 0.30f),
-            radius = mr,
-            center = Offset(mx, my),
-            style = Stroke(width = 1.0f)
-        )
+        val mr = (r * 0.145f - m * 3.0f).coerceIn(16f, 40f)
+        val moonBmp = moonImages[m]
+        if (moonBmp != null) {
+            val drawD = (mr * 2.18f).toInt().coerceAtLeast(16)
+            drawImage(
+                image = moonBmp,
+                dstOffset = IntOffset((mx - drawD * 0.5f).toInt(), (my - drawD * 0.5f).toInt()),
+                dstSize = IntSize(drawD, drawD),
+                filterQuality = FilterQuality.High
+            )
+        } else {
+            drawCircle(color = Color(0xFF475569), radius = mr, center = Offset(mx, my))
+        }
+        if (colonized.contains(m)) {
+            drawCircle(
+                color = OrbitalCyan.copy(alpha = 0.45f),
+                radius = mr * 1.12f,
+                center = Offset(mx, my),
+                style = Stroke(width = 1.4f)
+            )
+        }
     }
 }
 

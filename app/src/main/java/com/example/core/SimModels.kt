@@ -761,6 +761,404 @@ data class CodexMilestone(
     val unlocked: Boolean
 )
 
+data class ContinentRegion(
+    val id: String,
+    var name: String,
+    var ownerId: String, // "PLAYER" o facción rival
+    var strength: Int = 20,
+    var economy: Int = 15,
+    var unified: Boolean = false
+) {
+    fun toDict(): Map<String, Any?> = linkedMapOf(
+        "id" to id,
+        "name" to name,
+        "owner_id" to ownerId,
+        "strength" to strength.coerceIn(1, 200),
+        "economy" to economy.coerceIn(1, 200),
+        "unified" to unified
+    )
+
+    companion object {
+        fun fromDict(d: Map<String, Any?>): ContinentRegion = ContinentRegion(
+            id = d["id"]?.toString() ?: "reg_0",
+            name = d["name"]?.toString() ?: "Región",
+            ownerId = d["owner_id"]?.toString() ?: "RIVAL",
+            strength = SimConstants.safeDouble(d["strength"], 20.0).toInt().coerceIn(1, 200),
+            economy = SimConstants.safeDouble(d["economy"], 15.0).toInt().coerceIn(1, 200),
+            unified = d["unified"] as? Boolean ?: false
+        )
+    }
+}
+
+data class MoonColony(
+    val id: String,
+    var name: String,
+    val moonIndex: Int,
+    var level: Int = 1,
+    var defense: Int = 2,
+    var scienceBonus: Double = 12.0,
+    var fleetBonus: Int = 1
+) {
+    fun toDict(): Map<String, Any?> = linkedMapOf(
+        "id" to id,
+        "name" to name,
+        "moon_index" to moonIndex.coerceIn(0, 4),
+        "level" to level.coerceIn(0, 5),
+        "defense" to defense.coerceIn(0, 20),
+        "science_bonus" to scienceBonus.coerceAtLeast(0.0),
+        "fleet_bonus" to fleetBonus.coerceIn(0, 10)
+    )
+
+    companion object {
+        fun fromDict(d: Map<String, Any?>): MoonColony = MoonColony(
+            id = d["id"]?.toString() ?: "moon_0",
+            name = d["name"]?.toString() ?: "Luna",
+            moonIndex = SimConstants.safeDouble(d["moon_index"], 0.0).toInt().coerceIn(0, 4),
+            level = SimConstants.safeDouble(d["level"], 0.0).toInt().coerceIn(0, 5),
+            defense = SimConstants.safeDouble(d["defense"], 0.0).toInt().coerceIn(0, 20),
+            scienceBonus = SimConstants.safeDouble(d["science_bonus"], 0.0).coerceAtLeast(0.0),
+            fleetBonus = SimConstants.safeDouble(d["fleet_bonus"], 0.0).toInt().coerceIn(0, 10)
+        )
+    }
+}
+
+enum class ObjectiveTarget {
+    TECH_TREE,
+    EMPIRE_REGIONS,
+    EMPIRE_MOONS,
+    EMPIRE_WAR
+}
+
+data class CurrentObjective(
+    val title: String,
+    val subtitle: String,
+    val actionLabel: String,
+    val target: ObjectiveTarget,
+    val focusNodeId: String? = null
+)
+
+enum class ShipClass(
+    val id: String,
+    val label: String,
+    val roleLabel: String,
+    val minCivRank: Int,
+    val energyCost: Double,
+    val biomassCost: Double,
+    val scienceCost: Double,
+    val hull: Double,
+    val armor: Double,
+    val shield: Double,
+    val firepower: Double,
+    val evasion: Double,
+    val pointDefense: Int,
+    val bombardment: Double,
+    val laneSpeed: Double
+) {
+    CORVETTE(
+        id = "CORVETTE",
+        label = "Corbeta",
+        roleLabel = "Enjambre rápido · Evasión alta",
+        minCivRank = 6,
+        energyCost = 120.0,
+        biomassCost = 60.0,
+        scienceCost = 40.0,
+        hull = 60.0,
+        armor = 25.0,
+        shield = 35.0,
+        firepower = 16.0,
+        evasion = 0.45,
+        pointDefense = 0,
+        bombardment = 4.0,
+        laneSpeed = 0.42
+    ),
+    DESTROYER(
+        id = "DESTROYER",
+        label = "Destructor",
+        roleLabel = "Defensa puntual · Intercepta misiles",
+        minCivRank = 8,
+        energyCost = 220.0,
+        biomassCost = 110.0,
+        scienceCost = 90.0,
+        hull = 120.0,
+        armor = 60.0,
+        shield = 75.0,
+        firepower = 32.0,
+        evasion = 0.25,
+        pointDefense = 2,
+        bombardment = 8.0,
+        laneSpeed = 0.34
+    ),
+    CRUISER(
+        id = "CRUISER",
+        label = "Crucero",
+        roleLabel = "Artillería y bombardeo orbital",
+        minCivRank = 10,
+        energyCost = 400.0,
+        biomassCost = 200.0,
+        scienceCost = 180.0,
+        hull = 260.0,
+        armor = 140.0,
+        shield = 160.0,
+        firepower = 68.0,
+        evasion = 0.12,
+        pointDefense = 1,
+        bombardment = 22.0,
+        laneSpeed = 0.26
+    ),
+    BATTLESHIP(
+        id = "BATTLESHIP",
+        label = "Acorazado",
+        roleLabel = "Nave capital · Largo alcance",
+        minCivRank = 12,
+        energyCost = 720.0,
+        biomassCost = 340.0,
+        scienceCost = 320.0,
+        hull = 520.0,
+        armor = 290.0,
+        shield = 340.0,
+        firepower = 140.0,
+        evasion = 0.05,
+        pointDefense = 2,
+        bombardment = 45.0,
+        laneSpeed = 0.18
+    );
+
+    companion object {
+        fun fromId(id: String): ShipClass = entries.firstOrNull { it.id == id } ?: CORVETTE
+    }
+}
+
+enum class ArmyType(
+    val id: String,
+    val label: String,
+    val roleLabel: String,
+    val minCivRank: Int,
+    val energyCost: Double,
+    val biomassCost: Double,
+    val scienceCost: Double,
+    val power: Double,
+    val maxHp: Double,
+    val fortDamageMult: Double
+) {
+    ASSAULT_INFANTRY(
+        id = "ASSAULT_INFANTRY",
+        label = "Infantería de Asalto",
+        roleLabel = "Base económica · Guarnición e invasión",
+        minCivRank = 6,
+        energyCost = 60.0,
+        biomassCost = 50.0,
+        scienceCost = 20.0,
+        power = 14.0,
+        maxHp = 40.0,
+        fortDamageMult = 1.0
+    ),
+    ARMORED_MECHS(
+        id = "ARMORED_MECHS",
+        label = "Blindados / Mechas",
+        roleLabel = "Rompe fortificaciones y trincheras",
+        minCivRank = 8,
+        energyCost = 140.0,
+        biomassCost = 90.0,
+        scienceCost = 75.0,
+        power = 34.0,
+        maxHp = 95.0,
+        fortDamageMult = 1.35
+    ),
+    ELITE_LINEAGE(
+        id = "ELITE_LINEAGE",
+        label = "Élite de Linaje",
+        roleLabel = "Asalto especial según tu especie",
+        minCivRank = 11,
+        energyCost = 260.0,
+        biomassCost = 180.0,
+        scienceCost = 160.0,
+        power = 68.0,
+        maxHp = 175.0,
+        fortDamageMult = 1.65
+    );
+
+    companion object {
+        fun fromId(id: String): ArmyType = entries.firstOrNull { it.id == id } ?: ASSAULT_INFANTRY
+    }
+}
+
+enum class BombardmentStance(val id: String, val label: String, val mult: Double, val moraleDrain: Double) {
+    SELECTIVE("SELECTIVE", "Selectivo", 1.0, 0.25),
+    INDISCRIMINATE("INDISCRIMINATE", "Indiscriminado", 1.6, 0.6),
+    SIEGE("SIEGE", "Asedio Orbital", 2.25, 1.0);
+
+    companion object {
+        fun fromId(id: String): BombardmentStance = entries.firstOrNull { it.id == id } ?: SELECTIVE
+    }
+}
+
+data class ArmyUnit(
+    val id: String = "",
+    var name: String = "Regimiento",
+    val typeId: String = ArmyType.ASSAULT_INFANTRY.id,
+    var ownerPlanetId: String = "",
+    var count: Int = 1,
+    var hp: Double = 40.0,
+    var maxHp: Double = 40.0
+) {
+    val armyType: ArmyType
+        get() = ArmyType.fromId(typeId)
+
+    val totalPower: Double
+        get() = armyType.power * count.coerceAtLeast(0) * (hp / maxHp.coerceAtLeast(1.0)).coerceIn(0.2, 1.0)
+
+    fun toDict(): Map<String, Any?> = linkedMapOf(
+        "id" to id,
+        "name" to name,
+        "type_id" to typeId,
+        "owner_planet_id" to ownerPlanetId,
+        "count" to count.coerceAtLeast(0),
+        "hp" to hp.coerceAtLeast(0.0),
+        "max_hp" to maxHp.coerceAtLeast(1.0)
+    )
+
+    companion object {
+        fun fromDict(d: Map<String, Any?>): ArmyUnit = ArmyUnit(
+            id = d["id"]?.toString() ?: "",
+            name = d["name"]?.toString() ?: "Regimiento",
+            typeId = d["type_id"]?.toString() ?: ArmyType.ASSAULT_INFANTRY.id,
+            ownerPlanetId = d["owner_planet_id"]?.toString() ?: "",
+            count = SimConstants.safeDouble(d["count"], 1.0).toInt().coerceAtLeast(0),
+            hp = SimConstants.safeDouble(d["hp"], 40.0).coerceAtLeast(0.0),
+            maxHp = SimConstants.safeDouble(d["max_hp"], 40.0).coerceAtLeast(1.0)
+        )
+    }
+}
+
+data class BattleFleet(
+    val id: String = "",
+    var name: String = "Flota Alpha",
+    var ownerPlanetId: String = "",
+    var isPlayerControlled: Boolean = true,
+    var currentPlanetId: String = "",
+    var targetPlanetId: String = "",
+    var travelProgress: Double = 0.0, // 0..1 entre currentPlanetId y targetPlanetId
+    var status: String = "ORBIT",     // ORBIT, MOVING, IN_COMBAT, BOMBARDING, RETREATING
+    var stance: String = BombardmentStance.SELECTIVE.id,
+    var corvettes: Int = 0,
+    var destroyers: Int = 0,
+    var cruisers: Int = 0,
+    var battleships: Int = 0,
+    var shields: Double = 0.0,
+    var maxShields: Double = 0.0,
+    var armor: Double = 0.0,
+    var maxArmor: Double = 0.0,
+    var hull: Double = 0.0,
+    var maxHull: Double = 0.0,
+    var lastCombatLog: String = "",
+    val transportedArmies: MutableList<ArmyUnit> = mutableListOf()
+) {
+    val totalShips: Int
+        get() = (corvettes + destroyers + cruisers + battleships).coerceAtLeast(0)
+
+    val totalFirepower: Double
+        get() = corvettes * ShipClass.CORVETTE.firepower +
+            destroyers * ShipClass.DESTROYER.firepower +
+            cruisers * ShipClass.CRUISER.firepower +
+            battleships * ShipClass.BATTLESHIP.firepower
+
+    val totalPointDefense: Int
+        get() = destroyers * ShipClass.DESTROYER.pointDefense +
+            cruisers * ShipClass.CRUISER.pointDefense +
+            battleships * ShipClass.BATTLESHIP.pointDefense
+
+    val totalBombardment: Double
+        get() = (corvettes * ShipClass.CORVETTE.bombardment +
+            destroyers * ShipClass.DESTROYER.bombardment +
+            cruisers * ShipClass.CRUISER.bombardment +
+            battleships * ShipClass.BATTLESHIP.bombardment) * BombardmentStance.fromId(stance).mult
+
+    val avgEvasion: Double
+        get() {
+            val n = totalShips
+            if (n <= 0) return 0.0
+            return (corvettes * ShipClass.CORVETTE.evasion +
+                destroyers * ShipClass.DESTROYER.evasion +
+                cruisers * ShipClass.CRUISER.evasion +
+                battleships * ShipClass.BATTLESHIP.evasion) / n
+        }
+
+    val laneSpeed: Double
+        get() {
+            val n = totalShips
+            if (n <= 0) return 0.30
+            return (corvettes * ShipClass.CORVETTE.laneSpeed +
+                destroyers * ShipClass.DESTROYER.laneSpeed +
+                cruisers * ShipClass.CRUISER.laneSpeed +
+                battleships * ShipClass.BATTLESHIP.laneSpeed) / n
+        }
+
+    val fleetPowerScore: Int
+        get() = (totalFirepower * 3.0 + (shields + armor + hull) * 0.25).toInt().coerceAtLeast(0)
+
+    val transportedArmyPower: Double
+        get() = transportedArmies.sumOf { it.totalPower }
+
+    fun toDict(): Map<String, Any?> = linkedMapOf(
+        "id" to id,
+        "name" to name,
+        "owner_planet_id" to ownerPlanetId,
+        "is_player" to isPlayerControlled,
+        "current_planet_id" to currentPlanetId,
+        "target_planet_id" to targetPlanetId,
+        "travel_progress" to travelProgress.coerceIn(0.0, 1.0),
+        "status" to status,
+        "stance" to stance,
+        "corvettes" to corvettes.coerceAtLeast(0),
+        "destroyers" to destroyers.coerceAtLeast(0),
+        "cruisers" to cruisers.coerceAtLeast(0),
+        "battleships" to battleships.coerceAtLeast(0),
+        "shields" to shields.coerceAtLeast(0.0),
+        "max_shields" to maxShields.coerceAtLeast(0.0),
+        "armor" to armor.coerceAtLeast(0.0),
+        "max_armor" to maxArmor.coerceAtLeast(0.0),
+        "hull" to hull.coerceAtLeast(0.0),
+        "max_hull" to maxHull.coerceAtLeast(0.0),
+        "last_combat_log" to lastCombatLog,
+        "transported_armies" to transportedArmies.map { it.toDict() }
+    )
+
+    companion object {
+        fun fromDict(d: Map<String, Any?>): BattleFleet = BattleFleet(
+            id = d["id"]?.toString() ?: "",
+            name = d["name"]?.toString() ?: "Flota",
+            ownerPlanetId = d["owner_planet_id"]?.toString() ?: "",
+            isPlayerControlled = d["is_player"] as? Boolean ?: true,
+            currentPlanetId = d["current_planet_id"]?.toString() ?: "",
+            targetPlanetId = d["target_planet_id"]?.toString() ?: "",
+            travelProgress = SimConstants.safeDouble(d["travel_progress"], 0.0).coerceIn(0.0, 1.0),
+            status = d["status"]?.toString() ?: "ORBIT",
+            stance = d["stance"]?.toString() ?: BombardmentStance.SELECTIVE.id,
+            corvettes = SimConstants.safeDouble(d["corvettes"], 0.0).toInt().coerceAtLeast(0),
+            destroyers = SimConstants.safeDouble(d["destroyers"], 0.0).toInt().coerceAtLeast(0),
+            cruisers = SimConstants.safeDouble(d["cruisers"], 0.0).toInt().coerceAtLeast(0),
+            battleships = SimConstants.safeDouble(d["battleships"], 0.0).toInt().coerceAtLeast(0),
+            shields = SimConstants.safeDouble(d["shields"], 0.0).coerceAtLeast(0.0),
+            maxShields = SimConstants.safeDouble(d["max_shields"], 0.0).coerceAtLeast(0.0),
+            armor = SimConstants.safeDouble(d["armor"], 0.0).coerceAtLeast(0.0),
+            maxArmor = SimConstants.safeDouble(d["max_armor"], 0.0).coerceAtLeast(0.0),
+            hull = SimConstants.safeDouble(d["hull"], 0.0).coerceAtLeast(0.0),
+            maxHull = SimConstants.safeDouble(d["max_hull"], 0.0).coerceAtLeast(0.0),
+            lastCombatLog = d["last_combat_log"]?.toString() ?: "",
+            transportedArmies = (d["transported_armies"] as? List<*> ?: emptyList<Any>())
+                .mapNotNull { (it as? Map<String, Any?>)?.let(ArmyUnit::fromDict) }.toMutableList()
+        )
+    }
+}
+
+data class BattleVisualEvent(
+    val id: String = "",
+    val fromId: String = "",
+    val toId: String = "",
+    val kind: String = "LASER", // LASER, MISSILE, INTERCEPT, BOMBARD, SHIELD_HIT, EXPLOSION
+    var ttlTicks: Int = 2
+)
+
 data class StarData(
     var id: String = "",
     var name: String = "",
@@ -1009,7 +1407,13 @@ data class PlanetData(
     val tectonicScars: MutableList<TectonicScar> = mutableListOf(),
     val events: MutableList<String> = mutableListOf(),
     val cells: MutableList<BiomeCell> = mutableListOf(),
-    val species: MutableList<SpeciesData> = mutableListOf()
+    val species: MutableList<SpeciesData> = mutableListOf(),
+    val regions: MutableList<ContinentRegion> = mutableListOf(),
+    val moonColonies: MutableList<MoonColony> = mutableListOf(),
+    var fortificationHp: Double = 100.0,
+    var maxFortificationHp: Double = 100.0,
+    var defenseBatteries: Int = 0,
+    val garrisonArmies: MutableList<ArmyUnit> = mutableListOf()
 ) {
     /** 3 Recursos Unificados Canónicos: Energía, Biomasa y Ciencia (cero alias duplicados en UI). */
     val energy: Double
@@ -1177,7 +1581,13 @@ data class PlanetData(
         "tectonic_scars" to tectonicScars.map { it.toDict() },
         "events" to events.toList(),
         "cells" to cells.map { it.toDict() },
-        "species" to species.map { it.toDict() }
+        "species" to species.map { it.toDict() },
+        "regions" to regions.map { it.toDict() },
+        "moon_colonies" to moonColonies.map { it.toDict() },
+        "fortification_hp" to fortificationHp.coerceAtLeast(0.0),
+        "max_fortification_hp" to maxFortificationHp.coerceAtLeast(10.0),
+        "defense_batteries" to defenseBatteries.coerceIn(0, 12),
+        "garrison_armies" to garrisonArmies.map { it.toDict() }
     )
 
     companion object {
@@ -1290,7 +1700,13 @@ data class PlanetData(
                 tectonicScars = rawScars.mapNotNull { (it as? Map<String, Any?>)?.let(TectonicScar::fromDict) }.toMutableList(),
                 events = SimConstants.safeStringList(d["events"]),
                 cells = rawCells.mapNotNull { (it as? Map<String, Any?>)?.let(BiomeCell::fromDict) }.toMutableList(),
-                species = rawSpecies.mapNotNull { (it as? Map<String, Any?>)?.let(SpeciesData::fromDict) }.toMutableList()
+                species = rawSpecies.mapNotNull { (it as? Map<String, Any?>)?.let(SpeciesData::fromDict) }.toMutableList(),
+                regions = (d["regions"] as? List<*> ?: emptyList<Any>()).mapNotNull { (it as? Map<String, Any?>)?.let(ContinentRegion::fromDict) }.toMutableList(),
+                moonColonies = (d["moon_colonies"] as? List<*> ?: emptyList<Any>()).mapNotNull { (it as? Map<String, Any?>)?.let(MoonColony::fromDict) }.toMutableList(),
+                fortificationHp = SimConstants.safeDouble(d["fortification_hp"], 100.0).coerceAtLeast(0.0),
+                maxFortificationHp = SimConstants.safeDouble(d["max_fortification_hp"], 100.0).coerceAtLeast(10.0),
+                defenseBatteries = SimConstants.safeDouble(d["defense_batteries"], 0.0).toInt().coerceIn(0, 12),
+                garrisonArmies = (d["garrison_armies"] as? List<*> ?: emptyList<Any>()).mapNotNull { (it as? Map<String, Any?>)?.let(ArmyUnit::fromDict) }.toMutableList()
             )
         }
     }
@@ -1361,7 +1777,9 @@ data class WorldState(
     var activeSystemId: String = "sys_1",
     var activeGalaxyId: String = "gal_1",
     var lastPlayerCompletedTechId: String? = null,
-    val history: MutableList<EpochSnapshot> = mutableListOf()
+    val history: MutableList<EpochSnapshot> = mutableListOf(),
+    val fleets: MutableList<BattleFleet> = mutableListOf(),
+    val battleEvents: MutableList<BattleVisualEvent> = mutableListOf()
 ) {
     fun toDict(): Map<String, Any?> = linkedMapOf(
         "seed_value" to seedValue,
@@ -1382,7 +1800,8 @@ data class WorldState(
         "fleet_orders" to fleetOrders.map { it.toDict() },
         "active_system_id" to activeSystemId,
         "active_galaxy_id" to activeGalaxyId,
-        "history" to history.map { it.toDict() }
+        "history" to history.map { it.toDict() },
+        "fleets" to fleets.map { it.toDict() }
     )
 
     fun toJson(): String = JsonCodec.encodePretty(toDict())
@@ -1414,7 +1833,8 @@ data class WorldState(
                 fleetOrders = rawFleets.mapNotNull { (it as? Map<String, Any?>)?.let(FleetOrder::fromDict) }.toMutableList(),
                 activeSystemId = d["active_system_id"]?.toString()?.takeIf { it.isNotBlank() } ?: "sys_1",
                 activeGalaxyId = d["active_galaxy_id"]?.toString()?.takeIf { it.isNotBlank() } ?: "gal_1",
-                history = rawHistory.mapNotNull { (it as? Map<String, Any?>)?.let(EpochSnapshot::fromDict) }.toMutableList()
+                history = rawHistory.mapNotNull { (it as? Map<String, Any?>)?.let(EpochSnapshot::fromDict) }.toMutableList(),
+                fleets = (d["fleets"] as? List<*> ?: emptyList<Any>()).mapNotNull { (it as? Map<String, Any?>)?.let(BattleFleet::fromDict) }.toMutableList()
             )
         }
 

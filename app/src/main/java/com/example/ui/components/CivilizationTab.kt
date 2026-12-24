@@ -47,9 +47,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.ArmyType
+import com.example.core.BombardmentStance
 import com.example.core.BuildingCategory
 import com.example.core.CivBuildingDef
 import com.example.core.PlanetData
+import com.example.core.ShipClass
 import com.example.core.SimCivilization
 import com.example.core.SimEngine
 import com.example.core.SimFormat
@@ -86,9 +89,23 @@ fun CivilizationTab(
     onLaunchWeapon: (String, WeaponType) -> Unit,
     onSelectPlanetBody: (String) -> Unit,
     onOpenFullCiv: (() -> Unit)? = null,
+    initialSubTab: Int = 0,
+    onUnifyRegionForce: (String) -> Unit = {},
+    onUnifyRegionDiplo: (String) -> Unit = {},
+    onColonizeMoon: (Int) -> Unit = {},
+    onBuildFleet: () -> Unit = {},
+    selectedFleetId: String? = null,
+    onSelectFleet: (String?) -> Unit = {},
+    onCreateFleet: () -> Unit = {},
+    onBuildShip: (ShipClass, String?) -> Unit = { _, _ -> },
+    onRecruitArmy: (ArmyType) -> Unit = {},
+    onBuildDefenseBattery: () -> Unit = {},
+    onEmbarkArmies: (String) -> Unit = {},
+    onSetStance: (String, BombardmentStance) -> Unit = { _, _ -> },
+    onLaunchInvasion: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
-    var subTab by remember { mutableIntStateOf(0) } // 0 = Cultura & Ciudades, 1 = Edificios & Órbita, 2 = Diplomacia & Guerra
+    var subTab by remember(initialSubTab) { mutableIntStateOf(initialSubTab.coerceIn(0, 4)) } // 0 = Cultura, 1 = Edificios, 2 = Diplo, 3 = Regiones & Lunas, 4 = Flotas
     val availCulture = maxOf(planet.culture, planet.sciencePoints)
     val aiNeighbors = remember(revision, world.planets.size, planet.id) {
         world.planets.filter { it.id != planet.id && !it.isPlayerControlled }
@@ -137,7 +154,9 @@ fun CivilizationTab(
             listOf(
                 Triple(0, "Cultura", OrbitalCyan) to "civ_subtab_culture",
                 Triple(1, "Edificios", SolarAmber) to "civ_subtab_buildings",
-                Triple(2, "Diplomacia (${aiNeighbors.size})", BioEmerald) to "civ_subtab_diplomacy"
+                Triple(2, "Diplo", BioEmerald) to "civ_subtab_diplomacy",
+                Triple(3, "Regiones", HydroTeal) to "civ_subtab_regions",
+                Triple(4, "Flotas", SolarCrimson) to "civ_subtab_flotas"
             ).forEach { (meta, tag) ->
                 val (idx, label, accent) = meta
                 GlassSegmentPill(
@@ -145,7 +164,7 @@ fun CivilizationTab(
                     selected = subTab == idx,
                     accent = accent,
                     onClick = { subTab = idx },
-                    horizontalPadding = 5.dp,
+                    horizontalPadding = 3.dp,
                     modifier = Modifier
                         .weight(1f)
                         .testTag(tag)
@@ -153,6 +172,25 @@ fun CivilizationTab(
             }
         }
 
+        if (subTab == 4) {
+            MilitarySubTabContent(
+                world = world,
+                planet = planet,
+                isEditable = isEditable,
+                selectedFleetId = selectedFleetId,
+                onSelectFleet = onSelectFleet,
+                onCreateFleet = onCreateFleet,
+                onBuildShip = onBuildShip,
+                onRecruitArmy = onRecruitArmy,
+                onBuildDefenseBattery = onBuildDefenseBattery,
+                onEmbarkArmies = onEmbarkArmies,
+                onSetStance = onSetStance,
+                onLaunchInvasion = onLaunchInvasion,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            )
+        } else {
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
@@ -160,6 +198,199 @@ fun CivilizationTab(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             when (subTab) {
+                3 -> {
+                    item(key = "regions_header_$revision") {
+                        if (planet.civRank >= 6) SimEngine.ensureRegionsInitialized(planet)
+                        val unifiedCount = planet.regions.count { it.unified }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(HydroTeal.copy(alpha = 0.12f))
+                                .border(1.dp, HydroTeal.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Unificación Planetaria (4 Regiones)",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = HydroTeal
+                                )
+                                Text(
+                                    text = "Conquista o pacta con los 4 continentes antes de dominar el espacio.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary
+                                )
+                            }
+                            StatusPill("$unifiedCount/4", if (unifiedCount >= 4) BioEmerald else SolarAmber)
+                        }
+                    }
+
+                    if (planet.civRank < 6) {
+                        item(key = "regions_locked") {
+                            LockedCivNotice("Alcanza la Etapa Paleolítica (6+) para gestionar las 4 regiones del planeta.")
+                        }
+                    } else {
+                        items(planet.regions, key = { "${it.id}_${it.unified}_$revision" }) { reg ->
+                            val eneForce = 55.0 + reg.strength * 2.5
+                            val bioForce = 140.0 + reg.strength * 5.0
+                            val sciDiplo = 45.0 + reg.economy * 3.0
+                            val bioDiplo = 110.0 + reg.economy * 4.0
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(if (reg.unified) BioEmerald.copy(alpha = 0.10f) else CosmicGlass)
+                                    .border(1.dp, if (reg.unified) BioEmerald.copy(alpha = 0.55f) else CosmicGlassHairline, RoundedCornerShape(13.dp))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(reg.name, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = TextPrimary)
+                                        Text(
+                                            text = if (reg.unified) "Unificada bajo tu estandarte" else "Facción: ${reg.ownerId} · Fuerza ${reg.strength} · Econ. ${reg.economy}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (reg.unified) BioEmerald else TextSecondary
+                                        )
+                                    }
+                                    StatusPill(if (reg.unified) "Unida" else "Rival", if (reg.unified) BioEmerald else SolarCrimson)
+                                }
+                                if (!reg.unified && isEditable) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        SmallCivActionBtn(
+                                            label = "Conquistar (${SimFormat.compact(eneForce)}E/${SimFormat.compact(bioForce)}B)",
+                                            accent = SolarCrimson,
+                                            enabled = planet.energy + 0.001 >= eneForce && planet.biomass + 0.001 >= bioForce,
+                                            onClick = { onUnifyRegionForce(reg.id) },
+                                            testTag = "unify_force_${reg.id}",
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        SmallCivActionBtn(
+                                            label = "Pactar (${SimFormat.compact(sciDiplo)}C/${SimFormat.compact(bioDiplo)}B)",
+                                            accent = BioEmerald,
+                                            enabled = planet.science + 0.001 >= sciDiplo && planet.biomass + 0.001 >= bioDiplo && planet.energy + 0.001 >= (35.0 + reg.economy * 1.5),
+                                            onClick = { onUnifyRegionDiplo(reg.id) },
+                                            testTag = "unify_diplo_${reg.id}",
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "moons_header_$revision") {
+                        Spacer(Modifier.height(6.dp))
+                        if (planet.civRank >= 10 || planet.unlockedTechs.any { it.contains("t13_lunar") }) {
+                            SimEngine.ensureMoonColonySlots(planet)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(OrbitalCyan.copy(alpha = 0.12f))
+                                .border(1.dp, OrbitalCyan.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Colonias Lunares", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = OrbitalCyan)
+                                Text("Bases lunares que aportan Ciencia, defensa orbital y naves.", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                            }
+                            StatusPill("${planet.moonColonies.count { it.level > 0 }}/${planet.moonCount.coerceAtLeast(1)}", OrbitalCyan)
+                        }
+                    }
+
+                    if (planet.civRank < 10 && planet.unlockedTechs.none { it.contains("t13_lunar") }) {
+                        item(key = "moons_locked") {
+                            LockedCivNotice("Requiere Etapa Digital (10+) o tecnología de Bases Lunares.")
+                        }
+                    } else {
+                        items(planet.moonColonies, key = { "${it.id}_${it.level}_$revision" }) { moon ->
+                            val nextLvl = (moon.level + 1).coerceAtMost(5)
+                            val eneCost = 180.0 * nextLvl
+                            val bioCost = 420.0 * nextLvl
+                            val sciCost = 220.0 * nextLvl
+                            val canPay = isEditable && moon.level < 5 &&
+                                planet.energy + 0.001 >= eneCost &&
+                                planet.biomass + 0.001 >= bioCost &&
+                                planet.science + 0.001 >= sciCost
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(CosmicGlass)
+                                    .border(1.dp, OrbitalCyan.copy(alpha = if (moon.level > 0) 0.55f else 0.25f), RoundedCornerShape(13.dp))
+                                    .padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(moon.name, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = TextPrimary)
+                                    Text(
+                                        text = "Nvl ${moon.level}/5 · +${SimFormat.compact(moon.scienceBonus * moon.level.coerceAtLeast(1))} Cien · Def +${moon.defense}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                                SmallCivActionBtn(
+                                    label = if (moon.level >= 5) "Máx" else if (moon.level == 0) "Colonizar (${SimFormat.compact(eneCost)}E)" else "Mejorar Nvl $nextLvl",
+                                    accent = OrbitalCyan,
+                                    enabled = canPay,
+                                    onClick = { onColonizeMoon(moon.moonIndex) },
+                                    testTag = "colonize_moon_${moon.moonIndex}",
+                                    modifier = Modifier.width(142.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    item(key = "fleet_builder_$revision") {
+                        val eneCost = 110.0 + planet.combatFleet * 18.0
+                        val bioCost = 220.0 + planet.combatFleet * 32.0
+                        val sciCost = 80.0 + planet.combatFleet * 14.0
+                        val canBuild = isEditable && planet.civRank >= 9 && planet.combatFleet < 24 &&
+                            planet.energy + 0.001 >= eneCost &&
+                            planet.biomass + 0.001 >= bioCost &&
+                            planet.science + 0.001 >= sciCost
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(SolarAmber.copy(alpha = 0.10f))
+                                .border(1.dp, SolarAmber.copy(alpha = 0.45f), RoundedCornerShape(13.dp))
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Flota de Invasión (${planet.combatFleet}/24)", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = SolarAmber)
+                                Text(
+                                    text = "Costo: ${SimFormat.compact(eneCost)}E · ${SimFormat.compact(bioCost)}B · ${SimFormat.compact(sciCost)}C",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary
+                                )
+                            }
+                            SmallCivActionBtn(
+                                label = "Construir +1 Nave",
+                                accent = SolarAmber,
+                                enabled = canBuild,
+                                onClick = onBuildFleet,
+                                testTag = "build_invasion_fleet_btn",
+                                modifier = Modifier.width(142.dp)
+                            )
+                        }
+                    }
+                }
                 0 -> {
                     if (planet.civRank < 6) {
                         item(key = "civ_locked_notice_$revision") {
@@ -500,6 +731,7 @@ fun CivilizationTab(
                 }
             }
             item { Spacer(Modifier.height(6.dp)) }
+        }
         }
     }
 }

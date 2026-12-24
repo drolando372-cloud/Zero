@@ -3,6 +3,8 @@ package com.example.ui
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.ArmyType
+import com.example.core.BombardmentStance
 import com.example.core.CodexMilestone
 import com.example.core.DilemmaResolution
 import com.example.core.ExoplanetPreset
@@ -13,6 +15,7 @@ import com.example.core.LanPlayerInfo
 import com.example.core.LanRole
 import com.example.core.LanUiState
 import com.example.core.LanWorldBuilder
+import com.example.core.ShipClass
 import com.example.core.SimConstants
 import com.example.core.LifeBranch
 import com.example.core.MagneticPreset
@@ -26,6 +29,7 @@ import com.example.core.SimDilemmas
 import com.example.core.SimEngine
 import com.example.core.SimFacilities
 import com.example.core.SimLifeBranches
+import com.example.core.SimMilitary
 import com.example.core.SimTechTree
 import com.example.core.SimTestRunner
 import com.example.core.StarData
@@ -37,6 +41,7 @@ import com.example.core.WeatherState
 import com.example.core.WorldState
 import com.example.core.TechNode
 import com.example.ui.components.PlanetVfxType
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -47,6 +52,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -65,8 +71,7 @@ data class SaveSlotInfo(
 
 enum class AppTab {
     SANDBOX,
-    BIO_TREE,
-    CIV_TREE,
+    TECH_TREE,
     CIV_HUB,
     TELEMETRY
 }
@@ -106,30 +111,13 @@ data class ZeroEpochUiState(
     val inspectorTab: InspectorTab = InspectorTab.CLIMATE,
     val isInspectorCollapsed: Boolean = false,
     val showSummarySheet: Boolean = false,
-    val world: WorldState = SimEngine.createGenesisWorld(
-        starPreset = StarPreset.YELLOW,
-        firstPlanetPreset = ExoplanetPreset.STERILE,
-        distanceAu = 1.0,
-        asMoon = false,
-        moonCount = 0,
-        hasRings = false,
-        magneticPreset = MagneticPreset.WEAK
-    ),
+    val focusTechNodeId: String? = null,
+    val civInitialSubTab: Int = 0,
+    val world: WorldState = WorldState(),
     val selectedBodyId: String = "planet_1",
     val simSpeed: SimSpeed = SimSpeed.PAUSE,
     val audioEnabled: Boolean = true,
-    val weather: WeatherState = WeatherState.from(
-        StarData(),
-        SimEngine.createGenesisWorld(
-            starPreset = StarPreset.YELLOW,
-            firstPlanetPreset = ExoplanetPreset.STERILE,
-            distanceAu = 1.0,
-            asMoon = false,
-            moonCount = 0,
-            hasRings = false,
-            magneticPreset = MagneticPreset.WEAK
-        ).planets.first()
-    ),
+    val weather: WeatherState = WeatherState.from(StarData(), PlanetData()),
     val telemetry: List<TelemetrySample> = emptyList(),
     val codex: List<CodexMilestone> = emptyList(),
     val activeDilemma: SimDilemma? = null,
@@ -156,6 +144,7 @@ data class ZeroEpochUiState(
     val showEventsHistoryDialog: Boolean = false,
     val showLanLobby: Boolean = false,
     val lan: LanUiState = LanUiState(),
+    val selectedFleetId: String? = null,
     val revision: Int = 0
 ) {
     val isStarSelected: Boolean
@@ -199,7 +188,7 @@ class ZeroEpochViewModel : ViewModel() {
             weather = WeatherState.from(initialStar, initialPlanet),
             telemetry = listOf(SimTestRunner.captureSample(initialWorld)),
             codex = SimEngine.evaluateCodex(initialWorld),
-            testReport = SimTestRunner.runPhase1Suite()
+            testReport = null
         )
     )
     val uiState: StateFlow<ZeroEpochUiState> = _uiState.asStateFlow()
@@ -215,7 +204,11 @@ class ZeroEpochViewModel : ViewModel() {
 
     init {
         syncAudioEnvironment(initialStar, initialPlanet, _uiState.value.weather)
-        PlanetAudioEngine.start()
+        viewModelScope.launch(Dispatchers.Default) {
+            PlanetAudioEngine.start()
+            val report = SimTestRunner.runPhase1Suite()
+            _uiState.update { it.copy(testReport = report) }
+        }
     }
 
     // --- Audio y ciclo de vida ---
@@ -459,10 +452,17 @@ class ZeroEpochViewModel : ViewModel() {
 
     // --- Navegación, resumen vital, zoom y vista ---
 
-    fun selectTab(tab: AppTab) {
+    fun selectTab(tab: AppTab, focusNodeId: String? = null, civSubTab: Int? = null) {
         PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
-        _uiState.update { state -> state.copy(currentTab = tab, revision = state.revision + 1) }
-        if (tab == AppTab.BIO_TREE || tab == AppTab.CIV_TREE) {
+        _uiState.update { state ->
+            state.copy(
+                currentTab = tab,
+                focusTechNodeId = focusNodeId ?: if (tab != AppTab.TECH_TREE) null else state.focusTechNodeId,
+                civInitialSubTab = civSubTab ?: state.civInitialSubTab,
+                revision = state.revision + 1
+            )
+        }
+        if (tab == AppTab.TECH_TREE) {
             advanceTutorialIfTarget("tree")
         }
     }
@@ -1092,6 +1092,209 @@ class ZeroEpochViewModel : ViewModel() {
         showEventBanner(msg)
     }
 
+    // --- 4 Regiones Continentales, Colonización Lunar y Flotas de Invasión ---
+
+    fun unifyRegionByForce(regionId: String) {
+        val st = _uiState.value
+        val target = requirePlayerTarget() ?: return
+        if (st.lan.isMultiplayerSession && st.lan.role == LanRole.CLIENT) {
+            lanManager?.sendToHost(
+                mapOf(
+                    "type" to "PLAYER_ACTION",
+                    "sender_id" to st.lan.localPlayerId,
+                    "action" to "REGION_FORCE",
+                    "planet_id" to target.id,
+                    "region_id" to regionId
+                )
+            )
+            showEventBanner("Orden militar enviada al anfitrión...")
+            return
+        }
+        val (ok, msg) = SimEngine.unifyRegionByForce(st.world, target, regionId)
+        PlanetAudioEngine.playSfx(if (ok) PlanetSfx.WAR_SIREN else PlanetSfx.UI_LOCKED)
+        if (ok) mutateWorldAndSync(target, vfx = PlanetVfxType.WAR_STRIKE) { _, _ -> }
+        showEventBanner(msg)
+    }
+
+    fun unifyRegionByDiplomacy(regionId: String) {
+        val st = _uiState.value
+        val target = requirePlayerTarget() ?: return
+        if (st.lan.isMultiplayerSession && st.lan.role == LanRole.CLIENT) {
+            lanManager?.sendToHost(
+                mapOf(
+                    "type" to "PLAYER_ACTION",
+                    "sender_id" to st.lan.localPlayerId,
+                    "action" to "REGION_DIPLO",
+                    "planet_id" to target.id,
+                    "region_id" to regionId
+                )
+            )
+            showEventBanner("Pacto enviado al anfitrión...")
+            return
+        }
+        val (ok, msg) = SimEngine.unifyRegionByDiplomacy(st.world, target, regionId)
+        PlanetAudioEngine.playSfx(if (ok) PlanetSfx.DIPLO_ALLIANCE else PlanetSfx.UI_LOCKED)
+        if (ok) mutateWorldAndSync(target, vfx = PlanetVfxType.SHIELD) { _, _ -> }
+        showEventBanner(msg)
+    }
+
+    fun colonizeMoon(moonIndex: Int) {
+        val st = _uiState.value
+        val target = requirePlayerTarget() ?: return
+        if (st.lan.isMultiplayerSession && st.lan.role == LanRole.CLIENT) {
+            lanManager?.sendToHost(
+                mapOf(
+                    "type" to "PLAYER_ACTION",
+                    "sender_id" to st.lan.localPlayerId,
+                    "action" to "MOON_COLONIZE",
+                    "planet_id" to target.id,
+                    "moon_index" to moonIndex
+                )
+            )
+            showEventBanner("Expedición lunar enviada al anfitrión...")
+            return
+        }
+        val (ok, msg) = SimEngine.colonizeMoon(st.world, target, moonIndex)
+        PlanetAudioEngine.playSfx(if (ok) PlanetSfx.STAGE_UP else PlanetSfx.UI_LOCKED)
+        if (ok) mutateWorldAndSync(target, vfx = PlanetVfxType.ATMOSPHERE_WAVE) { _, _ -> }
+        showEventBanner(msg)
+    }
+
+    fun buildInvasionFleet() {
+        val st = _uiState.value
+        val target = requirePlayerTarget() ?: return
+        if (st.lan.isMultiplayerSession && st.lan.role == LanRole.CLIENT) {
+            lanManager?.sendToHost(
+                mapOf(
+                    "type" to "PLAYER_ACTION",
+                    "sender_id" to st.lan.localPlayerId,
+                    "action" to "BUILD_FLEET",
+                    "planet_id" to target.id
+                )
+            )
+            showEventBanner("Orden de astillero enviada al anfitrión...")
+            return
+        }
+        val (ok, msg) = SimEngine.buildInvasionFleet(st.world, target)
+        PlanetAudioEngine.playSfx(if (ok) PlanetSfx.FACILITY_BUILD else PlanetSfx.UI_LOCKED)
+        if (ok) mutateWorldAndSync(target, vfx = PlanetVfxType.SHIELD) { _, _ -> }
+        showEventBanner(msg)
+    }
+
+    // --- Flotas tácticas, astillero (4 clases), cuartel (3 tipos), baterías e invasiones ---
+
+    fun selectFleet(fleetId: String?) {
+        _uiState.update { it.copy(selectedFleetId = fleetId, revision = it.revision + 1) }
+    }
+
+    fun createNewFleet() {
+        val st = _uiState.value
+        val target = requirePlayerTarget() ?: return
+        if (target.civRank < 6) {
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner("Requiere Etapa 6+ para organizar flotas espaciales.")
+            return
+        }
+        val fleet = SimMilitary.createFleet(st.world, target)
+        PlanetAudioEngine.playSfx(PlanetSfx.FACILITY_BUILD)
+        _uiState.update { it.copy(selectedFleetId = fleet.id, revision = it.revision + 1) }
+        showEventBanner("${fleet.name} creada en órbita sobre ${target.name}.")
+    }
+
+    fun buildShipClass(shipClass: ShipClass, targetFleetId: String?) {
+        val st = _uiState.value
+        val target = requirePlayerTarget() ?: return
+        val res = SimMilitary.buildShips(st.world, target, shipClass, count = 1, targetFleetId = targetFleetId ?: st.selectedFleetId)
+        res.onSuccess { fleet ->
+            PlanetAudioEngine.playSfx(PlanetSfx.FACILITY_BUILD)
+            _uiState.update { it.copy(selectedFleetId = fleet.id) }
+            mutateWorldAndSync(target, vfx = PlanetVfxType.SHIELD) { _, _ -> }
+            showEventBanner("+1 ${shipClass.label} asignada a ${fleet.name}.")
+        }.onFailure { err ->
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner(err.message ?: "No se pudo construir la nave.")
+        }
+    }
+
+    fun recruitArmy(armyType: ArmyType) {
+        val st = _uiState.value
+        val target = requirePlayerTarget() ?: return
+        val res = SimMilitary.recruitArmy(target, armyType, count = 1)
+        res.onSuccess {
+            PlanetAudioEngine.playSfx(PlanetSfx.FACILITY_BUILD)
+            mutateWorldAndSync(target, vfx = PlanetVfxType.NONE) { _, _ -> }
+            showEventBanner("+1 ${armyType.label} reclutado en ${target.name}.")
+        }.onFailure { err ->
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner(err.message ?: "No se pudo reclutar el ejército.")
+        }
+    }
+
+    fun buildDefenseBattery() {
+        val st = _uiState.value
+        val target = requirePlayerTarget() ?: return
+        val res = SimMilitary.buildDefenseBattery(target)
+        res.onSuccess { count ->
+            PlanetAudioEngine.playSfx(PlanetSfx.FACILITY_BUILD)
+            mutateWorldAndSync(target, vfx = PlanetVfxType.SHIELD) { _, _ -> }
+            showEventBanner("Batería orbital #$count operativa en ${target.name}.")
+        }.onFailure { err ->
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner(err.message ?: "No se pudo desplegar la batería.")
+        }
+    }
+
+    fun embarkArmies(fleetId: String) {
+        val st = _uiState.value
+        val target = requirePlayerTarget() ?: return
+        val res = SimMilitary.embarkAllArmies(st.world, target, fleetId)
+        res.onSuccess { moved ->
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
+            mutateWorldAndSync(target, vfx = PlanetVfxType.NONE) { _, _ -> }
+            showEventBanner("$moved regimientos embarcados en la flota.")
+        }.onFailure { err ->
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner(err.message ?: "No se pudo embarcar.")
+        }
+    }
+
+    fun orderFleetMove(fleetId: String, targetPlanetId: String) {
+        val st = _uiState.value
+        val targetPlanet = st.world.planets.firstOrNull { it.id == targetPlanetId } ?: return
+        val res = SimMilitary.orderFleetMove(st.world, fleetId, targetPlanetId)
+        res.onSuccess {
+            val fleet = st.world.fleets.firstOrNull { it.id == fleetId }
+            PlanetAudioEngine.playSfx(if (!targetPlanet.isPlayerControlled) PlanetSfx.WAR_SIREN else PlanetSfx.UI_CLICK)
+            _uiState.update { it.copy(selectedFleetId = fleetId, revision = it.revision + 1) }
+            showEventBanner("${fleet?.name ?: "Flota"} rumbo a ${targetPlanet.name}.")
+        }.onFailure { err ->
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner(err.message ?: "No se pudo mover la flota.")
+        }
+    }
+
+    fun setFleetStance(fleetId: String, stance: BombardmentStance) {
+        val st = _uiState.value
+        SimMilitary.setStance(st.world, fleetId, stance)
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
+        _uiState.update { it.copy(revision = it.revision + 1) }
+        showEventBanner("Postura táctica: ${stance.label}.")
+    }
+
+    fun launchGroundInvasion(fleetId: String, targetPlanetId: String) {
+        val st = _uiState.value
+        val home = st.playerHomePlanet ?: return
+        val res = SimMilitary.launchGroundInvasion(st.world, fleetId, targetPlanetId)
+        res.onSuccess { msg ->
+            PlanetAudioEngine.playSfx(PlanetSfx.WAR_SIREN)
+            mutateWorldAndSync(home, vfx = PlanetVfxType.WAR_STRIKE) { _, _ -> }
+            showEventBanner(msg, 7500L)
+        }.onFailure { err ->
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner(err.message ?: "No se pudo iniciar la invasión.")
+        }
+    }
+
     // --- Galaxia Multi-sistema, Flotas y Vasallaje ---
 
     fun selectSystem(systemId: String) {
@@ -1306,13 +1509,18 @@ class ZeroEpochViewModel : ViewModel() {
     }
 
     fun refreshSaveSlots(context: Context) {
-        val slots = (1..3).map { getSlotInfo(context, it) }
-        _uiState.update { it.copy(saveSlots = slots, hasSavedFile = slots.any { s -> s.exists }) }
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            val slots = withContext(Dispatchers.IO) {
+                (1..3).map { getSlotInfo(appContext, it) }
+            }
+            _uiState.update { it.copy(saveSlots = slots, hasSavedFile = slots.any { s -> s.exists }) }
+        }
     }
 
     fun openSaveLoadDialog(isSaveMode: Boolean, context: Context) {
-        refreshSaveSlots(context)
         _uiState.update { it.copy(showSaveLoadDialog = true, isSaveDialogMode = isSaveMode) }
+        refreshSaveSlots(context)
     }
 
     fun dismissSaveLoadDialog() {
@@ -1722,6 +1930,21 @@ class ZeroEpochViewModel : ViewModel() {
                         val dilemmaId = payload["dilemma_id"]?.toString() ?: return
                         val choiceId = payload["choice_id"]?.toString() ?: return
                         SimDilemmas.resolveChoiceProbabilistic(st.world, target, dilemmaId, choiceId)
+                    }
+                    "REGION_FORCE" -> {
+                        val regId = payload["region_id"]?.toString() ?: return
+                        SimEngine.unifyRegionByForce(st.world, target, regId)
+                    }
+                    "REGION_DIPLO" -> {
+                        val regId = payload["region_id"]?.toString() ?: return
+                        SimEngine.unifyRegionByDiplomacy(st.world, target, regId)
+                    }
+                    "MOON_COLONIZE" -> {
+                        val mIdx = SimConstants.safeDouble(payload["moon_index"], 0.0).toInt()
+                        SimEngine.colonizeMoon(st.world, target, mIdx)
+                    }
+                    "BUILD_FLEET" -> {
+                        SimEngine.buildInvasionFleet(st.world, target)
                     }
                 }
                 _uiState.update { it.copy(revision = it.revision + 1) }

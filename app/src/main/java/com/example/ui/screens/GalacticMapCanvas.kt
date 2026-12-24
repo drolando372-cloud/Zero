@@ -73,6 +73,7 @@ import com.example.core.SimCivilization
 import com.example.core.StarPreset
 import com.example.core.StarSystemData
 import com.example.core.WorldState
+import com.example.ui.components.AsyncDrawableImage
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.BioEmerald
@@ -146,13 +147,13 @@ fun GalacticMapCanvas(
     )
 
     Box(modifier = modifier.fillMaxSize().background(CosmicVoid)) {
-        Image(
-            painter = painterResource(id = R.drawable.img_deep_space_bg_1797892877979),
+        AsyncDrawableImage(
+            resId = R.drawable.img_deep_space_bg_1797892877979,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .alpha(0.76f)
+            alpha = 0.76f,
+            maxDimPx = 1280,
+            modifier = Modifier.fillMaxSize()
         )
         Box(
             modifier = Modifier

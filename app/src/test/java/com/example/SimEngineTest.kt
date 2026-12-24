@@ -763,4 +763,218 @@ class SimEngineTest {
         assertEquals(20, mpWorld.planets.size)
         assertTrue("Energía planetaria por era debe estar equilibrada", mpWorld.planets.all { it.planetaryEnergyPerEra < 2.2 })
     }
+
+    @Test
+    fun allUniqueTreesAreDeadlockFreeAndRegionsMoonsWork() {
+        val unique = com.example.core.SimUniqueTrees
+        val formNodes = SimTechTree.all.filter { it.phase == ProgressionPhase.PLANETARY_FORCES && it.id.startsWith("form_") }
+        val nonSterile = ExoplanetPreset.entries.filter { it != ExoplanetPreset.STERILE }
+
+        // 1. Verificar 8 árboles de civilización de 15 nodos y ritmo 500+ eras
+        assertEquals(8, unique.societyByCiv.size)
+        unique.societyByCiv.forEach { (civId, nodes) ->
+            assertTrue("$civId debe tener >=14 nodos (tiene ${nodes.size})", nodes.size >= 14)
+            val totalCivEras = nodes.sumOf { SimTechTree.durationEras(it) }
+            assertTrue("$civId debe sumar 500+ eras (suma $totalCivEras)", totalCivEras >= 500)
+            val idMap = nodes.associateBy { it.id }
+            nodes.forEach { n ->
+                n.prereqIds.forEach { preId ->
+                    val pre = idMap[preId]
+                    assertNotNull("Prerrequisito $preId no existe dentro de $civId", pre)
+                    assertTrue("Prerrequisito $preId tiene etapa mayor que ${n.id}", pre!!.minCivRank <= n.minCivRank)
+                }
+            }
+        }
+
+        // 2. Recorrer TODOS los biomas × TODOS sus linajes y verificar cero bloqueos en etapas 1..11
+        val star = StarData(starType = StarPreset.YELLOW.id)
+        nonSterile.forEach { preset ->
+            val pTemp = when (preset) {
+                ExoplanetPreset.ICE -> 230.0
+                ExoplanetPreset.VOLCANIC -> 380.0
+                else -> 288.0
+            }
+            val plTree = unique.planetaryTreeFor(preset.id)
+            val plIds = plTree.map { it.id }.toSet() + "form_${preset.id.lowercase()}"
+            plTree.forEach { n ->
+                n.prereqIds.forEach { preId ->
+                    assertTrue("Nodo planetario ${n.id} referencia $preId fuera de ${preset.id}", plIds.contains(preId))
+                }
+            }
+
+            val basePlanet = com.example.core.PlanetData(
+                id = "p_${preset.id}",
+                exoplanetType = preset.id,
+                planetFormed = true,
+                cells = mutableListOf(com.example.core.BiomeCell(id = "c0", temp = pTemp))
+            )
+            val lineages = unique.lineageChoicesFor(star, basePlanet)
+            assertTrue("Bioma ${preset.id} debe tener linajes disponibles", lineages.isNotEmpty())
+
+            lineages.forEach { selNode ->
+                val branchId = selNode.id.removePrefix("sel_lin_")
+                val bioTree = unique.biologyTreeFor(branchId)
+                val bioIds = bioTree.map { it.id }.toSet() + selNode.id
+                bioTree.forEach { n ->
+                    n.prereqIds.forEach { preId ->
+                        assertTrue("Nodo bio ${n.id} referencia $preId fuera de $branchId", bioIds.contains(preId))
+                    }
+                }
+
+                // Simular progresión de etapas 1..11 verificando que milestoneForNextStage SIEMPRE exige un nodo propio alcanzable
+                val p = com.example.core.PlanetData(
+                    id = "sim_${preset.id}_$branchId",
+                    exoplanetType = preset.id,
+                    planetFormed = true,
+                    lifeBranchId = branchId,
+                    cells = mutableListOf(com.example.core.BiomeCell(id = "c0", temp = pTemp))
+                )
+                val civId = unique.resolveCivTreeId(p)
+                val civIds = unique.civilizationTreeFor(civId).map { it.id }.toSet()
+                val cols = unique.unifiedTreeColumnsFor(star, p, formNodes)
+                assertTrue("Árbol unificado debe contener las 4 bandas", cols.map { it.bandIndex }.toSet() == setOf(0, 1, 2, 3))
+
+                for (rank in 1..11) {
+                    p.civRank = rank
+                    val ms = SimEngine.milestoneForNextStage(star, p)
+                    val req = ms.requiredNodeId
+                    assertNotNull("Etapa $rank ($preset / $branchId) debe tener nodo hito válido", req)
+                    val reqNode = SimTechTree.getById(req!!)
+                    assertNotNull("Nodo hito $req no existe en catálogo", reqNode)
+                    assertTrue(
+                        "Hito $req para etapa $rank tiene minCivRank=${reqNode!!.minCivRank} > $rank",
+                        reqNode.minCivRank <= rank
+                    )
+                    val validPool = plIds + bioIds + civIds
+                    assertTrue(
+                        "Hito $req en ($preset/$branchId/$civId) no pertenece al árbol propio del planeta",
+                        validPool.contains(req)
+                    )
+                }
+            }
+        }
+
+        // 3. Verificar 4 regiones continentales, colonización lunar, flota y objetivo actual + guardado JSON
+        val world = SimEngine.createGenesisWorld(
+            starPreset = StarPreset.YELLOW,
+            firstPlanetPreset = ExoplanetPreset.ROCKY,
+            distanceAu = 1.0,
+            moonCount = 2
+        )
+        val player = world.planets.first { it.isPlayerControlled }
+        player.civRank = 7
+        player.planetaryEnergy = 5_000.0
+        player.biomass = 20_000.0
+        player.culture = 10_000.0
+        player.sciencePoints = 10_000.0
+        SimEngine.ensureRegionsInitialized(player)
+        assertEquals(4, player.regions.size)
+        assertEquals(1, player.regions.count { it.unified })
+
+        val objBefore = SimEngine.computeCurrentObjective(star, player)
+        assertEquals(com.example.core.ObjectiveTarget.EMPIRE_REGIONS, objBefore.target)
+
+        val r1 = player.regions[1].id
+        val r2 = player.regions[2].id
+        val r3 = player.regions[3].id
+        assertTrue(SimEngine.unifyRegionByForce(world, player, r1).first)
+        assertTrue(SimEngine.unifyRegionByDiplomacy(world, player, r2).first)
+        assertTrue(SimEngine.unifyRegionByForce(world, player, r3).first)
+        assertEquals(4, player.regions.count { it.unified })
+
+        // Etapa 10: colonización lunar y flota
+        player.civRank = 10
+        assertEquals(com.example.core.ObjectiveTarget.EMPIRE_MOONS, SimEngine.computeCurrentObjective(star, player).target)
+        assertTrue(SimEngine.colonizeMoon(world, player, 0).first)
+        assertEquals(1, player.moonColonies.first { it.moonIndex == 0 }.level)
+        val fleetBefore = player.combatFleet
+        assertTrue(SimEngine.buildInvasionFleet(world, player).first)
+        assertEquals(fleetBefore + 1, player.combatFleet)
+
+        // Serialización round-trip conserva regiones y lunas
+        val restored = WorldState.fromJson(world.toJson())
+        val rp = restored.planets.first { it.isPlayerControlled }
+        assertEquals(4, rp.regions.size)
+        assertEquals(4, rp.regions.count { it.unified })
+        assertTrue(rp.moonColonies.any { it.level == 1 })
+    }
+
+    @Test
+    fun testStellarisMilitarySystemAndSerialization() {
+        val world = SimEngine.createGenesisWorld(
+            starPreset = StarPreset.YELLOW,
+            firstPlanetPreset = ExoplanetPreset.ROCKY,
+            distanceAu = 1.0,
+            neighborCount = 1
+        )
+        val player = world.planets.first { it.isPlayerControlled }
+        val enemy = world.planets.first { !it.isPlayerControlled }
+
+        // Preparar economía e infraestructura de guerra
+        player.civRank = 13
+        player.planetaryEnergy = 50_000.0
+        player.biomass = 50_000.0
+        player.sciencePoints = 50_000.0
+        enemy.civRank = 8
+        enemy.fortificationHp = 60.0
+        enemy.maxFortificationHp = 100.0
+        enemy.groundDefense = 1
+
+        // Construir las 4 clases de nave
+        val fltRes = com.example.core.SimMilitary.buildShips(world, player, com.example.core.ShipClass.CORVETTE, 2)
+        assertTrue(fltRes.isSuccess)
+        val fleet = fltRes.getOrThrow()
+        assertTrue(com.example.core.SimMilitary.buildShips(world, player, com.example.core.ShipClass.DESTROYER, 2, fleet.id).isSuccess)
+        assertTrue(com.example.core.SimMilitary.buildShips(world, player, com.example.core.ShipClass.CRUISER, 1, fleet.id).isSuccess)
+        assertTrue(com.example.core.SimMilitary.buildShips(world, player, com.example.core.ShipClass.BATTLESHIP, 1, fleet.id).isSuccess)
+        assertEquals(6, fleet.totalShips)
+        assertTrue(fleet.maxShields > 0 && fleet.maxArmor > 0 && fleet.maxHull > 0)
+
+        // Reclutar los 3 tipos de ejército y embarcar
+        assertTrue(com.example.core.SimMilitary.recruitArmy(player, com.example.core.ArmyType.ASSAULT_INFANTRY, 2).isSuccess)
+        assertTrue(com.example.core.SimMilitary.recruitArmy(player, com.example.core.ArmyType.ARMORED_MECHS, 2).isSuccess)
+        assertTrue(com.example.core.SimMilitary.recruitArmy(player, com.example.core.ArmyType.ELITE_LINEAGE, 1).isSuccess)
+        assertEquals(3, player.garrisonArmies.size)
+        val embarked = com.example.core.SimMilitary.embarkAllArmies(world, player, fleet.id)
+        assertTrue(embarked.isSuccess)
+        assertEquals(5, embarked.getOrThrow())
+        assertTrue(player.garrisonArmies.isEmpty())
+
+        // Desplegar batería defensiva planetaria
+        val batRes = com.example.core.SimMilitary.buildDefenseBattery(player)
+        assertTrue(batRes.isSuccess)
+        assertEquals(1, player.defenseBatteries)
+
+        // Serialización round-trip conserva flotas y ejércitos embarcados
+        val restored = WorldState.fromJson(world.toJson())
+        assertEquals(1, restored.fleets.size)
+        val rf = restored.fleets.first()
+        assertEquals(6, rf.totalShips)
+        assertEquals(5, rf.transportedArmies.sumOf { it.count })
+
+        // Combate espacial directo (escudos -> blindaje -> casco)
+        val enemyFleet = com.example.core.SimMilitary.createFleet(world, enemy, "Guardia Rival")
+        enemyFleet.corvettes = 2
+        com.example.core.SimMilitary.recalcFleetStats(enemyFleet, refillToMax = true)
+        val prevEnemyShields = enemyFleet.shields
+
+        // Mover flota hacia el planeta enemigo y avanzar eras hasta llegar y combatir
+        assertTrue(com.example.core.SimMilitary.orderFleetMove(world, fleet.id, enemy.id).isSuccess)
+        repeat(6) { com.example.core.SimMilitary.tickMilitary(world) }
+        assertEquals(enemy.id, fleet.currentPlanetId)
+        assertTrue("La flota rival debe haber recibido daño o sido destruida",
+            world.fleets.none { it.id == enemyFleet.id } || enemyFleet.shields < prevEnemyShields || enemyFleet.hull < enemyFleet.maxHull
+        )
+
+        // Limpiar flota rival restante y probar bombardeo + invasión terrestre
+        world.fleets.removeAll { it.ownerPlanetId == enemy.id }
+        com.example.core.SimMilitary.setStance(world, fleet.id, com.example.core.BombardmentStance.SIEGE)
+        val fortBefore = enemy.fortificationHp
+        repeat(3) { com.example.core.SimMilitary.tickMilitary(world) }
+        assertTrue("Bombardeo debe reducir fortificación", enemy.fortificationHp <= fortBefore)
+
+        val invRes = com.example.core.SimMilitary.launchGroundInvasion(world, fleet.id, enemy.id)
+        assertTrue(invRes.isSuccess)
+        assertTrue("Planeta enemigo debe ser conquistado", enemy.isPlayerControlled)
+    }
 }

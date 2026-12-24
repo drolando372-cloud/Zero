@@ -846,22 +846,23 @@ object SimCivilization {
 
             if (ai.civRank <= 0) continue
 
-            // FASE 2 y 3: IA activa e inteligente investiga tecnologías continuamente
+            // FASE 2 y 3: IA progresa limpiamente por SU propio árbol único (Planeta → Linaje → Biología → Civilización)
             if (ai.activeResearchId.isBlank()) {
-                val candidatePhases = when (ai.aiPersonality) {
-                    "SCIENTIFIC" -> listOf(ProgressionPhase.SOCIETY, ProgressionPhase.BIOLOGY, ProgressionPhase.PLANETARY_FORCES)
-                    "WARLIKE" -> listOf(ProgressionPhase.SOCIETY, ProgressionPhase.PLANETARY_FORCES, ProgressionPhase.BIOLOGY)
-                    "PACIFIST" -> listOf(ProgressionPhase.BIOLOGY, ProgressionPhase.SOCIETY, ProgressionPhase.PLANETARY_FORCES)
-                    else -> listOf(ProgressionPhase.BIOLOGY, ProgressionPhase.SOCIETY, ProgressionPhase.PLANETARY_FORCES)
-                }
                 val aiStar = state.stars.firstOrNull { it.id == ai.starId } ?: state.stars.firstOrNull()
-                val candidate = candidatePhases.asSequence()
+                val orderedPhases = when {
+                    ai.civRank == 0 -> listOf(ProgressionPhase.PLANETARY_FORCES)
+                    ai.lifeBranchId.isBlank() || ai.civRank < 6 -> listOf(ProgressionPhase.BIOLOGY, ProgressionPhase.PLANETARY_FORCES)
+                    else -> listOf(ProgressionPhase.SOCIETY, ProgressionPhase.BIOLOGY)
+                }
+                val candidate = orderedPhases.asSequence()
                     .flatMap { SimTechTree.visibleNodesFor(ai, it, aiStar).asSequence() }
                     .filter { !ai.unlockedTechs.contains(it.id) }
+                    .filter { it.minCivRank <= ai.civRank && it.prereqIds.all { p -> ai.unlockedTechs.contains(p) } }
                     .firstOrNull { SimTechTree.canPurchase(ai, it) }
-                    ?: candidatePhases.asSequence()
+                    ?: orderedPhases.asSequence()
                         .flatMap { SimTechTree.visibleNodesFor(ai, it, aiStar).asSequence() }
-                        .firstOrNull { !ai.unlockedTechs.contains(it.id) }
+                        .filter { !ai.unlockedTechs.contains(it.id) }
+                        .firstOrNull { it.minCivRank <= ai.civRank && it.prereqIds.all { p -> ai.unlockedTechs.contains(p) } }
 
                 if (candidate != null) {
                     val eCost = SimTechTree.unifiedEnergyCost(candidate)
@@ -877,29 +878,29 @@ object SimCivilization {
                 }
             }
 
-            // Acumulación competitiva y activa de recursos para la IA
+            // Acumulación competitiva de recursos para la IA
             val docSpeed = when (ai.aiPersonality) {
-                "SCIENTIFIC" -> 1.45
-                "WARLIKE" -> 1.15
-                "PACIFIST" -> 1.25
-                else -> 1.20
+                "SCIENTIFIC" -> 1.30
+                "WARLIKE" -> 1.12
+                "PACIFIST" -> 1.20
+                else -> 1.15
             }
-            ai.biomass += (8.0 + ai.civRank * 9.5) * docSpeed
-            ai.genome += (3.5 + ai.civRank * 4.2) * docSpeed
+            ai.biomass += (6.5 + ai.civRank * 8.0) * docSpeed
+            ai.genome += (3.0 + ai.civRank * 3.8) * docSpeed
             if (ai.civRank >= 6) {
-                ai.culture += (12.0 + (ai.civRank - 5) * 14.0) * docSpeed
+                ai.culture += (10.0 + (ai.civRank - 5) * 12.0) * docSpeed
                 ai.sciencePoints = ai.culture
             }
 
             // Desgaste realista por personalidad belicosa / sobreextensión (pueden colapsar)
-            if (ai.aiPersonality == "WARLIKE" && ai.civRank >= 7 && epoch % 12 == 0) {
-                ai.stability = (ai.stability - 4.5).coerceAtLeast(10.0)
-            } else if (ai.aiPersonality == "PACIFIST" && epoch % 12 == 0) {
+            if (ai.aiPersonality == "WARLIKE" && ai.civRank >= 7 && epoch % 18 == 0) {
+                ai.stability = (ai.stability - 4.0).coerceAtLeast(10.0)
+            } else if (ai.aiPersonality == "PACIFIST" && epoch % 18 == 0) {
                 ai.stability = (ai.stability + 2.5).coerceAtMost(96.0)
             }
 
             // Riesgo real de colapso para la IA si su estabilidad cae demasiado
-            if (ai.stability < 20.0 && epoch % 16 == 0) {
+            if (ai.stability < 20.0 && epoch % 24 == 0) {
                 ai.civRank = (ai.civRank - 1).coerceAtLeast(1)
                 ai.civStage = SimEngine.stageLabel(ai.civRank)
                 ai.stability = (ai.stability + 22.0).coerceAtMost(60.0)
@@ -909,31 +910,37 @@ object SimCivilization {
                 continue
             }
 
-            // Avance dinámico y desafiante para rivalizar con el jugador
+            // Avance tipo gran estrategia acorde a la etapa (más lento en Civilización)
+            val basePace = if (ai.civRank >= 6) 54 else 24
             val paceModulo = when (ai.aiPersonality) {
-                "SCIENTIFIC" -> 8
-                "EXPANSIVE" -> 10
-                "WARLIKE" -> 11
-                else -> 12
-            }
-            val bioThreshold = 20.0 + ai.civRank * 16.0
+                "SCIENTIFIC" -> basePace - 6
+                "EXPANSIVE" -> basePace - 2
+                "WARLIKE" -> basePace + 2
+                else -> basePace
+            }.coerceAtLeast(18)
+            val bioThreshold = 25.0 + ai.civRank * 22.0
             if (ai.civRank < 12 && epoch > 0 && epoch % paceModulo == 0 && ai.biomass >= bioThreshold && ai.stability >= 36.0) {
-                ai.biomass -= bioThreshold * 0.50
+                ai.biomass -= bioThreshold * 0.45
                 ai.civRank = (ai.civRank + 1).coerceAtMost(12)
                 ai.peakCivRank = maxOf(ai.peakCivRank, ai.civRank)
                 ai.civStage = SimEngine.stageLabel(ai.civRank)
                 if (ai.systemId == state.activeSystemId) {
                     SimEngine.appendGlobalEvent(state, "Era $epoch: ¡La civilización de ${ai.name} avanza a ${ai.civStage}!")
                 }
-                if (ai.civRank >= 6 && ai.cities.size < 4) {
-                    val lon = ((ai.cities.size * 1.45 + 0.5) % (Math.PI * 2.0)) - Math.PI
-                    val lat = ((ai.cities.size % 2) * 0.45 - 0.22)
-                    ai.cities.add(CityData("ai_c_${ai.id}_${ai.cities.size}", "Bastión ${ai.cities.size + 1}", lon, lat, 1 + ai.civRank / 4))
+                if (ai.civRank >= 6) {
+                    SimEngine.ensureRegionsInitialized(ai)
+                    ai.regions.firstOrNull { !it.unified }?.let { it.unified = true; it.ownerId = ai.id }
+                    if (ai.cities.size < 4) {
+                        val lon = ((ai.cities.size * 1.45 + 0.5) % (Math.PI * 2.0)) - Math.PI
+                        val lat = ((ai.cities.size % 2) * 0.45 - 0.22)
+                        ai.cities.add(CityData("ai_c_${ai.id}_${ai.cities.size}", "Bastión ${ai.cities.size + 1}", lon, lat, 1 + ai.civRank / 4))
+                    }
                 }
                 if (ai.civRank >= 9) {
                     ai.groundDefense = (ai.groundDefense + (if (ai.aiPersonality == "WARLIKE") 2 else 1)).coerceAtMost(6)
                 }
                 if (ai.civRank >= 10) {
+                    SimEngine.ensureMoonColonySlots(ai)
                     ai.orbitalStations = (ai.orbitalStations + 1).coerceAtMost(3)
                     ai.orbitalDefense = (ai.orbitalDefense + 1).coerceAtMost(6)
                     ai.combatFleet = (ai.combatFleet + (if (ai.aiPersonality == "WARLIKE") 2 else 1)).coerceAtMost(10)

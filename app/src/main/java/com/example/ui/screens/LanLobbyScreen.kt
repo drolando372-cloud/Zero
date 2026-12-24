@@ -64,6 +64,7 @@ import com.example.R
 import com.example.core.LanRole
 import com.example.core.LanUiState
 import com.example.core.StarPreset
+import com.example.ui.components.AsyncDrawableImage
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.BioEmerald
@@ -106,10 +107,11 @@ fun LanLobbyScreen(
             .fillMaxSize()
             .background(CosmicVoid)
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.img_deep_space_bg_1797892877979),
+        AsyncDrawableImage(
+            resId = R.drawable.img_deep_space_bg_1797892877979,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            maxDimPx = 1280,
             modifier = Modifier.fillMaxSize()
         )
         Box(
