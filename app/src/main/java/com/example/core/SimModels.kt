@@ -790,6 +790,16 @@ data class ContinentRegion(
     }
 }
 
+enum class GraphicsQuality(val id: String, val label: String, val cacheW: Int, val cacheH: Int, val lutSize: Int, val ringW: Int, val ringH: Int, val moonSize: Int) {
+    LOW("LOW", "Baja", 256, 128, 192, 320, 104, 64),
+    MEDIUM("MEDIUM", "Media", 384, 192, 260, 480, 156, 84),
+    HIGH("HIGH", "Alta", 512, 256, 336, 640, 208, 112);
+
+    companion object {
+        fun fromId(id: String): GraphicsQuality = entries.firstOrNull { it.id == id } ?: MEDIUM
+    }
+}
+
 data class MoonColony(
     val id: String,
     var name: String,
@@ -797,7 +807,13 @@ data class MoonColony(
     var level: Int = 1,
     var defense: Int = 2,
     var scienceBonus: Double = 12.0,
-    var fleetBonus: Int = 1
+    var fleetBonus: Int = 1,
+    var ownerPlanetId: String = "",
+    var fortificationHp: Double = 80.0,
+    var maxFortificationHp: Double = 80.0,
+    var defenseBatteries: Int = 0,
+    var garrisonCount: Int = 0,
+    var destroyed: Boolean = false
 ) {
     fun toDict(): Map<String, Any?> = linkedMapOf(
         "id" to id,
@@ -806,7 +822,13 @@ data class MoonColony(
         "level" to level.coerceIn(0, 5),
         "defense" to defense.coerceIn(0, 20),
         "science_bonus" to scienceBonus.coerceAtLeast(0.0),
-        "fleet_bonus" to fleetBonus.coerceIn(0, 10)
+        "fleet_bonus" to fleetBonus.coerceIn(0, 10),
+        "owner_planet_id" to ownerPlanetId,
+        "fortification_hp" to fortificationHp.coerceAtLeast(0.0),
+        "max_fortification_hp" to maxFortificationHp.coerceAtLeast(20.0),
+        "defense_batteries" to defenseBatteries.coerceIn(0, 8),
+        "garrison_count" to garrisonCount.coerceIn(0, 20),
+        "destroyed" to destroyed
     )
 
     companion object {
@@ -817,7 +839,13 @@ data class MoonColony(
             level = SimConstants.safeDouble(d["level"], 0.0).toInt().coerceIn(0, 5),
             defense = SimConstants.safeDouble(d["defense"], 0.0).toInt().coerceIn(0, 20),
             scienceBonus = SimConstants.safeDouble(d["science_bonus"], 0.0).coerceAtLeast(0.0),
-            fleetBonus = SimConstants.safeDouble(d["fleet_bonus"], 0.0).toInt().coerceIn(0, 10)
+            fleetBonus = SimConstants.safeDouble(d["fleet_bonus"], 0.0).toInt().coerceIn(0, 10),
+            ownerPlanetId = d["owner_planet_id"]?.toString() ?: "",
+            fortificationHp = SimConstants.safeDouble(d["fortification_hp"], 80.0).coerceAtLeast(0.0),
+            maxFortificationHp = SimConstants.safeDouble(d["max_fortification_hp"], 80.0).coerceAtLeast(20.0),
+            defenseBatteries = SimConstants.safeDouble(d["defense_batteries"], 0.0).toInt().coerceIn(0, 8),
+            garrisonCount = SimConstants.safeDouble(d["garrison_count"], 0.0).toInt().coerceIn(0, 20),
+            destroyed = d["destroyed"] as? Boolean ?: false
         )
     }
 }
@@ -1413,7 +1441,9 @@ data class PlanetData(
     var fortificationHp: Double = 100.0,
     var maxFortificationHp: Double = 100.0,
     var defenseBatteries: Int = 0,
-    val garrisonArmies: MutableList<ArmyUnit> = mutableListOf()
+    val garrisonArmies: MutableList<ArmyUnit> = mutableListOf(),
+    var threatScore: Double = 0.0,
+    var coalitionTargetId: String = ""
 ) {
     /** 3 Recursos Unificados Canónicos: Energía, Biomasa y Ciencia (cero alias duplicados en UI). */
     val energy: Double
@@ -1587,7 +1617,9 @@ data class PlanetData(
         "fortification_hp" to fortificationHp.coerceAtLeast(0.0),
         "max_fortification_hp" to maxFortificationHp.coerceAtLeast(10.0),
         "defense_batteries" to defenseBatteries.coerceIn(0, 12),
-        "garrison_armies" to garrisonArmies.map { it.toDict() }
+        "garrison_armies" to garrisonArmies.map { it.toDict() },
+        "threat_score" to threatScore.coerceIn(0.0, 200.0),
+        "coalition_target_id" to coalitionTargetId
     )
 
     companion object {
@@ -1706,7 +1738,9 @@ data class PlanetData(
                 fortificationHp = SimConstants.safeDouble(d["fortification_hp"], 100.0).coerceAtLeast(0.0),
                 maxFortificationHp = SimConstants.safeDouble(d["max_fortification_hp"], 100.0).coerceAtLeast(10.0),
                 defenseBatteries = SimConstants.safeDouble(d["defense_batteries"], 0.0).toInt().coerceIn(0, 12),
-                garrisonArmies = (d["garrison_armies"] as? List<*> ?: emptyList<Any>()).mapNotNull { (it as? Map<String, Any?>)?.let(ArmyUnit::fromDict) }.toMutableList()
+                garrisonArmies = (d["garrison_armies"] as? List<*> ?: emptyList<Any>()).mapNotNull { (it as? Map<String, Any?>)?.let(ArmyUnit::fromDict) }.toMutableList(),
+                threatScore = SimConstants.safeDouble(d["threat_score"], 0.0).coerceIn(0.0, 200.0),
+                coalitionTargetId = d["coalition_target_id"]?.toString() ?: ""
             )
         }
     }
@@ -1779,7 +1813,11 @@ data class WorldState(
     var lastPlayerCompletedTechId: String? = null,
     val history: MutableList<EpochSnapshot> = mutableListOf(),
     val fleets: MutableList<BattleFleet> = mutableListOf(),
-    val battleEvents: MutableList<BattleVisualEvent> = mutableListOf()
+    val battleEvents: MutableList<BattleVisualEvent> = mutableListOf(),
+    var matchId: String = "",
+    var isMultiplayer: Boolean = false,
+    val requiredPlayerIds: MutableList<String> = mutableListOf(),
+    val requiredPlayerNames: MutableList<String> = mutableListOf()
 ) {
     fun toDict(): Map<String, Any?> = linkedMapOf(
         "seed_value" to seedValue,
@@ -1801,7 +1839,11 @@ data class WorldState(
         "active_system_id" to activeSystemId,
         "active_galaxy_id" to activeGalaxyId,
         "history" to history.map { it.toDict() },
-        "fleets" to fleets.map { it.toDict() }
+        "fleets" to fleets.map { it.toDict() },
+        "match_id" to matchId,
+        "is_multiplayer" to isMultiplayer,
+        "required_player_ids" to requiredPlayerIds.toList(),
+        "required_player_names" to requiredPlayerNames.toList()
     )
 
     fun toJson(): String = JsonCodec.encodePretty(toDict())
@@ -1834,7 +1876,11 @@ data class WorldState(
                 activeSystemId = d["active_system_id"]?.toString()?.takeIf { it.isNotBlank() } ?: "sys_1",
                 activeGalaxyId = d["active_galaxy_id"]?.toString()?.takeIf { it.isNotBlank() } ?: "gal_1",
                 history = rawHistory.mapNotNull { (it as? Map<String, Any?>)?.let(EpochSnapshot::fromDict) }.toMutableList(),
-                fleets = (d["fleets"] as? List<*> ?: emptyList<Any>()).mapNotNull { (it as? Map<String, Any?>)?.let(BattleFleet::fromDict) }.toMutableList()
+                fleets = (d["fleets"] as? List<*> ?: emptyList<Any>()).mapNotNull { (it as? Map<String, Any?>)?.let(BattleFleet::fromDict) }.toMutableList(),
+                matchId = d["match_id"]?.toString() ?: "",
+                isMultiplayer = d["is_multiplayer"] as? Boolean ?: false,
+                requiredPlayerIds = SimConstants.safeStringList(d["required_player_ids"]),
+                requiredPlayerNames = SimConstants.safeStringList(d["required_player_names"])
             )
         }
 

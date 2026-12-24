@@ -8,6 +8,7 @@ import com.example.core.BombardmentStance
 import com.example.core.CodexMilestone
 import com.example.core.DilemmaResolution
 import com.example.core.ExoplanetPreset
+import com.example.core.GraphicsQuality
 import com.example.core.JsonCodec
 import com.example.core.LanDiscoveredRoom
 import com.example.core.LanMultiplayerManager
@@ -66,7 +67,11 @@ data class SaveSlotInfo(
     val civRank: Int = 0,
     val civStage: String = "",
     val timestamp: String = "",
-    val summary: String = ""
+    val summary: String = "",
+    val isMultiplayer: Boolean = false,
+    val matchId: String = "",
+    val requiredPlayerIds: List<String> = emptyList(),
+    val requiredPlayerNames: List<String> = emptyList()
 )
 
 enum class AppTab {
@@ -78,10 +83,10 @@ enum class AppTab {
 
 enum class SimSpeed(val label: String, val multiplier: Float, val intervalMs: Long) {
     PAUSE("II", 0f, 0L),
-    HALF_X("0.5x", 0.5f, 2400L),
-    ONE_X("1x", 1f, 1450L),
-    TWO_X("2x", 2f, 820L),
-    THREE_X("3x", 3f, 440L)
+    HALF_X("0.5x", 0.5f, 8000L),
+    ONE_X("1x", 1f, 4000L),
+    TWO_X("2x", 2f, 2000L),
+    THREE_X("3x", 3f, 1100L)
 }
 
 enum class ViewMode(val label: String) {
@@ -145,6 +150,14 @@ data class ZeroEpochUiState(
     val showLanLobby: Boolean = false,
     val lan: LanUiState = LanUiState(),
     val selectedFleetId: String? = null,
+    val showTitleScreen: Boolean = true,
+    val showOptionsDialog: Boolean = false,
+    val showWelcomeDialog: Boolean = false,
+    val graphicsQuality: GraphicsQuality = GraphicsQuality.MEDIUM,
+    val musicEnabled: Boolean = true,
+    val musicVolume: Float = 0.72f,
+    val sfxVolume: Float = 0.85f,
+    val autoSaveEveryEras: Int = 50,
     val revision: Int = 0
 ) {
     val isStarSelected: Boolean
@@ -374,8 +387,10 @@ class ZeroEpochViewModel : ViewModel() {
 
         _uiState.update { current ->
             current.copy(
+                showTitleScreen = false,
                 showGenesis = false,
-                showIntroTutorial = !current.tutorialShownOnce,
+                showWelcomeDialog = true,
+                showIntroTutorial = false,
                 tutorialStep = 0,
                 tutorialShownOnce = true,
                 showInterstellarDialog = false,
@@ -398,7 +413,7 @@ class ZeroEpochViewModel : ViewModel() {
         }
         simLoopJob?.cancel()
         PlanetAudioEngine.playSfx(PlanetSfx.STAGE_UP)
-        showEventBanner("Fase 1 · Núcleo Estéril formado bajo ${st.genesisStar.label}")
+        showEventBanner("Astra Imperium · ${firstPlanet.name} formado bajo ${st.genesisStar.label}")
     }
 
     // --- Tutorial paso a paso (Asesor de Misión) ---
@@ -617,7 +632,12 @@ class ZeroEpochViewModel : ViewModel() {
             if (playerHome != null) {
                 newRank = playerHome.civRank
             }
-            val nextSpeed = if (!isMp && (triggeredDilemma != null || completedTechNode != null)) SimSpeed.PAUSE else if (isMp) SimSpeed.ONE_X else current.simSpeed
+            val nextSpeed = when {
+                !isMp && (triggeredDilemma != null || completedTechNode != null) -> SimSpeed.PAUSE
+                isMp && completedTechNode != null -> SimSpeed.HALF_X
+                isMp -> current.simSpeed.takeIf { it != SimSpeed.PAUSE } ?: SimSpeed.ONE_X
+                else -> current.simSpeed
+            }
             val activeFocus = dilemmaTargetPlanetId?.let { id -> world.planets.firstOrNull { it.id == id } } ?: focusPlanet
             val weather = if (activeFocus != null) refreshWeather(world, activeFocus, speed = nextSpeed) else current.weather
             val trimmed = if (samples.size > 80) samples.takeLast(80) else samples
@@ -648,7 +668,7 @@ class ZeroEpochViewModel : ViewModel() {
                 codex = codex,
                 weather = weather,
                 activeDilemma = if (isMp && current.activeDilemma != null) current.activeDilemma else (triggeredDilemma ?: current.activeDilemma),
-                completedResearchNode = if (isMp) null else (completedTechNode ?: current.completedResearchNode),
+                completedResearchNode = completedTechNode ?: current.completedResearchNode,
                 simSpeed = nextSpeed,
                 lan = updatedLan,
                 meteorPlanetId = if (incidentVfx == PlanetVfxType.METEOR) focusId else current.meteorPlanetId,
@@ -694,6 +714,8 @@ class ZeroEpochViewModel : ViewModel() {
             if (!isMp) {
                 speedBeforeDilemma = cur.simSpeed
                 simLoopJob?.cancel()
+            } else {
+                startSimLoop(SimSpeed.HALF_X)
             }
             PlanetAudioEngine.playSfx(PlanetSfx.STAGE_UP)
             showEventBanner("¡Investigación Completada: ${completedTechNode?.name}!", 7500L)
@@ -714,6 +736,17 @@ class ZeroEpochViewModel : ViewModel() {
             }
             playIncidentSfx()
             latestBanner?.let { showEventBanner(it, 6500L) }
+        }
+        val autoEvery = _uiState.value.autoSaveEveryEras
+        val latestWorld = _uiState.value.world
+        if (autoEvery > 0 && latestWorld.epoch > 0 && latestWorld.epoch % autoEvery == 0) {
+            autoSaveContext?.let { ctx ->
+                runCatching {
+                    val json = latestWorld.toJson()
+                    slotFile(ctx, 1).writeText(json, Charsets.UTF_8)
+                    saveFile(ctx).writeText(json, Charsets.UTF_8)
+                }
+            }
         }
         if (isMp && cur.lan.role == LanRole.HOST) {
             broadcastHostSnapshot()
@@ -1295,6 +1328,167 @@ class ZeroEpochViewModel : ViewModel() {
         }
     }
 
+    fun fortifyMoon(planetId: String, moonIndex: Int) {
+        val st = _uiState.value
+        val planet = st.world.planets.firstOrNull { it.id == planetId } ?: return
+        val res = SimMilitary.fortifyMoon(planet, moonIndex)
+        res.onSuccess { moon ->
+            PlanetAudioEngine.playSfx(PlanetSfx.FACILITY_BUILD)
+            mutateWorldAndSync(planet) { _, _ -> }
+            showEventBanner("Fortificación reforzada en ${moon.name} (Nv.${moon.defenseBatteries}).", 6500L)
+        }.onFailure { err ->
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner(err.message ?: "No se pudo fortificar la luna.")
+        }
+    }
+
+    fun assaultMoon(fleetId: String, targetPlanetId: String, moonIndex: Int) {
+        val st = _uiState.value
+        val home = st.playerHomePlanet ?: return
+        val res = SimMilitary.assaultMoon(st.world, fleetId, targetPlanetId, moonIndex)
+        res.onSuccess { msg ->
+            PlanetAudioEngine.playSfx(PlanetSfx.WAR_SIREN)
+            mutateWorldAndSync(home, vfx = PlanetVfxType.WAR_STRIKE) { _, _ -> }
+            showEventBanner(msg, 7500L)
+        }.onFailure { err ->
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner(err.message ?: "No se pudo asaltar la luna.")
+        }
+    }
+
+    fun bombardOrDestroyMoon(targetPlanetId: String, moonIndex: Int, withMissile: Boolean = true) {
+        val st = _uiState.value
+        val attacker = st.playerHomePlanet ?: return
+        val target = st.world.planets.firstOrNull { it.id == targetPlanetId } ?: return
+        val res = SimMilitary.bombardOrDestroyMoon(st.world, attacker, target, moonIndex, withMissile)
+        res.onSuccess { msg ->
+            PlanetAudioEngine.playSfx(PlanetSfx.MISSILE_LAUNCH)
+            mutateWorldAndSync(attacker, vfx = PlanetVfxType.WAR_STRIKE) { _, _ -> }
+            showEventBanner(msg, 7500L)
+        }.onFailure { err ->
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
+            showEventBanner(err.message ?: "No se pudo bombardear la luna.")
+        }
+    }
+
+    // --- Pantalla de título, Bienvenida y Opciones persistentes ---
+
+    private var autoSaveContext: Context? = null
+
+    fun loadPreferences(context: Context) {
+        val app = context.applicationContext
+        autoSaveContext = app
+        val prefs = app.getSharedPreferences("astra_imperium_prefs", Context.MODE_PRIVATE)
+        val qName = prefs.getString("graphics_quality", GraphicsQuality.MEDIUM.name) ?: GraphicsQuality.MEDIUM.name
+        val quality = runCatching { GraphicsQuality.valueOf(qName) }.getOrDefault(GraphicsQuality.MEDIUM)
+        val musicOn = prefs.getBoolean("music_enabled", true)
+        val musicVol = prefs.getFloat("music_volume", 0.72f).coerceIn(0f, 1f)
+        val sfxVol = prefs.getFloat("sfx_volume", 0.85f).coerceIn(0f, 1f)
+        val autoEvery = prefs.getInt("autosave_every_eras", 50)
+        PlanetAudioEngine.setMusicEnabled(musicOn)
+        PlanetAudioEngine.setMusicVolume(musicVol)
+        PlanetAudioEngine.setSfxVolume(sfxVol)
+        _uiState.update {
+            it.copy(
+                graphicsQuality = quality,
+                musicEnabled = musicOn,
+                musicVolume = musicVol,
+                sfxVolume = sfxVol,
+                autoSaveEveryEras = autoEvery
+            )
+        }
+    }
+
+    private fun savePreferences() {
+        val app = autoSaveContext ?: return
+        val st = _uiState.value
+        app.getSharedPreferences("astra_imperium_prefs", Context.MODE_PRIVATE).edit()
+            .putString("graphics_quality", st.graphicsQuality.name)
+            .putBoolean("music_enabled", st.musicEnabled)
+            .putFloat("music_volume", st.musicVolume)
+            .putFloat("sfx_volume", st.sfxVolume)
+            .putInt("autosave_every_eras", st.autoSaveEveryEras)
+            .apply()
+    }
+
+    fun openTitleScreen() {
+        simLoopJob?.cancel()
+        _uiState.update {
+            it.copy(
+                showTitleScreen = true,
+                showOptionsDialog = false,
+                showSaveLoadDialog = false,
+                simSpeed = SimSpeed.PAUSE
+            )
+        }
+    }
+
+    fun startNewSoloFromTitle() {
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
+        _uiState.update {
+            it.copy(
+                showTitleScreen = false,
+                showGenesis = true,
+                genesisStep = 1
+            )
+        }
+    }
+
+    fun startNewWifiFromTitle(context: Context) {
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
+        _uiState.update { it.copy(showTitleScreen = false) }
+        openLanLobby(context)
+    }
+
+    fun openSavesFromTitle(context: Context) {
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
+        openSaveLoadDialog(isSaveMode = false, context = context)
+    }
+
+    fun openOptions() {
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
+        _uiState.update { it.copy(showOptionsDialog = true) }
+    }
+
+    fun dismissOptions() {
+        _uiState.update { it.copy(showOptionsDialog = false) }
+    }
+
+    fun setGraphicsQuality(quality: GraphicsQuality) {
+        _uiState.update { it.copy(graphicsQuality = quality) }
+        savePreferences()
+    }
+
+    fun setMusicEnabled(enabled: Boolean) {
+        PlanetAudioEngine.setMusicEnabled(enabled)
+        _uiState.update { it.copy(musicEnabled = enabled) }
+        savePreferences()
+    }
+
+    fun setMusicVolume(volume: Float) {
+        val v = volume.coerceIn(0f, 1f)
+        PlanetAudioEngine.setMusicVolume(v)
+        _uiState.update { it.copy(musicVolume = v) }
+        savePreferences()
+    }
+
+    fun setSfxVolume(volume: Float) {
+        val v = volume.coerceIn(0f, 1f)
+        PlanetAudioEngine.setSfxVolume(v)
+        _uiState.update { it.copy(sfxVolume = v) }
+        savePreferences()
+    }
+
+    fun setAutoSaveInterval(eras: Int) {
+        _uiState.update { it.copy(autoSaveEveryEras = eras.coerceAtLeast(0)) }
+        savePreferences()
+    }
+
+    fun dismissWelcomeDialog() {
+        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
+        _uiState.update { it.copy(showWelcomeDialog = false) }
+    }
+
     // --- Galaxia Multi-sistema, Flotas y Vasallaje ---
 
     fun selectSystem(systemId: String) {
@@ -1488,7 +1682,10 @@ class ZeroEpochViewModel : ViewModel() {
             val pName = p?.name ?: "Planeta"
             val stage = p?.civStage ?: "Estéril"
             val rank = p?.civRank ?: 0
-            val summary = "$pName · Era ${state.epoch} · $stage (Etapa $rank/12)"
+            val mpTag = if (state.isMultiplayer && state.requiredPlayerNames.isNotEmpty()) {
+                " · Wi-Fi (${state.requiredPlayerNames.joinToString(" & ")})"
+            } else ""
+            val summary = "$pName · Era ${state.epoch} · $stage (Etapa $rank/12)$mpTag"
             SaveSlotInfo(
                 slot = slot,
                 exists = true,
@@ -1497,7 +1694,11 @@ class ZeroEpochViewModel : ViewModel() {
                 civRank = rank,
                 civStage = stage,
                 timestamp = time,
-                summary = summary
+                summary = summary,
+                isMultiplayer = state.isMultiplayer,
+                matchId = state.matchId,
+                requiredPlayerIds = state.requiredPlayerIds.toList(),
+                requiredPlayerNames = state.requiredPlayerNames.toList()
             )
         }.getOrElse {
             SaveSlotInfo(slot = slot, exists = true, summary = "Partida guardada", timestamp = "Archivo válido")
@@ -1569,11 +1770,21 @@ class ZeroEpochViewModel : ViewModel() {
             if (restored.stars.isEmpty() || restored.planets.isEmpty()) {
                 throw IllegalStateException("Guardado incompleto")
             }
+            if (restored.isMultiplayer && restored.requiredPlayerIds.isNotEmpty()) {
+                val presentIds = _uiState.value.lan.players.map { it.id }.toSet()
+                val missing = restored.requiredPlayerIds.filter { it !in presentIds }
+                if (missing.isNotEmpty()) {
+                    val names = restored.requiredPlayerNames.joinToString(" y ").ifBlank { "todos los jugadores" }
+                    emitMessage("Partida Wi-Fi: deben estar conectados $names para continuar.")
+                    return
+                }
+            }
             val firstPlanet = restored.planets.firstOrNull { it.isPlayerControlled } ?: restored.planets.first()
             val weather = refreshWeather(restored, firstPlanet, speed = SimSpeed.PAUSE)
             val safeDilemma = if (firstPlanet.isPlayerControlled) SimDilemmas.getById(firstPlanet.pendingDilemmaId) else null
             _uiState.update { current ->
                 current.copy(
+                    showTitleScreen = false,
                     showGenesis = false,
                     currentTab = AppTab.SANDBOX,
                     viewMode = ViewMode.PLANET,
@@ -1779,10 +1990,17 @@ class ZeroEpochViewModel : ViewModel() {
         val st = _uiState.value
         if (st.lan.role != LanRole.HOST || st.lan.players.size < 2) return
         val (world, assignedPlayers) = LanWorldBuilder.buildMultiplayerWorld(st.lan.players, st.lan.aiPerSystem)
+        world.isMultiplayer = true
+        world.matchId = "lan_${System.currentTimeMillis()}"
+        world.requiredPlayerIds.clear()
+        world.requiredPlayerIds.addAll(assignedPlayers.map { it.id })
+        world.requiredPlayerNames.clear()
+        world.requiredPlayerNames.addAll(assignedPlayers.map { it.name })
         val myInfo = assignedPlayers.firstOrNull { it.id == st.lan.localPlayerId } ?: assignedPlayers.first()
         val myPlanet = world.planets.firstOrNull { it.id == myInfo.homePlanetId } ?: world.planets.first()
         _uiState.update {
             it.copy(
+                showTitleScreen = false,
                 showGenesis = false,
                 showLanLobby = false,
                 currentTab = AppTab.SANDBOX,

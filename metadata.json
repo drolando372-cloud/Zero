@@ -1,6 +1,6 @@
 {
-  "name": "Zero-Epoch",
-  "description": "Simulador cósmico y planetario determinista (Fase 1) con motor de eras discretas, controles estelares, telemetría ecológica y exportación a Godot 4.8.",
+  "name": "Astra Imperium",
+  "description": "Gran estrategia espacial estilo Stellaris con mundos interactivos, flotas tácticas, lunas defensivas, diplomacia con coaliciones, IA equilibrada y multijugador Wi-Fi.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

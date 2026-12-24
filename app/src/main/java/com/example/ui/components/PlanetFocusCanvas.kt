@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.example.R
 import com.example.core.ExoplanetPreset
+import com.example.core.GraphicsQuality
 import com.example.core.PlanetData
 import com.example.core.StarData
 import com.example.core.StarPreset
@@ -102,6 +103,7 @@ fun PlanetFocusCanvas(
     onZoomChange: (Float) -> Unit,
     horizontalBias: Float = 0.68f,
     dysonSegments: Int = 0,
+    graphicsQuality: GraphicsQuality = GraphicsQuality.MEDIUM,
     modifier: Modifier = Modifier
 ) {
     val animatedBias by animateFloatAsState(
@@ -122,6 +124,7 @@ fun PlanetFocusCanvas(
     val latestPlanet by rememberUpdatedState(planet)
     val latestWeather by rememberUpdatedState(weather)
     val latestRevision by rememberUpdatedState(revision)
+    val currentQuality by rememberUpdatedState(graphicsQuality)
 
     val backBitmap = remember {
         Bitmap.createBitmap(ProceduralGlobeRenderer.SIZE, ProceduralGlobeRenderer.SIZE, Bitmap.Config.ARGB_8888)
@@ -158,8 +161,19 @@ fun PlanetFocusCanvas(
     // Reloj de 60 FPS continuo con inercia de giro táctil suave
     LaunchedEffect(Unit) {
         var lastNanos = 0L
+        var frameSkip = 0
         while (true) {
             withFrameNanos { nanos ->
+                frameSkip++
+                val skipEvery = when (currentQuality) {
+                    GraphicsQuality.LOW -> 2
+                    GraphicsQuality.MEDIUM -> 1
+                    GraphicsQuality.HIGH -> 1
+                }
+                if (skipEvery > 1 && frameSkip % skipEvery != 0) {
+                    lastNanos = nanos
+                    return@withFrameNanos
+                }
                 if (lastNanos != 0L) {
                     val dt = ((nanos - lastNanos) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.05f)
                     val angularVel = if (currentPaused) {

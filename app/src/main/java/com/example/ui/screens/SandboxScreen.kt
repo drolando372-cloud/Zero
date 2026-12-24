@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Public
@@ -56,6 +57,7 @@ import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
@@ -222,7 +224,9 @@ data class SandboxActions(
     val onLoadFromSlot: (Int) -> Unit = {},
     val onDeleteSlot: (Int) -> Unit = {},
     val onOpenEventsHistory: () -> Unit = {},
-    val onDismissEventsHistory: () -> Unit = {}
+    val onDismissEventsHistory: () -> Unit = {},
+    val onOpenOptions: () -> Unit = {},
+    val onReturnToTitle: () -> Unit = {}
 )
 
 @Composable
@@ -306,11 +310,14 @@ fun SandboxScreen(
     val onDeleteSlot = actions.onDeleteSlot
     val onOpenEventsHistory = actions.onOpenEventsHistory
     val onDismissEventsHistory = actions.onDismissEventsHistory
+    val onOpenOptions = actions.onOpenOptions
+    val onReturnToTitle = actions.onReturnToTitle
     val star = uiState.world.stars.firstOrNull() ?: StarData()
     val planet = uiState.selectedPlanet ?: uiState.world.planets.firstOrNull() ?: PlanetData()
     val playerHome = uiState.playerHomePlanet ?: planet
     val planetPreset = ExoplanetPreset.fromId(planet.exoplanetType)
     val vital = SimEngine.evaluateVitalSummary(star, planet)
+    val unifiedTempC = remember(planet.id, uiState.revision, uiState.world.epoch) { planet.avgTempC }
     val gamePhase = SimBiomeProfiles.phaseOf(planet)
     val gameAct = SimBiomeProfiles.actOf(planet)
     val activeResearchNode = remember(uiState.revision, planet.activeResearchId) {
@@ -355,7 +362,10 @@ fun SandboxScreen(
                 selectedFleetId = uiState.selectedFleetId,
                 onSelectFleet = onSelectFleet,
                 onOrderFleetMove = onOrderFleetMove,
-                horizontalBias = canvasBias
+                horizontalBias = canvasBias,
+                leftInsetDp = if (uiState.isInspectorCollapsed || isGalaxyMode) 18f else 332f,
+                topInsetDp = 82f,
+                bottomInsetDp = 84f
             )
             else -> PlanetFocusCanvas(
                 star = star,
@@ -369,7 +379,8 @@ fun SandboxScreen(
                 revision = uiState.revision,
                 onZoomChange = onZoomChange,
                 horizontalBias = canvasBias,
-                dysonSegments = uiState.world.dysonSegments
+                dysonSegments = uiState.world.dysonSegments,
+                graphicsQuality = uiState.graphicsQuality
             )
         }
 
@@ -490,8 +501,8 @@ fun SandboxScreen(
                             accent = if (gamePhase == GamePhase.PLANET_GENESIS) SolarAmber else BioEmerald
                         )
                         StatusPill(
-                            text = SimFormat.tempC(planet.avgTempC),
-                            accent = if (SimBiomeProfiles.isTempOptimal(planet)) BioEmerald else SolarAmber
+                            text = SimFormat.tempC(unifiedTempC),
+                            accent = if (planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id || SimBiomeProfiles.isTempOptimal(planet)) BioEmerald else SolarAmber
                         )
                         if (uiState.world.dysonSegments > 0) {
                             StatusPill(
@@ -598,11 +609,11 @@ fun SandboxScreen(
                         IconButton(onClick = { onOpenSaveLoadDialog(false) }, modifier = Modifier.testTag("sandbox_load_button")) {
                             Icon(Icons.Filled.Download, contentDescription = "Cargar partida", tint = SolarAmber, modifier = Modifier.size(17.dp))
                         }
-                        IconButton(onClick = onOpenTutorial, modifier = Modifier.testTag("help_tutorial_button")) {
-                            Icon(Icons.Filled.HelpOutline, contentDescription = "Guía interactiva", tint = OrbitalCyan, modifier = Modifier.size(17.dp))
+                        IconButton(onClick = onOpenOptions, modifier = Modifier.testTag("sandbox_options_button")) {
+                            Icon(Icons.Filled.Settings, contentDescription = "Opciones", tint = OrbitalCyan, modifier = Modifier.size(17.dp))
                         }
-                        IconButton(onClick = onOpenGenesis, modifier = Modifier.testTag("open_genesis_button")) {
-                            Icon(Icons.Filled.AutoAwesome, contentDescription = "Nuevo mundo", tint = SolarAmber, modifier = Modifier.size(17.dp))
+                        IconButton(onClick = onReturnToTitle, modifier = Modifier.testTag("sandbox_home_button")) {
+                            Icon(Icons.Filled.Home, contentDescription = "Menú principal", tint = SolarAmber, modifier = Modifier.size(17.dp))
                         }
                         if (!isGalaxyMode) {
                             IconButton(
@@ -757,8 +768,7 @@ fun SandboxScreen(
                     exit = fadeOut() + shrinkHorizontally(shrinkTowards = Alignment.Start),
                     modifier = Modifier
                         .align(Alignment.CenterStart)
-                        .fillMaxWidth(0.39f)
-                        .widthIn(min = 292.dp, max = 398.dp)
+                        .width(312.dp)
                         .fillMaxHeight()
                 ) {
                     GlassPanel(
@@ -774,19 +784,13 @@ fun SandboxScreen(
                             verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
 
-                        // Objetivo actual + Hito Obligatorio de Etapa
-                        val ms = if (planet.civRank in 1..11) SimEngine.milestoneForNextStage(star, planet) else null
+                        // Objetivo actual (sin hitos obligatorios bloqueantes)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(CosmicGlass)
-                                .border(
-                                    1.dp,
-                                    if (ms?.canAscend == true && planet.isPlayerControlled) BioEmerald.copy(alpha = 0.78f)
-                                    else OrbitalCyan.copy(alpha = 0.30f),
-                                    RoundedCornerShape(14.dp)
-                                )
+                                .border(1.dp, OrbitalCyan.copy(alpha = 0.30f), RoundedCornerShape(14.dp))
                                 .padding(horizontal = 10.dp, vertical = 7.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -828,51 +832,9 @@ fun SandboxScreen(
                                     .fillMaxWidth()
                                     .height(5.dp)
                                     .clip(RoundedCornerShape(4.dp)),
-                                color = if (ms?.canAscend == true) SolarAmber else BioEmerald,
+                                color = BioEmerald,
                                 trackColor = CosmicBackground
                             )
-                            if (ms != null) {
-                                val costSummary = buildList {
-                                    if (ms.biomassCost > 0.0) add("${SimFormat.compact(ms.biomassCost)} Biomasa")
-                                    if (ms.genomeCost + ms.cultureCost > 0.0) add("${SimFormat.compact(maxOf(ms.genomeCost, ms.cultureCost))} Ciencia")
-                                    if (ms.energyCost > 0.0) add("${SimFormat.compact(ms.energyCost)} Energía")
-                                }.joinToString(" · ")
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = (if (ms.nodeUnlocked) "✓ " else "🔒 ") + (ms.requiredNodeName ?: "Hito") + if (costSummary.isNotEmpty()) " · $costSummary" else "",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (ms.nodeUnlocked) BioEmerald else SolarAmber,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Button(
-                                        onClick = onAscendMilestone,
-                                        enabled = ms.canAscend && planet.isPlayerControlled,
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .height(34.dp)
-                                            .testTag("milestone_ascend_button"),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = BioEmerald,
-                                            contentColor = Color(0xFF06101D),
-                                            disabledContainerColor = CosmicOutline.copy(alpha = 0.28f),
-                                            disabledContentColor = TextMuted
-                                        ),
-                                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp)
-                                    ) {
-                                        Text(
-                                            text = if (!planet.isPlayerControlled) "IA" else if (ms.canAscend) "Ascender →" else "Hito ${ms.readinessPct.toInt()}%",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(top = 1.dp),
                                 horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -1024,7 +986,8 @@ fun SandboxScreen(
                                     onSeedLife = onSeedLife,
                                     onOpenTree = { onOpenTechTree(null) },
                                     onOpenCivHub = onOpenCivHub,
-                                    onToggleAutoManage = onToggleAutoManage
+                                    onToggleAutoManage = onToggleAutoManage,
+                                    unifiedTempC = unifiedTempC
                                 )
                                 InspectorTab.EVOLUTION -> UnifiedResearchRedirectCard(
                                     planet = planet,
@@ -1075,11 +1038,11 @@ fun SandboxScreen(
                 }
             }
 
-            // --- BARRA INFERIOR ÚNICA: Energía / Biomasa / Ciencia + Proyecto activo + Accesos + Velocidad ---
+            // --- BARRA INFERIOR ÚNICA: separada físicamente del panel izquierdo ---
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(start = if (uiState.isInspectorCollapsed || isGalaxyMode) 0.dp else 305.dp)
+                    .padding(start = if (uiState.isInspectorCollapsed || isGalaxyMode) 0.dp else 324.dp)
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1504,23 +1467,14 @@ fun SandboxScreen(
             )
         }
 
-        // Asesor de Misión (4 pasos interactivos claros)
-        if (uiState.showIntroTutorial) {
-            IntroTutorialOverlay(
-                stepIndex = uiState.tutorialStep,
-                onSelectStep = onSelectTutorialStep,
-                onNext = onNextTutorialStep,
-                onDismiss = onDismissTutorial
-            )
-        }
-
-        // Diálogo de investigación completada (con pausa automática en un jugador; omitido en multijugador)
+        // Diálogo de investigación completada (pausa en individual; aviso no bloqueante a 0.5x en Wi-Fi LAN)
         val completedNode = uiState.completedResearchNode
-        if (completedNode != null && !uiState.lan.isMultiplayerSession) {
+        if (completedNode != null) {
             BackHandler(onBack = onDismissResearchComplete)
             ResearchCompletedDialog(
                 node = completedNode,
                 planetType = planet.exoplanetType,
+                isMultiplayer = uiState.lan.isMultiplayerSession,
                 onOpenTree = {
                     onDismissResearchComplete()
                     onOpenTechTree(null)
@@ -1670,7 +1624,8 @@ private fun StageActionsTab(
     onSeedLife: () -> Unit,
     onOpenTree: () -> Unit,
     onOpenCivHub: () -> Unit,
-    onToggleAutoManage: (String) -> Unit
+    onToggleAutoManage: (String) -> Unit,
+    unifiedTempC: Double? = null
 ) {
     val branchIcon = lifeBranchIcon(planet.lifeBranchId, planet.exoplanetType)
 
@@ -1683,7 +1638,8 @@ private fun StageActionsTab(
         // Barras diagnósticas Rojo -> Verde -> Rojo sincronizadas con SimFormat
         HabitabilitySummaryPanel(
             planet = planet,
-            compact = true
+            compact = true,
+            overrideTempC = unifiedTempC
         )
 
         // Aislamiento estricto de planetas IA (solo lectura)
@@ -1830,31 +1786,27 @@ private fun StageActionsTab(
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = BioEmerald
                 )
+                Text(
+                    text = "La génesis de vida se desbloquea desde el Árbol de Investigación al elegir tu linaje biológico.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary
+                )
                 Button(
-                    onClick = onSeedLife,
+                    onClick = onOpenTree,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
-                        .testTag("action_seed_life"),
+                        .testTag("open_evolution_tree_btn"),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = BioEmerald,
                         contentColor = Color(0xFF06101D)
                     )
                 ) {
-                    Icon(branchIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Filled.AccountTree, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(biome.lifeActionLabel, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    Text("Abrir Árbol de Investigación", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                 }
-                PlanetActionBtn(
-                    label = "Abrir Árbol de Investigación",
-                    subtitle = "Moldea el clima, la atmósfera y la vida desde un solo árbol",
-                    icon = Icons.Filled.AccountTree,
-                    accent = OrbitalCyan,
-                    onClick = onOpenTree,
-                    testTag = "open_evolution_tree_btn",
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
 
             gameAct == GameAct.TERRAFORMING -> {

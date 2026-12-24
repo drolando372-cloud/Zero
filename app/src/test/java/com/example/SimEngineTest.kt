@@ -394,8 +394,7 @@ class SimEngineTest {
             planet.dilemmaCooldown = 99
             SimEngine.advanceEpoch(world, 1.0)
         }
-        assertEquals("Hito obligatorio impide saltar de etapa automáticamente", initialRank, planet.civRank)
-        assertTrue("Madurez de etapa debe quedar lista en 100%", planet.stageProgress >= 99.9)
+        assertTrue("Sin hitos obligatorios, la civilización debe avanzar automáticamente de etapa", planet.civRank > initialRank)
 
         planet.civRank = 2
         planet.stageProgress = 100.0
@@ -976,5 +975,85 @@ class SimEngineTest {
         val invRes = com.example.core.SimMilitary.launchGroundInvasion(world, fleet.id, enemy.id)
         assertTrue(invRes.isSuccess)
         assertTrue("Planeta enemigo debe ser conquistado", enemy.isPlayerControlled)
+    }
+
+    @Test
+    fun testAstraImperiumFixesAndLanMetadata() {
+        val world = SimEngine.createGenesisWorld(
+            starPreset = StarPreset.YELLOW,
+            firstPlanetPreset = ExoplanetPreset.ROCKY,
+            distanceAu = 1.0,
+            neighborCount = 2
+        )
+        val player = world.planets.first { it.isPlayerControlled }
+        val rivals = world.planets.filter { !it.isPlayerControlled }
+        val enemy = rivals[0]
+        val bystander = rivals[1]
+
+        // 1) Sembrar vida no debe permitir farmear biomasa infinita
+        player.atmosphere = 0.9
+        SimEngine.seedLifeOnPlanet(world, player)
+        val bioAfterFirst = player.biomass
+        SimEngine.seedLifeOnPlanet(world, player)
+        assertEquals("Repetir seedLifeOnPlanet no debe otorgar biomasa extra", bioAfterFirst, player.biomass, 0.001)
+
+        // 2) Escudo lunar bloquea invasión directa hasta conquistar o destruir la luna
+        player.civRank = 13
+        player.planetaryEnergy = 50_000.0
+        player.biomass = 50_000.0
+        player.sciencePoints = 50_000.0
+        enemy.civRank = 10
+        enemy.planetaryEnergy = 20_000.0
+        enemy.biomass = 20_000.0
+        bystander.civRank = 8
+        SimEngine.ensureMoonColonySlots(enemy)
+        val moon = enemy.moonColonies.first()
+        moon.ownerPlanetId = enemy.id
+        moon.destroyed = false
+        moon.defenseBatteries = 1
+        moon.garrisonCount = 1
+        moon.maxFortificationHp = 90.0
+        moon.fortificationHp = 90.0
+
+        val fortRes = com.example.core.SimMilitary.fortifyMoon(enemy, moon.moonIndex)
+        assertTrue("Fortificar luna debe funcionar", fortRes.isSuccess)
+        assertEquals(2, moon.defenseBatteries)
+
+        val fleet = com.example.core.SimMilitary.buildShips(world, player, com.example.core.ShipClass.CRUISER, 2).getOrThrow()
+        assertTrue(com.example.core.SimMilitary.recruitArmy(player, com.example.core.ArmyType.ELITE_LINEAGE, 2).isSuccess)
+        assertTrue(com.example.core.SimMilitary.embarkAllArmies(world, player, fleet.id).isSuccess)
+        fleet.currentPlanetId = enemy.id
+        fleet.status = "ORBIT"
+
+        val blockedInv = com.example.core.SimMilitary.launchGroundInvasion(world, fleet.id, enemy.id)
+        assertTrue("Invasión directa debe quedar bloqueada por luna hostil", blockedInv.isFailure)
+
+        // Destruir luna con misiles y comprobar penalización de amenaza + coalición
+        moon.fortificationHp = 20.0
+        moon.defenseBatteries = 0
+        val destroyRes = com.example.core.SimMilitary.bombardOrDestroyMoon(world, player, enemy, moon.moonIndex, withMissile = true)
+        assertTrue("Bombardeo con misiles debe destruir la luna", destroyRes.isSuccess)
+        assertTrue("La luna debe quedar marcada como destruida", moon.destroyed)
+        assertTrue("Destruir luna debe elevar amenaza >= 35", player.threatScore >= 35.0)
+        assertEquals("IA equilibrada debe formar coalición al llegar a 35 de amenaza", player.id, bystander.coalitionTargetId)
+
+        // Tras destruir la luna, la invasión directa ya se desbloquea
+        enemy.fortificationHp = 0.0
+        enemy.groundDefense = 0
+        val allowedInv = com.example.core.SimMilitary.launchGroundInvasion(world, fleet.id, enemy.id)
+        assertTrue("Sin lunas hostiles, la invasión debe proceder", allowedInv.isSuccess)
+
+        // 3) Metadatos de guardado multijugador LAN round-trip
+        world.isMultiplayer = true
+        world.matchId = "lan_test_42"
+        world.requiredPlayerIds.clear()
+        world.requiredPlayerIds.addAll(listOf("p1", "p2"))
+        world.requiredPlayerNames.clear()
+        world.requiredPlayerNames.addAll(listOf("CapitanA", "CapitanB"))
+        val restored = WorldState.fromJson(world.toJson())
+        assertTrue(restored.isMultiplayer)
+        assertEquals("lan_test_42", restored.matchId)
+        assertEquals(listOf("p1", "p2"), restored.requiredPlayerIds)
+        assertEquals(listOf("CapitanA", "CapitanB"), restored.requiredPlayerNames)
     }
 }

@@ -224,6 +224,132 @@ object SimMilitary {
         world.fleets.firstOrNull { it.id == fleetId }?.stance = stance.id
     }
 
+    fun effectiveMoonOwner(moon: MoonColony, hostPlanet: PlanetData): String =
+        moon.ownerPlanetId.ifBlank { hostPlanet.id }
+
+    fun hasHostileMoonsBlocking(target: PlanetData, attackerPlanetId: String): Boolean {
+        return target.moonColonies.any { m ->
+            !m.destroyed && effectiveMoonOwner(m, target) != attackerPlanetId
+        }
+    }
+
+    fun applyThreatPenaltyAndCoalitions(
+        world: WorldState,
+        aggressor: PlanetData,
+        threatDelta: Double,
+        reason: String
+    ) {
+        aggressor.threatScore = (aggressor.threatScore + threatDelta).coerceIn(0.0, 200.0)
+        val relationDrop = (threatDelta * 0.7).toInt().coerceAtLeast(4)
+        for (other in world.planets) {
+            if (other.id == aggressor.id || other.vassalOfPlanetId == aggressor.id) continue
+            other.diplomaticRelation = (other.diplomaticRelation - relationDrop).coerceIn(0, 100)
+            if (aggressor.threatScore >= 35.0 && !other.isPlayerControlled && other.civRank >= 6) {
+                other.coalitionTargetId = aggressor.id
+                if (aggressor.threatScore >= 60.0 && other.diplomacyState != "WAR") {
+                    other.diplomacyState = "WAR"
+                }
+            }
+        }
+        val msg = "Era ${world.epoch}: [AMENAZA +${threatDelta.toInt()}] $reason (Infamia: ${aggressor.threatScore.toInt()})"
+        SimEngine.appendGlobalEvent(world, msg)
+        SimEngine.appendPlanetEvent(aggressor, msg)
+    }
+
+    fun fortifyMoon(owner: PlanetData, moonIndex: Int): Result<MoonColony> {
+        val moon = owner.moonColonies.firstOrNull { it.moonIndex == moonIndex && !it.destroyed }
+            ?: return Result.failure(IllegalStateException("Luna no disponible o destruida."))
+        if (effectiveMoonOwner(moon, owner) != owner.id) {
+            return Result.failure(IllegalStateException("No controlas esta luna."))
+        }
+        val eCost = 95.0 + moon.defenseBatteries * 55.0
+        val bCost = 60.0 + moon.garrisonCount * 35.0
+        if (owner.energy < eCost || owner.biomass < bCost) {
+            return Result.failure(IllegalStateException("Necesitas ${SimFormat.compact(eCost)}E y ${SimFormat.compact(bCost)}B."))
+        }
+        owner.spendUnifiedEnergy(eCost)
+        owner.biomass = max(0.0, owner.biomass - bCost)
+        moon.defenseBatteries = (moon.defenseBatteries + 1).coerceAtMost(8)
+        moon.garrisonCount = (moon.garrisonCount + 1).coerceAtMost(20)
+        moon.defense = (moon.defense + 2).coerceAtMost(20)
+        moon.maxFortificationHp = 80.0 + moon.defenseBatteries * 35.0
+        moon.fortificationHp = min(moon.maxFortificationHp, moon.fortificationHp + 45.0)
+        return Result.success(moon)
+    }
+
+    fun assaultMoon(world: WorldState, fleetId: String, targetPlanetId: String, moonIndex: Int): Result<String> {
+        val fleet = world.fleets.firstOrNull { it.id == fleetId }
+            ?: return Result.failure(IllegalStateException("Flota no encontrada."))
+        val target = world.planets.firstOrNull { it.id == targetPlanetId }
+            ?: return Result.failure(IllegalStateException("Planeta objetivo no válido."))
+        val moon = target.moonColonies.firstOrNull { it.moonIndex == moonIndex && !it.destroyed }
+            ?: return Result.failure(IllegalStateException("Luna ya conquistada o destruida."))
+        if (fleet.currentPlanetId != targetPlanetId || fleet.status == "MOVING") {
+            return Result.failure(IllegalStateException("Sitúa la flota en órbita sobre ${target.name} primero."))
+        }
+        if (fleet.transportedArmies.isEmpty()) {
+            return Result.failure(IllegalStateException("Embarca ejércitos antes de asaltar ${moon.name}."))
+        }
+        val attPower = fleet.transportedArmies.sumOf { it.totalPower * it.armyType.fortDamageMult }
+        val fortFactor = 1.0 + (moon.fortificationHp / moon.maxFortificationHp.coerceAtLeast(1.0)) * 0.65
+        val defPower = (moon.garrisonCount * 16.0 + moon.defense * 8.0 + 14.0) * fortFactor
+        world.battleEvents.add(BattleVisualEvent(nextId("bv"), targetPlanetId, targetPlanetId, "EXPLOSION", 2))
+        val attacker = world.planets.firstOrNull { it.id == fleet.ownerPlanetId }
+        return if (attPower >= defPower) {
+            moon.ownerPlanetId = fleet.ownerPlanetId
+            moon.fortificationHp = moon.maxFortificationHp * 0.35
+            moon.garrisonCount = max(1, fleet.transportedArmies.sumOf { it.count } / 2)
+            val msg = "¡${moon.name} conquistada! Ahora protege tu avance orbital sobre ${target.name}."
+            fleet.lastCombatLog = msg
+            if (attacker != null) applyThreatPenaltyAndCoalitions(world, attacker, 6.0, "${attacker.name} conquistó ${moon.name}")
+            Result.success(msg)
+        } else {
+            moon.fortificationHp = max(0.0, moon.fortificationHp - attPower * 0.6)
+            moon.garrisonCount = max(0, moon.garrisonCount - 1)
+            fleet.transportedArmies.forEach { it.hp = max(5.0, it.hp * 0.65) }
+            val msg = "Asalto a ${moon.name} repelido (Fortificación ${moon.fortificationHp.toInt()} HP)."
+            fleet.lastCombatLog = msg
+            Result.success(msg)
+        }
+    }
+
+    fun bombardOrDestroyMoon(
+        world: WorldState,
+        attacker: PlanetData,
+        target: PlanetData,
+        moonIndex: Int,
+        withMissile: Boolean
+    ): Result<String> {
+        val moon = target.moonColonies.firstOrNull { it.moonIndex == moonIndex && !it.destroyed }
+            ?: return Result.failure(IllegalStateException("Luna no encontrada o ya destruida."))
+        if (withMissile) {
+            val eCost = 160.0
+            if (attacker.energy < eCost) return Result.failure(IllegalStateException("Necesitas 160E para lanzar misiles orbitales."))
+            attacker.spendUnifiedEnergy(eCost)
+            world.activeStrikes.add(OrbitalStrike(nextId("msl"), attacker.id, target.id, "MISSILE", 3))
+        }
+        val defenseMitigation = 1.0 - (moon.defenseBatteries * 0.08).coerceAtMost(0.65)
+        val dmg = (if (withMissile) 55.0 else 32.0) * defenseMitigation
+        moon.fortificationHp = max(0.0, moon.fortificationHp - dmg)
+        moon.defenseBatteries = (moon.defenseBatteries - 1).coerceAtLeast(0)
+        world.battleEvents.add(BattleVisualEvent(nextId("bv"), attacker.id, target.id, if (moon.fortificationHp <= 0.0) "EXPLOSION" else "BOMBARD", 3))
+        return if (moon.fortificationHp <= 0.0) {
+            moon.destroyed = true
+            moon.garrisonCount = 0
+            applyThreatPenaltyAndCoalitions(
+                world,
+                attacker,
+                35.0,
+                "${attacker.name} DESTRUYÓ la luna ${moon.name} de ${target.name}!"
+            )
+            Result.success("¡${moon.name} destruida! Amenaza galáctica +35: las IA pueden formar coaliciones.")
+        } else {
+            target.diplomaticRelation = (target.diplomaticRelation - 10).coerceAtLeast(0)
+            target.diplomacyState = "WAR"
+            Result.success("Impacto en ${moon.name}: fortificación reducida a ${moon.fortificationHp.toInt()}/${moon.maxFortificationHp.toInt()} HP.")
+        }
+    }
+
     fun launchGroundInvasion(world: WorldState, fleetId: String, targetPlanetId: String): Result<String> {
         val fleet = world.fleets.firstOrNull { it.id == fleetId }
             ?: return Result.failure(IllegalStateException("Flota no encontrada."))
@@ -240,6 +366,10 @@ object SimMilitary {
         }
         if (hostileSpacePresent) {
             return Result.failure(IllegalStateException("Derrota primero a la flota enemiga en órbita."))
+        }
+        if (hasHostileMoonsBlocking(target, fleet.ownerPlanetId)) {
+            val blocker = target.moonColonies.firstOrNull { !it.destroyed && effectiveMoonOwner(it, target) != fleet.ownerPlanetId }
+            return Result.failure(IllegalStateException("Escudo lunar activo: conquista o destruye primero ${blocker?.name ?: "las lunas de defensa"}."))
         }
 
         val attPower = fleet.transportedArmies.sumOf { it.totalPower * it.armyType.fortDamageMult }

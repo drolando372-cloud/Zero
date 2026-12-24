@@ -954,13 +954,43 @@ object SimCivilization {
                 contactNeighbor(state, playerPlanet, ai)
             }
 
-            // Hostilidad belicosa
-            if (ai.diplomacyState == "NEUTRAL" && ai.aiPersonality == "WARLIKE" && ai.diplomaticRelation <= 28 && ai.civRank >= 9) {
-                ai.diplomacyState = "WAR"
-                SimEngine.appendGlobalEvent(state, "Era $epoch: ¡${ai.name} declara la GUERRA!")
+            // Reducción gradual de amenaza en paz
+            if (ai.threatScore > 0.0 && epoch % 12 == 0) {
+                ai.threatScore = (ai.threatScore - 2.0).coerceAtLeast(0.0)
             }
 
-            // Represalia militar
+            // Personalidad equilibrada: forma coaliciones contra agresores de alta infamia y ataca si detecta debilidad
+            val highestThreat = state.planets.filter { it.id != ai.id }.maxByOrNull { it.threatScore }
+            if (highestThreat != null && highestThreat.threatScore >= 35.0 && ai.civRank >= 7) {
+                if (ai.coalitionTargetId != highestThreat.id) {
+                    ai.coalitionTargetId = highestThreat.id
+                    SimEngine.appendGlobalEvent(state, "Era $epoch: ${ai.name} se une a una coalición contra ${highestThreat.name}.")
+                }
+                if (highestThreat.threatScore >= 60.0 && ai.diplomacyState != "WAR" && highestThreat.isPlayerControlled) {
+                    ai.diplomacyState = "WAR"
+                    SimEngine.appendGlobalEvent(state, "Era $epoch: ¡Coalición declara la guerra a ${highestThreat.name}!")
+                }
+            } else if (ai.diplomacyState == "NEUTRAL" && ai.civRank >= 9 && epoch % 20 == 0) {
+                val playerFleetPow = state.fleets.filter { it.isPlayerControlled }.sumOf { it.fleetPowerScore }
+                val aiFleetPow = state.fleets.filter { it.ownerPlanetId == ai.id }.sumOf { it.fleetPowerScore }
+                val opportunisticWar = ai.aiPersonality == "WARLIKE" && ai.diplomaticRelation <= 32 ||
+                    (aiFleetPow > playerFleetPow * 1.45 && ai.diplomaticRelation <= 38)
+                if (opportunisticWar) {
+                    ai.diplomacyState = "WAR"
+                    SimEngine.appendGlobalEvent(state, "Era $epoch: ¡${ai.name} declara la GUERRA aprovechando superioridad orbital!")
+                }
+            }
+
+            // Fortificación autónoma de lunas cuando la IA está amenazada o en guerra
+            if (ai.civRank >= 10 && epoch % 14 == 0) {
+                ai.moonColonies.firstOrNull { !it.destroyed && it.defenseBatteries < 3 }?.let { moon ->
+                    if (ai.energy >= 120.0 && ai.biomass >= 80.0) {
+                        SimMilitary.fortifyMoon(ai, moon.moonIndex)
+                    }
+                }
+            }
+
+            // Represalia militar equilibrada
             if (ai.diplomacyState == "WAR" && ai.civRank >= 9 && epoch % 12 == 0) {
                 val playerDef = (1.0 - (playerPlanet.orbitalDefense * 0.08 + playerPlanet.groundDefense * 0.05)).coerceIn(0.30, 1.0)
                 val strikeKind = if (ai.civRank >= 10 && epoch % 24 == 0) "METEOR" else "MISSILE"
@@ -974,6 +1004,10 @@ object SimCivilization {
                 SimEngine.appendPlanetEvent(playerPlanet, msg)
                 SimEngine.appendGlobalEvent(state, msg)
             }
+        }
+        // Decaimiento suave de amenaza del jugador en eras pacíficas
+        if (playerPlanet.threatScore > 0.0 && epoch % 14 == 0) {
+            playerPlanet.threatScore = (playerPlanet.threatScore - 1.5).coerceAtLeast(0.0)
         }
     }
 }

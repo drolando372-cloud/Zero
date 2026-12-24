@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/zero_epoch_icon"
+        android:drawable="@drawable/astra_imperium_icon_1798133481584"
         android:gravity="center" />
 </layer-list>

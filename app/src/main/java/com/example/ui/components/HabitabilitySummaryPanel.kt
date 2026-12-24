@@ -58,11 +58,13 @@ data class VitalGaugeSpec(
 fun HabitabilitySummaryPanel(
     planet: PlanetData,
     compact: Boolean = false,
+    overrideTempC: Double? = null,
     modifier: Modifier = Modifier
 ) {
     val profile = SimBiomeProfiles.forType(planet.exoplanetType)
 
-    val tempC = planet.avgTempC
+    val tempC = overrideTempC ?: planet.avgTempC
+    val isGasGiant = planet.exoplanetType == com.example.core.ExoplanetPreset.GAS_GIANT.id
     val tempSpan = (profile.tempScaleMaxC - profile.tempScaleMinC).coerceAtLeast(10.0)
     val tempNorm = ((tempC - profile.tempScaleMinC) / tempSpan).toFloat().coerceIn(0.02f, 0.98f)
     val tempOptS = ((profile.tempOptMinC - profile.tempScaleMinC) / tempSpan).toFloat().coerceIn(0.05f, 0.85f)
@@ -101,7 +103,7 @@ fun HabitabilitySummaryPanel(
             optimalEnd = tempOptE,
             driftPerEra = planet.tempDriftPerEra,
             driftDisplay = driftText(planet.tempDriftPerEra, "°C", 1),
-            isInOptimal = SimBiomeProfiles.isTempOptimal(planet)
+            isInOptimal = if (isGasGiant) tempC in -175.0..60.0 else SimBiomeProfiles.isTempOptimal(planet)
         ),
         VitalGaugeSpec(
             label = profile.atmLabel,

@@ -113,45 +113,129 @@ fun techCardDrawable(node: TechNode, planetType: String): Int = when (node.id) {
     "form_ice" -> R.drawable.img_card_cryo_subglacial_1797969359223
     "form_volcanic" -> R.drawable.img_card_volcanic_extremophile_1797969358753
     "form_super_earth" -> R.drawable.img_card_prehistoric_fauna_1797923437470
-    "form_gas_giant" -> R.drawable.img_card_cloud_city_dyson_1797969359789
-    else -> when {
-        node.id.contains("dna", true) || node.id.contains("rna", true) || node.id.contains("genome", true) ||
-            node.id.contains("mitochondria", true) || node.id.contains("chemosynthesis", true) ->
-            R.drawable.img_card_dna_helix_1797992390980
-        node.id.contains("pigment", true) || node.id.contains("photo", true) || node.id.contains("stromatolite", true) ||
-            node.id.contains("violet", true) || node.id.contains("uv", true) || node.id.contains("silicon", true) ->
-            R.drawable.img_card_uv_pigment_1797992380005
-        node.id.contains("dyson", true) || node.id.contains("cloud", true) || node.id.contains("aerostat", true) ||
-            node.id.contains("interstellar", true) || node.id.contains("fusion", true) ->
-            R.drawable.img_card_cloud_city_dyson_1797969359789
-        node.id.contains("cryo", true) || node.id.contains("ice", true) || node.id.contains("glacial", true) ->
-            R.drawable.img_card_cryo_subglacial_1797969359223
-        node.id.contains("volc", true) || node.id.contains("magma", true) || node.id.contains("therm", true) ||
-            node.id.contains("mantle", true) || node.id.contains("tect", true) ->
-            R.drawable.img_card_volcanic_extremophile_1797969358753
-        node.id.contains("arid", true) || node.id.contains("dune", true) || node.id.contains("oasis", true) ||
-            node.id.contains("desert", true) ->
-            R.drawable.img_card_arid_oasis_1797969359087
-        node.id.contains("ocean", true) || node.id.contains("water", true) || node.id.contains("algae", true) ||
-            node.id.contains("reef", true) || node.id.contains("aqua", true) ->
-            R.drawable.img_card_algae_reef_1797923437820
-        node.id.contains("fauna", true) || node.id.contains("predator", true) || node.id.contains("dino", true) ||
-            node.id.contains("neural", true) || node.id.contains("multicell", true) ->
-            R.drawable.img_card_prehistoric_fauna_1797923437470
-        node.id.contains("orbit", true) || node.id.contains("moon", true) || node.id.contains("ring", true) ||
-            node.id.contains("space", true) || node.id.contains("station", true) || node.id.contains("ark", true) ->
-            R.drawable.img_card_orbital_ark_1797923438596
-        node.phase == ProgressionPhase.PLANETARY_FORCES ->
-            if (planetType == ExoplanetPreset.STERILE.id) R.drawable.img_card_sterile_core_1797969358375
-            else R.drawable.img_card_volcanic_extremophile_1797969358753
-        node.phase == ProgressionPhase.SOCIETY -> R.drawable.img_card_orbital_ark_1797923438596
-        else -> when (planetType) {
-            ExoplanetPreset.ICE.id -> R.drawable.img_card_cryo_subglacial_1797969359223
-            ExoplanetPreset.ARID.id -> R.drawable.img_card_arid_oasis_1797969359087
-            ExoplanetPreset.VOLCANIC.id -> R.drawable.img_card_volcanic_extremophile_1797969358753
-            ExoplanetPreset.OCEAN.id -> R.drawable.img_card_algae_reef_1797923437820
-            ExoplanetPreset.GAS_GIANT.id -> R.drawable.img_card_cloud_city_dyson_1797969359789
-            else -> R.drawable.img_card_biosphere_forest_1797923438825
+    "form_gas_giant" -> R.drawable.img_tech_rings_orbit_1798133482577
+    else -> {
+        val key = "${node.id} ${node.name}".lowercase()
+        when {
+            // Anillos, gigantes gaseosos, bandas atmosféricas, amoníaco y magnetósferas
+            key.contains("anillo") || key.contains("ring") || key.contains("jovian") || key.contains("banda") ||
+                key.contains("amoníaco") || key.contains("amoniaco") || key.contains("ammonia") ||
+                key.contains("magnet") || key.contains("dynamo") || key.contains("dínamo") ||
+                key.contains("relámpago") || key.contains("relampago") || key.contains("storm_harvester") ||
+                key.contains("metano") || key.contains("methane") || key.contains("aerostat") ||
+                key.contains("estratosfer") || key.contains("estrato") || key.contains("flotante") ||
+                key.contains("cloud") || key.contains("nube") || key.contains("cielos") ->
+                R.drawable.img_tech_rings_orbit_1798133482577
+
+            // Flotas, combate espacial, defensa orbital, artillería, misiles, escudos tácticos
+            key.contains("t14_orbital") || key.contains("flota") || key.contains("fleet") ||
+                key.contains("guerra") || key.contains("war") || key.contains("artiller") ||
+                key.contains("torpedo") || key.contains("misil") || key.contains("bombard") ||
+                key.contains("riel") || key.contains("láser") || key.contains("laser") ||
+                key.contains("arma") || key.contains("weapon") || key.contains("crucero") ||
+                key.contains("corso") || key.contains("batería") || key.contains("astillero") ||
+                key.contains("balístic") || key.contains("balistic") || key.contains("forja") ||
+                key.contains("aleacion") || key.contains("acero") || key.contains("metal") ->
+                R.drawable.img_tech_fleet_battle_1798133483281
+
+            // Megaestructuras Dyson y arcas interestelares
+            key.contains("dyson") || key.contains("t15_") || key.contains("interstellar") ||
+                key.contains("interestelar") || key.contains("ark") || key.contains("arca") ||
+                key.contains("fusion") || key.contains("fusión") ->
+                R.drawable.img_card_cloud_city_dyson_1797969359789
+
+            // Diplomacia, estaciones lunares, cómputo cuántico, industria regenerativa, ciudades y leyes
+            key.contains("t13_lunar") || key.contains("lunar") || key.contains("moon") || key.contains("satélite") ||
+                key.contains("estación") || key.contains("station") || key.contains("cuántic") || key.contains("cuantic") ||
+                key.contains("quantum") || key.contains("comput") || key.contains("cómputo") ||
+                key.contains("sintetizador") || key.contains("diplom") || key.contains("alianz") ||
+                key.contains("pacto") || key.contains("unific") || key.contains("carta") ||
+                key.contains("comerci") || key.contains("embajad") || key.contains("liga") ||
+                key.contains("archivo") || key.contains("escritura") || key.contains("códice") || key.contains("codice") ||
+                key.contains("ley") || key.contains("tribunal") || key.contains("asamblea") ||
+                key.contains("industria") || key.contains("bio-regenerat") || key.contains("red solar") ||
+                key.contains("powergrid") || key.contains("bazares") || key.contains("autopista") ||
+                key.contains("arcolog") || key.contains("metrópol") || key.contains("ciudadela") ||
+                key.contains("longevidad") || key.contains("biotech") || key.contains("regeneración") ||
+                key.contains("t01_") || key.contains("t02_") || key.contains("t03_") || key.contains("t04_") ||
+                key.contains("t05_") || key.contains("t06_") || key.contains("t07_") || key.contains("t08_") ||
+                key.contains("t09_") || key.contains("t10_") || key.contains("t11_") || key.contains("t12_") ->
+                R.drawable.img_tech_diplomacy_hub_1798133483346
+
+            // Genética / ADN / origen molecular
+            key.contains("dna") || key.contains("adn") || key.contains("rna") || key.contains("arn") ||
+                key.contains("genome") || key.contains("genom") || key.contains("mitochondria") ||
+                key.contains("chemosynthesis") || key.contains("enzima") || key.contains("célula") ||
+                key.contains("celula") || key.contains("retícula") || key.contains("reticula") ||
+                key.contains("simbi") || key.contains("micel") || key.contains("espora") ||
+                key.contains("hifa") ->
+                R.drawable.img_card_dna_helix_1797992390980
+
+            // Pigmentos fotónicos UV y silicio
+            key.contains("pigment") || key.contains("uv") || key.contains("violet") ||
+                key.contains("fotónic") || key.contains("fotonic") || key.contains("óptic") ||
+                key.contains("optic") || key.contains("prism") || key.contains("lente") ||
+                key.contains("cuarzo") || key.contains("silicio") || key.contains("silicon") ||
+                key.contains("ozono") || key.contains("ozone") ->
+                R.drawable.img_card_uv_pigment_1797992380005
+
+            // Criogénico / hielo / glacial
+            key.contains("cryo") || key.contains("crio") || key.contains("ice") || key.contains("hielo") ||
+                key.contains("glaci") || key.contains("escarcha") || key.contains("boreal") ||
+                key.contains("albedo") || key.contains("aurora") || key.contains("polar") ||
+                key.contains("liquen") ->
+                R.drawable.img_card_cryo_subglacial_1797969359223
+
+            // Árido / dunas / oasis / desierto
+            key.contains("arid") || key.contains("árido") || key.contains("dune") || key.contains("duna") ||
+                key.contains("oasis") || key.contains("desert") || key.contains("desierto") ||
+                key.contains("arena") || key.contains("rocío") || key.contains("rocio") ||
+                key.contains("cañón") || key.contains("canon") || key.contains("acuífero") ->
+                R.drawable.img_card_arid_oasis_1797969359087
+
+            // Oceánico / agua / arrecife / pelágico
+            key.contains("ocean") || key.contains("océan") || key.contains("water") || key.contains("agua") ||
+                key.contains("algae") || key.contains("alga") || key.contains("reef") || key.contains("arrecif") ||
+                key.contains("aqua") || key.contains("pelág") || key.contains("pelag") ||
+                key.contains("coral") || key.contains("marea") || key.contains("tidal") ||
+                key.contains("plancton") || key.contains("kelp") || key.contains("salin") ||
+                key.contains("termoclin") || key.contains("lluvia") || key.contains("rain") ||
+                key.contains("hidrosf") || key.contains("hydro") || key.contains("abisal") ->
+                R.drawable.img_card_algae_reef_1797923437820
+
+            // Fauna, bosques, flora, ecología verde
+            key.contains("fauna") || key.contains("predator") || key.contains("dino") ||
+                key.contains("neural") || key.contains("multicell") || key.contains("manada") ||
+                key.contains("bestia") || key.contains("zancudo") || key.contains("cazador") ->
+                R.drawable.img_card_prehistoric_fauna_1797923437470
+
+            key.contains("flora") || key.contains("bosque") || key.contains("forest") ||
+                key.contains("dosel") || key.contains("canopy") || key.contains("raíz") ||
+                key.contains("raiz") || key.contains("cloroplast") || key.contains("esmeralda") ||
+                key.contains("emerald") || key.contains("jardín") || key.contains("jardin") ||
+                key.contains("corteza") || key.contains("huerto") || key.contains("piedra viva") ->
+                R.drawable.img_card_biosphere_forest_1797923438825
+
+            // Volcánico / magma / geotérmico (ÚNICAMENTE cuando realmente es volcánico)
+            key.contains("volc") || key.contains("magma") || key.contains("lava") ||
+                key.contains("caldera") || key.contains("basalt") || key.contains("obsidiana") ||
+                key.contains("azufre") || key.contains("sulfur") || key.contains("piro") ||
+                key.contains("pyro") || key.contains("brasa") || key.contains("fumarol") ||
+                key.contains("tectónic") || key.contains("tectonic") || key.contains("manto") ||
+                key.contains("mantle") ->
+                R.drawable.img_card_volcanic_extremophile_1797969358753
+
+            // Fallback coherente con la fase o el arquetipo del planeta (NUNCA volcán por defecto)
+            node.phase == ProgressionPhase.SOCIETY -> R.drawable.img_tech_diplomacy_hub_1798133483346
+            else -> when (planetType) {
+                ExoplanetPreset.ICE.id -> R.drawable.img_card_cryo_subglacial_1797969359223
+                ExoplanetPreset.ARID.id -> R.drawable.img_card_arid_oasis_1797969359087
+                ExoplanetPreset.VOLCANIC.id -> R.drawable.img_card_volcanic_extremophile_1797969358753
+                ExoplanetPreset.OCEAN.id -> R.drawable.img_card_algae_reef_1797923437820
+                ExoplanetPreset.GAS_GIANT.id -> R.drawable.img_tech_rings_orbit_1798133482577
+                ExoplanetPreset.STERILE.id -> R.drawable.img_card_sterile_core_1797969358375
+                else -> R.drawable.img_card_biosphere_forest_1797923438825
+            }
         }
     }
 }

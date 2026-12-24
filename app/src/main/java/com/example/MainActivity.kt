@@ -29,12 +29,16 @@ import com.example.ui.AppTab
 import com.example.ui.ViewMode
 import com.example.ui.ZeroEpochUiState
 import com.example.ui.ZeroEpochViewModel
+import com.example.ui.components.OptionsDialog
+import com.example.ui.components.SaveLoadSlotsDialog
+import com.example.ui.components.WelcomeDialog
 import com.example.ui.screens.CivilizationWorkspaceScreen
 import com.example.ui.screens.GenesisScreen
 import com.example.ui.screens.LanLobbyScreen
 import com.example.ui.screens.SandboxActions
 import com.example.ui.screens.SandboxScreen
 import com.example.ui.screens.TelemetryScreen
+import com.example.ui.screens.TitleScreen
 import com.example.ui.screens.TreeWorkspaceScreen
 import com.example.ui.theme.CosmicVoid
 import com.example.ui.theme.ZeroEpochTheme
@@ -90,6 +94,7 @@ private fun ZeroEpochApp(viewModel: ZeroEpochViewModel) {
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) {
+        viewModel.loadPreferences(context)
         viewModel.refreshSavedFlag(context)
         viewModel.messages.collectLatest { msg -> snackbarHostState.showSnackbar(msg) }
     }
@@ -115,6 +120,54 @@ private fun ZeroEpochApp(viewModel: ZeroEpochViewModel) {
                 onStartMatch = { viewModel.startLanMatch() },
                 onLeaveRoom = { viewModel.leaveLanRoom() }
             )
+        }
+        return
+    }
+
+    if (uiState.showTitleScreen) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = CosmicVoid,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = { SnackbarHost(snackbarHostState) }
+        ) { _ ->
+            Box(modifier = Modifier.fillMaxSize()) {
+                TitleScreen(
+                    hasSavedGames = uiState.hasSavedFile,
+                    savedGameCount = uiState.saveSlots.count { it.exists },
+                    onNewSoloGame = { viewModel.startNewSoloFromTitle() },
+                    onNewWifiGame = { viewModel.startNewWifiFromTitle(context) },
+                    onOpenSaves = { viewModel.openSavesFromTitle(context) },
+                    onOpenOptions = { viewModel.openOptions() }
+                )
+                if (uiState.showSaveLoadDialog) {
+                    BackHandler(onBack = { viewModel.dismissSaveLoadDialog() })
+                    SaveLoadSlotsDialog(
+                        isSaveMode = false,
+                        slots = uiState.saveSlots,
+                        onSaveToSlot = { viewModel.saveToSlot(context, it) },
+                        onLoadFromSlot = { viewModel.loadFromSlot(context, it) },
+                        onDeleteSlot = { viewModel.deleteSlot(context, it) },
+                        onDismiss = { viewModel.dismissSaveLoadDialog() }
+                    )
+                }
+                if (uiState.showOptionsDialog) {
+                    BackHandler(onBack = { viewModel.dismissOptions() })
+                    OptionsDialog(
+                        graphicsQuality = uiState.graphicsQuality,
+                        musicEnabled = uiState.musicEnabled,
+                        musicVolume = uiState.musicVolume,
+                        sfxVolume = uiState.sfxVolume,
+                        autoSaveEveryEras = uiState.autoSaveEveryEras,
+                        onGraphicsQualityChange = { viewModel.setGraphicsQuality(it) },
+                        onMusicEnabledChange = { viewModel.setMusicEnabled(it) },
+                        onMusicVolumeChange = { viewModel.setMusicVolume(it) },
+                        onSfxVolumeChange = { viewModel.setSfxVolume(it) },
+                        onAutoSaveIntervalChange = { viewModel.setAutoSaveInterval(it) },
+                        onDismiss = { viewModel.dismissOptions() }
+                    )
+                }
+            }
         }
         return
     }
@@ -162,6 +215,28 @@ private fun ZeroEpochApp(viewModel: ZeroEpochViewModel) {
                 uiState = uiState,
                 viewModel = viewModel
             )
+            if (uiState.showWelcomeDialog) {
+                WelcomeDialog(
+                    planetName = uiState.selectedPlanet?.name ?: "tu mundo",
+                    onStart = { viewModel.dismissWelcomeDialog() }
+                )
+            }
+            if (uiState.showOptionsDialog) {
+                BackHandler(onBack = { viewModel.dismissOptions() })
+                OptionsDialog(
+                    graphicsQuality = uiState.graphicsQuality,
+                    musicEnabled = uiState.musicEnabled,
+                    musicVolume = uiState.musicVolume,
+                    sfxVolume = uiState.sfxVolume,
+                    autoSaveEveryEras = uiState.autoSaveEveryEras,
+                    onGraphicsQualityChange = { viewModel.setGraphicsQuality(it) },
+                    onMusicEnabledChange = { viewModel.setMusicEnabled(it) },
+                    onMusicVolumeChange = { viewModel.setMusicVolume(it) },
+                    onSfxVolumeChange = { viewModel.setSfxVolume(it) },
+                    onAutoSaveIntervalChange = { viewModel.setAutoSaveInterval(it) },
+                    onDismiss = { viewModel.dismissOptions() }
+                )
+            }
         }
     }
 }
@@ -255,7 +330,9 @@ private fun TabContent(
                     onLoadFromSlot = { slot -> viewModel.loadFromSlot(context, slot) },
                     onDeleteSlot = { slot -> viewModel.deleteSlot(context, slot) },
                     onOpenEventsHistory = { viewModel.openEventsHistoryDialog() },
-                    onDismissEventsHistory = { viewModel.dismissEventsHistoryDialog() }
+                    onDismissEventsHistory = { viewModel.dismissEventsHistoryDialog() },
+                    onOpenOptions = { viewModel.openOptions() },
+                    onReturnToTitle = { viewModel.openTitleScreen() }
                 )
             )
 

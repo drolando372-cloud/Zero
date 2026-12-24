@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">Zero-Epoch</string>
-    <string name="app_subtitle">Simulador Planetario Nativo</string>
+    <string name="app_name">Astra Imperium</string>
+    <string name="app_subtitle">Estrategia Galáctica</string>
 
     <!-- Navegación -->
     <string name="nav_simulation">Planeta</string>

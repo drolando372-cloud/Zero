@@ -87,6 +87,15 @@ object PlanetAudioEngine {
     private var muted = false
 
     @Volatile
+    private var musicEnabled = true
+
+    @Volatile
+    private var musicVolume = 0.72f
+
+    @Volatile
+    private var sfxVolume = 0.85f
+
+    @Volatile
     private var ambient = AmbientState()
 
     private val tones = ConcurrentLinkedQueue<ActiveTone>()
@@ -95,7 +104,7 @@ object PlanetAudioEngine {
     fun start() {
         if (running) return
         running = true
-        audioThread = Thread(::runAudioLoop, "ZeroEpochAudio").apply {
+        audioThread = Thread(::runAudioLoop, "AstraImperiumAudio").apply {
             isDaemon = true
             priority = Thread.NORM_PRIORITY
             start()
@@ -114,12 +123,30 @@ object PlanetAudioEngine {
 
     fun isMuted(): Boolean = muted
 
+    fun setMusicEnabled(enabled: Boolean) {
+        musicEnabled = enabled
+    }
+
+    fun isMusicEnabled(): Boolean = musicEnabled
+
+    fun setMusicVolume(volume: Float) {
+        musicVolume = volume.coerceIn(0f, 1f)
+    }
+
+    fun getMusicVolume(): Float = musicVolume
+
+    fun setSfxVolume(volume: Float) {
+        sfxVolume = volume.coerceIn(0f, 1f)
+    }
+
+    fun getSfxVolume(): Float = sfxVolume
+
     fun updateAmbient(state: AmbientState) {
         ambient = state
     }
 
     fun playSfx(sfx: PlanetSfx) {
-        if (muted) return
+        if (muted || sfxVolume <= 0.005f) return
         if (!running) start()
         when (sfx) {
             PlanetSfx.UI_CLICK -> {
@@ -495,9 +522,9 @@ object PlanetAudioEngine {
         while (running && !Thread.currentThread().isInterrupted) {
             val e = ambient
             val targetGain = when {
-                muted -> 0.0
-                e.simPaused -> 0.72
-                else -> 1.0
+                muted || !musicEnabled -> 0.0
+                e.simPaused -> 0.72 * musicVolume.toDouble()
+                else -> musicVolume.toDouble()
             }
             val score = trackFor(e)
             val speedFactor = if (e.simPaused) 0.90 else (0.96 + (e.speedMultiplier.coerceIn(1, 3) - 1) * 0.06)
@@ -634,7 +661,7 @@ object PlanetAudioEngine {
                         2 -> sin(t.phase) * 0.88 + sin(t.phase * 0.5) * 0.12
                         else -> sin(t.phase) * 0.80 + sin(t.phase * 2.0) * 0.20
                     }
-                    mix += w * t.gain * env
+                    mix += w * t.gain * env * sfxVolume.toDouble()
                     t.elapsedSec += dt
                 }
 

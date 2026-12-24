@@ -59,6 +59,7 @@ import com.example.ui.theme.TextSecondary
 fun ResearchCompletedDialog(
     node: TechNode,
     planetType: String,
+    isMultiplayer: Boolean = false,
     onOpenTree: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
@@ -153,22 +154,27 @@ fun ResearchCompletedDialog(
                 }
             }
 
-            // Aviso de Pausa Automática
+            // Aviso de Pausa Automática (Individual) o 0.5x continuo (Multijugador Wi-Fi)
+            val noticeColor = if (isMultiplayer) OrbitalCyan else SolarAmber
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(SolarAmber.copy(alpha = 0.15f))
-                    .border(1.dp, SolarAmber.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                    .background(noticeColor.copy(alpha = 0.15f))
+                    .border(1.dp, noticeColor.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(Icons.Filled.Pause, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(14.dp))
+                Icon(Icons.Filled.Pause, contentDescription = null, tint = noticeColor, modifier = Modifier.size(14.dp))
                 Text(
-                    text = "Simulación en PAUSA para que elijas tu nuevo rumbo evolutivo.",
+                    text = if (isMultiplayer) {
+                        "Partida Wi-Fi: el tiempo sigue a 0.5x mientras eliges el siguiente proyecto."
+                    } else {
+                        "Simulación en PAUSA para que elijas tu nuevo rumbo evolutivo."
+                    },
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = SolarAmber
+                    color = noticeColor
                 )
             }
 

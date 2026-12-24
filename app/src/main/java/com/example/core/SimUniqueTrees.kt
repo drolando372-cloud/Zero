@@ -662,6 +662,9 @@ object SimUniqueTrees {
                     planet.civTreeId = ""
                     resolveCivTreeId(planet)
                     planet.addTrait(branch.traitLabel)
+                    if (!planet.lifeSeeded) {
+                        SimEngine.seedLifeOnPlanet(state, planet, branch.id)
+                    }
                     planet.floraLevel = SimConstants.clampf(planet.floraLevel + 10.0, 0.0, 100.0)
                     planet.stability = SimConstants.clampf(planet.stability + 8.0, 0.0, 100.0)
                     planet.stageProgress = (planet.stageProgress + 20.0).coerceAtMost(100.0)

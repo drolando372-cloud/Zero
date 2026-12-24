@@ -30,12 +30,12 @@ import kotlin.math.sqrt
  * 5) Anillos procedurales realistas (bandas de hielo/polvo, División de Cassini y sombra planetaria real).
  */
 object ProceduralGlobeRenderer {
-    const val SIZE = 248
-    const val TEX_W = 384
-    const val TEX_H = 192
-    const val MOON_SIZE = 80
-    const val RING_W = 480
-    const val RING_H = 156
+    const val SIZE = 304
+    const val TEX_W = 512
+    const val TEX_H = 256
+    const val MOON_SIZE = 104
+    const val RING_W = 600
+    const val RING_H = 196
 
     // Vector de luz solar desde arriba-izquierda-frente
     private const val LX = -0.74f

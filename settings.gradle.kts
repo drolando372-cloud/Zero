@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Zero-Epoch"
+rootProject.name = "Astra Imperium"
 
 include(":app")

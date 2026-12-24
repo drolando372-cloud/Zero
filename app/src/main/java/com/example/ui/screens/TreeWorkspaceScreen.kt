@@ -99,7 +99,7 @@ import com.example.ui.theme.VioletDebt
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private val NODE_WIDTH = 186.dp
+private val NODE_WIDTH = 208.dp
 private val NODE_HEIGHT = 104.dp
 private val COL_GAP = 54.dp
 private val ROW_GAP = 16.dp
@@ -530,16 +530,20 @@ fun TreeWorkspaceScreen(
 
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         val statusLabel = when {
                                             isUnlocked -> "Completado"
                                             isActive -> "${planet.activeResearchProgress}/${planet.activeResearchTotal} eras"
                                             canBuy -> "${SimTechTree.durationEras(node)} eras"
-                                            else -> "Etapa ${node.minCivRank}"
+                                            else -> "Et. ${node.minCivRank}"
                                         }
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        ) {
                                             Icon(
                                                 statusIcon,
                                                 contentDescription = null,
@@ -559,7 +563,10 @@ fun TreeWorkspaceScreen(
                                                     isActive -> SolarAmber
                                                     canBuy -> TextPrimary
                                                     else -> TextMuted
-                                                }
+                                                },
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                         val eCost = SimTechTree.unifiedEnergyCost(node)
@@ -575,6 +582,7 @@ fun TreeWorkspaceScreen(
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (isUnlocked) BioEmerald else SolarAmber,
                                             maxLines = 1,
+                                            softWrap = false,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }

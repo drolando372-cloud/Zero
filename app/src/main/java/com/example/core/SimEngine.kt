@@ -645,33 +645,45 @@ object SimEngine {
                         planet.stageProgress = (planet.stageProgress - 0.6).coerceAtLeast(0.0)
                     }
                 }
-                1 -> { // Prebiótica -> Microbiana (Hito obligatorio)
+                1 -> { // Prebiótica -> Microbiana (avance orgánico)
                     if (envGood) {
                         val boost = if (planet.lifeBranchId.isNotBlank() || planet.unlockedTechs.contains("bio_membranes")) 1.25 else 1.0
                         planet.stageProgress = (planet.stageProgress + 0.56 * pace * boost).coerceAtMost(100.0)
+                        if (planet.stageProgress >= 100.0) {
+                            planet.civRank = 2; planet.stageProgress = 0.0
+                            eventPair = "Era $epoch: ¡${planet.name} avanza a ${stageLabel(2)}!" to true
+                        }
                     } else {
                         planet.stageProgress = (planet.stageProgress - 0.5).coerceAtLeast(0.0)
                     }
                 }
-                2 -> if (alive) { // Microbiana -> Multicelular (Hito obligatorio)
+                2 -> if (alive) { // Microbiana -> Multicelular
                     val hasBioRow1 = planet.unlockedTechs.any { it.startsWith("bio_") || it == "bio_photosynthesis" }
                     val photoBoost = if (hasBioRow1) 0.11 else 0.05
                     planet.oxygenPct = (planet.oxygenPct + photoBoost).coerceAtMost(38.0)
                     if (planet.waterResources >= 18.0 && planet.stability >= 35.0) {
                         val bioBoost = if (hasBioRow1) 1.24 else 1.0
                         planet.stageProgress = (planet.stageProgress + 0.52 * pace * bioBoost).coerceAtMost(100.0)
+                        if (planet.stageProgress >= 100.0) {
+                            planet.civRank = 3; planet.stageProgress = 0.0
+                            eventPair = "Era $epoch: ¡${planet.name} avanza a ${stageLabel(3)}!" to true
+                        }
                     }
                 }
-                3 -> if (alive) { // Multicelular -> Flora (Hito obligatorio)
+                3 -> if (alive) { // Multicelular -> Flora
                     planet.oxygenPct = (planet.oxygenPct + 0.10).coerceAtMost(38.0)
                     planet.floraLevel = (planet.floraLevel + 0.34).coerceAtMost(100.0)
                     if (planet.oxygenPct >= 3.0 && planet.waterResources >= 20.0 && planet.stability >= 38.0) {
                         val hasBioR2 = planet.unlockedTechs.count { it.startsWith("bio_") } >= 2 || planet.unlockedTechs.contains("bio_multicellular")
                         val multiBoost = if (hasBioR2) 1.22 else 1.0
                         planet.stageProgress = (planet.stageProgress + 0.48 * pace * multiBoost).coerceAtMost(100.0)
+                        if (planet.stageProgress >= 100.0) {
+                            planet.civRank = 4; planet.stageProgress = 0.0
+                            eventPair = "Era $epoch: ¡${planet.name} avanza a ${stageLabel(4)}!" to true
+                        }
                     }
                 }
-                4 -> if (alive) { // Flora -> Fauna (Hito obligatorio)
+                4 -> if (alive) { // Flora -> Fauna
                     val floraGrowth = if (planet.waterResources >= 30.0) 0.78 else 0.32
                     planet.floraLevel = (planet.floraLevel + floraGrowth - planet.radiation * 0.015).coerceIn(10.0, 100.0)
                     planet.oxygenPct = (planet.oxygenPct + (planet.floraLevel / 100.0) * 0.24).coerceAtMost(38.0)
@@ -679,9 +691,13 @@ object SimEngine {
                         val hasBioR3 = planet.unlockedTechs.count { it.startsWith("bio_") } >= 3 || planet.unlockedTechs.contains("bio_lungs")
                         val floraBoost = if (hasBioR3) 1.25 else 1.0
                         planet.stageProgress = (planet.stageProgress + 0.45 * pace * floraBoost).coerceAtMost(100.0)
+                        if (planet.stageProgress >= 100.0) {
+                            planet.civRank = 5; planet.stageProgress = 0.0
+                            eventPair = "Era $epoch: ¡${planet.name} avanza a ${stageLabel(5)}!" to true
+                        }
                     }
                 }
-                5 -> if (alive) { // Fauna -> Paleolítica (Hito obligatorio)
+                5 -> if (alive) { // Fauna -> Paleolítica
                     planet.floraLevel = (planet.floraLevel + 0.45).coerceIn(15.0, 100.0)
                     planet.faunaLevel = (planet.faunaLevel + 0.62).coerceIn(15.0, 100.0)
                     val o2Ready = planet.oxygenPct >= 12.0 ||
@@ -694,12 +710,20 @@ object SimEngine {
                             else -> 0.32
                         }
                         planet.stageProgress = (planet.stageProgress + neuralRate * pace).coerceAtMost(100.0)
+                        if (planet.stageProgress >= 100.0) {
+                            planet.civRank = 6; planet.stageProgress = 0.0
+                            eventPair = "Era $epoch: ¡${planet.name} alcanza la civilización (${stageLabel(6)})!" to true
+                        }
                     }
                 }
-                6 -> if (alive) { // Paleolítica -> Agrícola (Hito obligatorio — civilización lenta)
+                6 -> if (alive) { // Paleolítica -> Agrícola
                     if (planet.stability >= 46.0 && planet.societyUnity >= 32.0) {
                         val boost = if (planet.unlockedTechs.any { it.contains("t02_tools") || it == "tech_hearth" }) 1.20 else 1.0
                         planet.stageProgress = (planet.stageProgress + 0.34 * pace * boost).coerceAtMost(100.0)
+                        if (planet.stageProgress >= 100.0) {
+                            planet.civRank = 7; planet.stageProgress = 0.0
+                            eventPair = "Era $epoch: ¡${planet.name} avanza a ${stageLabel(7)}!" to true
+                        }
                     }
                 }
                 7 -> if (alive) { // Agrícola -> Clásica (Unificación de 4 regiones)
@@ -707,6 +731,10 @@ object SimEngine {
                         val boost = if (planet.unlockedTechs.any { it.contains("t05_unification") || it == "tech_irrigation" }) 1.20 else 1.0
                         planet.stageProgress = (planet.stageProgress + 0.30 * pace * boost * unityPaceMult).coerceAtMost(100.0)
                         planet.techLevel = (planet.techLevel + 0.16).coerceAtMost(28.0)
+                        if (planet.stageProgress >= 100.0) {
+                            planet.civRank = 8; planet.stageProgress = 0.0
+                            eventPair = "Era $epoch: ¡${planet.name} avanza a ${stageLabel(8)}!" to true
+                        }
                     }
                 }
                 8 -> if (alive) { // Clásica -> Industrial
@@ -714,6 +742,10 @@ object SimEngine {
                         val boost = if (planet.unlockedTechs.any { it.contains("t07_writing") || it == "tech_observatories" }) 1.20 else 1.0
                         planet.stageProgress = (planet.stageProgress + 0.28 * pace * boost * unityPaceMult).coerceAtMost(100.0)
                         planet.techLevel = (planet.techLevel + 0.16).coerceAtMost(48.0)
+                        if (planet.stageProgress >= 100.0) {
+                            planet.civRank = 9; planet.stageProgress = 0.0
+                            eventPair = "Era $epoch: ¡${planet.name} avanza a ${stageLabel(9)}!" to true
+                        }
                     }
                 }
                 9 -> if (alive) { // Industrial -> Digital
@@ -724,6 +756,10 @@ object SimEngine {
                         val boost = if (planet.unlockedTechs.any { it.contains("t10_powergrid") || it == "tech_scrubbers" }) 1.22 else 1.0
                         planet.stageProgress = (planet.stageProgress + 0.26 * pace * boost * unityPaceMult).coerceAtMost(100.0)
                         planet.techLevel = (planet.techLevel + 0.15).coerceAtMost(68.0)
+                        if (planet.stageProgress >= 100.0) {
+                            planet.civRank = 10; planet.stageProgress = 0.0
+                            eventPair = "Era $epoch: ¡${planet.name} avanza a ${stageLabel(10)}!" to true
+                        }
                     }
                 }
                 10 -> if (alive) { // Digital -> Espacial
@@ -733,6 +769,10 @@ object SimEngine {
                         val boost = if (planet.unlockedTechs.any { it.contains("t11_computing") || it == "tech_clean_geo" }) 1.22 else 1.0
                         planet.stageProgress = (planet.stageProgress + 0.24 * pace * boost * unityPaceMult).coerceAtMost(100.0)
                         planet.techLevel = (planet.techLevel + 0.14).coerceAtMost(84.0)
+                        if (planet.stageProgress >= 100.0) {
+                            planet.civRank = 11; planet.stageProgress = 0.0
+                            eventPair = "Era $epoch: ¡${planet.name} alcanza la era ${stageLabel(11)}!" to true
+                        }
                     }
                 }
                 11 -> if (alive) { // Espacial -> Interplanetaria
@@ -742,6 +782,10 @@ object SimEngine {
                         val elevatorMult = if (hasElevatorOrLunar) 1.32 else 1.0
                         planet.stageProgress = (planet.stageProgress + 0.22 * pace * elevatorMult).coerceAtMost(100.0)
                         planet.techLevel = (planet.techLevel + 0.14).coerceAtMost(98.0)
+                        if (planet.stageProgress >= 100.0) {
+                            planet.civRank = 12; planet.stageProgress = 0.0
+                            eventPair = "Era $epoch: ¡${planet.name} es ahora una civilización ${stageLabel(12)}!" to true
+                        }
                     }
                 }
                 12 -> if (alive) {
@@ -1582,6 +1626,9 @@ object SimEngine {
 
     fun seedLifeOnPlanet(state: WorldState, planet: PlanetData, branchId: String? = null): String {
         val star = state.stars.firstOrNull() ?: return ""
+        if (planet.lifeSeeded && planet.civRank >= 1) {
+            return "La vida ya germinó en ${planet.name}. Avanza tu biología desde el Árbol de Investigación."
+        }
         val chosenBranch = SimLifeBranches.getById(branchId)
             ?: SimLifeBranches.branchesFor(star, planet).firstOrNull()
 
@@ -1619,10 +1666,10 @@ object SimEngine {
         } else {
             spawnMicrobes(state, star, planet, bySeeding = true)
         }
-        planet.stability = SimConstants.clampf(planet.stability + 6.0, 0.0, 100.0)
-        planet.biomass = (planet.biomass + 20.0).coerceAtMost(1e12)
+        planet.lifeSeeded = true
+        planet.stability = SimConstants.clampf(planet.stability + 4.0, 0.0, 100.0)
         planet.dilemmaCooldown = planet.dilemmaCooldown.coerceAtMost(8)
-        val msg = "Era ${state.epoch}: Sembrada «$speciesName» en ${planet.name}"
+        val msg = "Era ${state.epoch}: Génesis biológica iniciada — «$speciesName» en ${planet.name}"
         appendPlanetEvent(planet, msg)
         appendGlobalEvent(state, msg)
         updateArchetypeAndCivilization(state, star, planet, logEvents = false)
@@ -2233,7 +2280,8 @@ object SimEngine {
                         level = 0,
                         defense = 0,
                         scienceBonus = 16.0 + i * 8.0,
-                        fleetBonus = 1
+                        fleetBonus = 1,
+                        ownerPlanetId = planet.id
                     )
                 )
             }
@@ -2375,22 +2423,13 @@ object SimEngine {
             )
         }
         if (planet.civRank in 1..5) {
-            val ms = milestoneForNextStage(star, planet)
-            if (ms.canAscend) {
-                return CurrentObjective(
-                    title = "Avanza a ${ms.nextStageName}",
-                    subtitle = "Hito listo al 100% en tu planeta",
-                    actionLabel = "Ir",
-                    target = ObjectiveTarget.TECH_TREE
-                )
-            }
             val nextBio = SimUniqueTrees.biologyTreeFor(planet.lifeBranchId)
                 .firstOrNull { !planet.unlockedTechs.contains(it.id) }
             return CurrentObjective(
-                title = nextBio?.let { "Evolución: ${it.name}" } ?: "Hacia ${ms.nextStageName}",
+                title = nextBio?.let { "Evolución: ${it.name}" } ?: "Progresa hacia ${stageLabel(planet.civRank + 1)}",
                 subtitle = nextBio?.let {
                     "Ene ${SimFormat.compact(SimTechTree.unifiedEnergyCost(it))} · Bio ${SimFormat.compact(SimTechTree.unifiedBiomassCost(it))}"
-                } ?: "Madurez ${ms.readinessPct.toInt()}% · ${ms.envRequirementText}",
+                } ?: "Madurez ${planet.stageProgress.toInt()}% · Avance automático",
                 actionLabel = "Ir",
                 target = ObjectiveTarget.TECH_TREE,
                 focusNodeId = nextBio?.id
