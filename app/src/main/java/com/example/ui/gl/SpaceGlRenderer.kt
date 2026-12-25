@@ -205,7 +205,7 @@ class SpaceGlRenderer(
         if (lastFrameNanos != 0L) {
             val dt = ((now - lastFrameNanos) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.05f)
             simTimeSec += dt
-            val speedFactor = if (snapshot.isPaused) 0.16f else (0.55f + snapshot.simSpeedMultiplier * 0.45f)
+            val speedFactor = if (snapshot.isPaused) 0f else (0.55f + snapshot.simSpeedMultiplier * 0.45f)
             spinTimeSec += dt * speedFactor
         }
         lastFrameNanos = now
@@ -614,7 +614,7 @@ class SpaceGlRenderer(
             val mx = planetPos[0] + cos(ang) * orbitR
             val my = planetPos[1] + sin(ang * 1.3f + mIdx) * planetR * (if (p.hasRings) 0.28f else 0.18f)
             val mz = planetPos[2] + sin(ang) * orbitR
-            val mR = (planetR * (if (isSyn) 0.16f else 0.14f)).coerceIn(0.10f, 0.26f)
+            val mR = (planetR * (if (isSyn) 0.08f else 0.07f)).coerceIn(0.04f, 0.12f)
 
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, mx, my, mz)
@@ -654,7 +654,7 @@ class SpaceGlRenderer(
             val sx = planetPos[0] + cos(ang) * orbitR
             val sy = planetPos[1] + 0.24f + (idx % 2) * 0.16f
             val sz = planetPos[2] + sin(ang) * orbitR
-            val scale = (planetR * 0.18f).coerceIn(0.14f, 0.26f)
+            val scale = (planetR * 0.09f).coerceIn(0.06f, 0.14f)
 
             // Aro principal de estación modular 3D
             Matrix.setIdentityM(modelMatrix, 0)
@@ -829,7 +829,7 @@ class SpaceGlRenderer(
                 val sy = basePos[1] + (if (s == 0) 0.05f else -0.04f)
                 val sz = basePos[2] - sin(rad) * offSide - cos(rad) * offBack
                 val isCapital = s == 0 && (flt.cruisers > 0 || flt.battleships > 0)
-                val sc = if (isCapital) 0.34f else 0.24f
+                val sc = if (isCapital) 0.15f else 0.10f
 
                 Matrix.setIdentityM(modelMatrix, 0)
                 Matrix.translateM(modelMatrix, 0, sx, sy, sz)

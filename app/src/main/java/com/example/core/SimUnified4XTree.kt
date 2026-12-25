@@ -345,11 +345,11 @@ object SimUnified4XTree {
     fun isUnifiedNodeId(id: String): Boolean = id.startsWith("era") && byId.containsKey(id)
 
     fun durationFor(node: TechNode): Int = when {
-        node.id.startsWith("era1_") -> if (node.isMilestone) 8 else 5
-        node.id.startsWith("era2_") -> if (node.isMilestone) 12 else 8
-        node.id.startsWith("era3_") -> if (node.isMilestone) 16 else 11
-        node.id.startsWith("era4_") -> if (node.isMilestone) 24 else 16
-        else -> 8
+        node.id.startsWith("era1_") -> if (node.isMilestone) 12 else 8
+        node.id.startsWith("era2_") -> if (node.isMilestone) 18 else 12
+        node.id.startsWith("era3_") -> if (node.isMilestone) 26 else 18
+        node.id.startsWith("era4_") -> if (node.isMilestone) 38 else 26
+        else -> 12
     }
 
     val eras: List<EraBand> = listOf(

@@ -110,7 +110,7 @@ class SimPhaseBUnificationTest {
             assertTrue("Expected startResearch(${node.id}) to succeed: ${started.second}", started.first)
 
             var safety = 0
-            while (p.activeResearchId == node.id && safety < 35) {
+            while (p.activeResearchId == node.id && safety < 50) {
                 SimTechTree.stepActiveResearch(world, p)
                 safety++
             }
