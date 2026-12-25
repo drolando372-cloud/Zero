@@ -21,13 +21,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CrisisAlert
 import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.RocketLaunch
+import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -71,7 +74,16 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VioletDebt
+import androidx.compose.ui.graphics.vector.ImageVector
 import kotlin.math.pow
+
+private data class CivSubTabSpec(
+    val idx: Int,
+    val label: String,
+    val accent: Color,
+    val icon: ImageVector,
+    val tag: String
+)
 
 @Composable
 fun CivilizationTab(
@@ -105,7 +117,7 @@ fun CivilizationTab(
     onLaunchInvasion: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
-    var subTab by remember(initialSubTab) { mutableIntStateOf(initialSubTab.coerceIn(0, 4)) } // 0 = Cultura, 1 = Edificios, 2 = Diplo, 3 = Regiones & Lunas, 4 = Flotas
+    var subTab by remember(initialSubTab) { mutableIntStateOf(initialSubTab.coerceIn(0, 4)) } // 0 = Doctrinas, 1 = Edificios, 2 = Diplo, 3 = Regiones & Lunas, 4 = Flotas
     val availCulture = maxOf(planet.culture, planet.sciencePoints)
     val aiNeighbors = remember(revision, world.planets.size, planet.id) {
         world.planets.filter { it.id != planet.id && !it.isPlayerControlled }
@@ -149,25 +161,25 @@ fun CivilizationTab(
                 .background(CosmicVoid.copy(alpha = 0.60f))
                 .border(1.dp, CosmicGlassHairline, RoundedCornerShape(50))
                 .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             listOf(
-                Triple(0, "Cultura", OrbitalCyan) to "civ_subtab_culture",
-                Triple(1, "Edificios", SolarAmber) to "civ_subtab_buildings",
-                Triple(2, "Diplo", BioEmerald) to "civ_subtab_diplomacy",
-                Triple(3, "Regiones", HydroTeal) to "civ_subtab_regions",
-                Triple(4, "Flotas", SolarCrimson) to "civ_subtab_flotas"
-            ).forEach { (meta, tag) ->
-                val (idx, label, accent) = meta
+                CivSubTabSpec(0, "Doctrinas", OrbitalCyan, Icons.Filled.AutoAwesome, "civ_subtab_culture"),
+                CivSubTabSpec(1, "Edificios", SolarAmber, Icons.Filled.Apartment, "civ_subtab_buildings"),
+                CivSubTabSpec(2, "Diplo", BioEmerald, Icons.Filled.Spa, "civ_subtab_diplomacy"),
+                CivSubTabSpec(3, "Regiones", HydroTeal, Icons.Filled.Public, "civ_subtab_regions"),
+                CivSubTabSpec(4, "Flotas", SolarCrimson, Icons.Filled.RocketLaunch, "civ_subtab_flotas")
+            ).forEach { tabSpec ->
                 GlassSegmentPill(
-                    label = label,
-                    selected = subTab == idx,
-                    accent = accent,
-                    onClick = { subTab = idx },
-                    horizontalPadding = 3.dp,
+                    label = tabSpec.label,
+                    selected = subTab == tabSpec.idx,
+                    accent = tabSpec.accent,
+                    icon = tabSpec.icon,
+                    onClick = { subTab = tabSpec.idx },
+                    horizontalPadding = 2.dp,
                     modifier = Modifier
                         .weight(1f)
-                        .testTag(tag)
+                        .testTag(tabSpec.tag)
                 )
             }
         }
@@ -417,7 +429,7 @@ fun CivilizationTab(
                                         color = OrbitalCyan
                                     )
                                     Text(
-                                        text = "Cultura ${SimFormat.compact(availCulture)} · Def. ${planet.groundDefense + planet.orbitalDefense} · Flota ${planet.combatFleet}",
+                                        text = "Ciencia ${SimFormat.compact(availCulture)} · Def. ${planet.groundDefense + planet.orbitalDefense} · Flota ${planet.combatFleet}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = TextSecondary
                                     )
@@ -426,9 +438,13 @@ fun CivilizationTab(
                             }
                         }
 
+                        item(key = "victory_strip_$revision") {
+                            VictorySummaryStrip(world = world, revision = revision)
+                        }
+
                         item(key = "doctrine_header") {
                             Text(
-                                text = "DOCTRINA CULTURAL (${if (planet.culturalDoctrine.isEmpty()) "Elegir" else "Activa"})",
+                                text = "DOCTRINA IMPERIAL (${if (planet.culturalDoctrine.isEmpty()) "Elegir" else "Activa"})",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = OrbitalCyan
                             )
@@ -499,11 +515,11 @@ fun CivilizationTab(
                         }
 
                         item(key = "cities_section_$revision") {
-                            val (bioCost, culCost, eneCost) = SimCivilization.cityCost(planet)
+                            val (minCost, sciCost, eneCost) = SimCivilization.cityCost(planet)
                             val canFound = isEditable &&
                                 planet.cities.size < 8 &&
-                                planet.biomass + 0.001 >= bioCost &&
-                                availCulture + 0.001 >= culCost &&
+                                planet.minerals + 0.001 >= minCost &&
+                                availCulture + 0.001 >= sciCost &&
                                 planet.stellarEnergy + 0.001 >= eneCost
 
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -531,10 +547,10 @@ fun CivilizationTab(
                                         Icon(Icons.Filled.LocationCity, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
                                         val costTxt = buildList {
-                                            add("${SimFormat.compact(bioCost)}B")
-                                            add("${SimFormat.compact(culCost)}C")
-                                            if (eneCost > 0.0) add("${SimFormat.compact(eneCost)}E")
-                                        }.joinToString("+")
+                                            add("${SimFormat.compact(minCost)} Min")
+                                            add("${SimFormat.compact(sciCost)} Cie")
+                                            if (eneCost > 0.0) add("${SimFormat.compact(eneCost)} Ene")
+                                        }.joinToString(" · ")
                                         Text(
                                             text = if (planet.cities.size >= 8) "Red Urbana Completa" else "Fundar Ciudad · $costTxt",
                                             style = MaterialTheme.typography.labelLarge
@@ -560,7 +576,7 @@ fun CivilizationTab(
                                             Icon(Icons.Filled.LocationCity, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(16.dp))
                                             Column {
                                                 Text(city.name, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = TextPrimary)
-                                                Text("Activa en mapa · +Cultura y unidad", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                                Text("Activa en mapa · +Ciencia y estabilidad", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                                             }
                                         }
                                         StatusPill(text = "Nv.${city.level}", accent = SolarAmber)
@@ -652,13 +668,20 @@ fun CivilizationTab(
                 }
 
                 else -> {
-                    if (aiNeighbors.isEmpty() && playerColonies.isEmpty()) {
-                        item(key = "no_neighbors_notice_$revision") {
+                    if (planet.civRank < 6) {
+                        item(key = "diplo_preciv_locked_$revision") {
                             LockedCivNotice(
-                                text = "No hay planetas vecinos IA en este sistema. Elige 1 a 5 planetas vecinos al iniciar en Génesis, o coloniza en Etapa 11."
+                                text = "Tu especie está en fase pre-civilización (Etapa ${planet.civRank}/12). Desarrolla vida inteligente y alcanza la Etapa 6 (Paleolítica) para descubrir astronomía y contactar vecinos estelares."
                             )
                         }
-                    }
+                    } else {
+                        if (aiNeighbors.isEmpty() && playerColonies.isEmpty()) {
+                            item(key = "no_neighbors_notice_$revision") {
+                                LockedCivNotice(
+                                    text = "No hay planetas vecinos IA en este sistema. Coloniza nuevos mundos en la Etapa Espacial (11+)."
+                                )
+                            }
+                        }
 
                     if (playerColonies.isNotEmpty()) {
                         item(key = "player_colonies_header") {
@@ -728,6 +751,7 @@ fun CivilizationTab(
                             )
                         }
                     }
+                    }
                 }
             }
             item { Spacer(Modifier.height(6.dp)) }
@@ -764,11 +788,11 @@ private fun BuildingCard(
     val count = SimCivilization.buildingCount(world, planet, def)
     val maxed = count >= def.repeatableMax
     val stageMet = planet.civRank >= def.minCivRank
-    val (bioCost, culCost, eneCost) = SimCivilization.buildingCosts(world, planet, def)
-    val availCul = maxOf(planet.culture, planet.sciencePoints)
+    val (minCost, sciCost, eneCost) = SimCivilization.buildingCosts(world, planet, def)
+    val availSci = maxOf(planet.culture, planet.sciencePoints)
     val canPay = isEditable && stageMet && !maxed &&
-        planet.biomass + 0.001 >= bioCost &&
-        availCul + 0.001 >= culCost &&
+        planet.minerals + 0.001 >= minCost &&
+        availSci + 0.001 >= sciCost &&
         planet.stellarEnergy + 0.001 >= eneCost
     val accent = if (def.category == BuildingCategory.ORBITAL) OrbitalCyan else BioEmerald
 
@@ -832,8 +856,8 @@ private fun BuildingCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val costParts = buildList {
-                if (bioCost > 0.0) add("${SimFormat.compact(bioCost)} Bio")
-                if (culCost > 0.0) add("${SimFormat.compact(culCost)} Cul")
+                if (minCost > 0.0) add("${SimFormat.compact(minCost)} Min")
+                if (sciCost > 0.0) add("${SimFormat.compact(sciCost)} Cie")
                 if (eneCost > 0.0) add("${SimFormat.compact(eneCost)} Ene")
             }.joinToString(" · ")
 

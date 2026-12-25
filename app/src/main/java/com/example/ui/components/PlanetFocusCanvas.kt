@@ -663,8 +663,8 @@ private fun DrawScope.drawNaturalMoons(
     val count = planet.moonCount.coerceIn(0, 4)
     val colonized = planet.moonColonies.filter { it.level > 0 }.map { it.moonIndex }.toSet()
     for (m in 0 until count) {
-        val ox = r * (1.48f + m * 0.29f)
-        val oy = r * (0.34f + m * 0.10f)
+        val ox = r * (if (planet.hasRings) (2.52f + m * 0.42f) else (1.65f + m * 0.32f))
+        val oy = r * (if (planet.hasRings) (0.64f + m * 0.16f) else (0.38f + m * 0.12f))
         if (!frontHalf) {
             drawOval(
                 color = Color.White.copy(alpha = 0.08f),

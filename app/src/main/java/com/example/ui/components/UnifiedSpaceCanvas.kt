@@ -127,16 +127,16 @@ fun UnifiedSpaceCanvas(
         val heightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
 
         val safeLeftPx = with(density) { (leftInsetDp + 12f).dp.toPx() }.coerceAtMost(widthPx * 0.52f)
-        val safeRightPx = with(density) { 18.dp.toPx() }
-        val safeTopPx = with(density) { 94.dp.toPx() }
-        val safeBottomPx = with(density) { 78.dp.toPx() }
-        val objRightBlockX = widthPx - with(density) { 305.dp.toPx() }
-        val objBottomBlockY = with(density) { 182.dp.toPx() }
+        val safeRightPx = with(density) { 88.dp.toPx() }.coerceAtMost(widthPx * 0.16f)
+        val safeTopPx = with(density) { 98.dp.toPx() }
+        val safeBottomPx = with(density) { 96.dp.toPx() }
+        val objRightBlockX = widthPx - with(density) { 315.dp.toPx() }
+        val objBottomBlockY = with(density) { 196.dp.toPx() }
 
         val openCenterX = (safeLeftPx + (widthPx - safeRightPx)) * 0.5f
         val openCenterY = (safeTopPx + (heightPx - safeBottomPx)) * 0.5f
-        val ndcX = ((openCenterX / widthPx) * 2f - 1f).coerceIn(-0.42f, 0.48f)
-        val ndcY = (1f - (openCenterY / heightPx) * 2f).coerceIn(-0.25f, 0.25f)
+        val ndcX = ((openCenterX / widthPx) * 2f - 1f).coerceIn(-0.42f, 0.42f)
+        val ndcY = (1f - (openCenterY / heightPx) * 2f).coerceIn(-0.22f, 0.22f)
 
         val snapshot = SpaceRenderSnapshot(
             star = star,

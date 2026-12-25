@@ -34,6 +34,7 @@ class SpaceGlShaders {
     val starProgram = Program(PLANET_VS, STAR_FS)
     val litSolidProgram = Program(PLANET_VS, LIT_SOLID_FS)
     val unlitLineProgram = Program(UNLIT_VS, UNLIT_FS)
+    val starfieldProgram = Program(STARFIELD_VS, STARFIELD_FS)
 
     fun releaseAll() {
         planetProgram.release()
@@ -43,6 +44,7 @@ class SpaceGlShaders {
         starProgram.release()
         litSolidProgram.release()
         unlitLineProgram.release()
+        starfieldProgram.release()
     }
 
     companion object {
@@ -321,6 +323,7 @@ class SpaceGlShaders {
             uniform mat4 uMvp;
             void main() {
                 gl_Position = uMvp * vec4(aPos, 1.0);
+                gl_PointSize = 1.0;
             }
         """
 
@@ -329,6 +332,32 @@ class SpaceGlShaders {
             uniform vec4 uColor;
             void main() {
                 gl_FragColor = uColor;
+            }
+        """
+
+        private const val STARFIELD_VS = """
+            attribute vec3 aPos;
+            uniform mat4 uMvp;
+            uniform float uPointSize;
+            varying float vTwinkle;
+            void main() {
+                gl_Position = uMvp * vec4(aPos, 1.0);
+                float h = fract(sin(dot(aPos.xy + aPos.z, vec2(12.9898, 78.233))) * 43758.5453);
+                vTwinkle = 0.52 + 0.48 * h;
+                gl_PointSize = clamp(uPointSize * (0.72 + 0.58 * h), 1.0, 4.0);
+            }
+        """
+
+        private const val STARFIELD_FS = """
+            precision mediump float;
+            uniform vec4 uColor;
+            varying float vTwinkle;
+            void main() {
+                vec2 c = gl_PointCoord - vec2(0.5, 0.5);
+                float d = length(c);
+                if (d > 0.5) discard;
+                float glow = smoothstep(0.5, 0.08, d);
+                gl_FragColor = vec4(uColor.rgb, uColor.a * glow * vTwinkle);
             }
         """
     }

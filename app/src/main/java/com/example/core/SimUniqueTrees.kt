@@ -761,16 +761,19 @@ object SimUniqueTrees {
                 }
                 if (node.isMilestone) {
                     planet.lifeSeeded = true
-                    if (planet.civRank < 1) {
+                    planet.biomass = maxOf(planet.biomass, 28.0)
+                    planet.stability = SimConstants.clampf(planet.stability + 8.0, 0.0, 100.0)
+                    if (!SimPopulation.hasLivingBio(planet) && planet.peakCivRank == 0 && SimBiomeProfiles.isBiomeReadyForLife(planet)) {
+                        SimEngine.seedLifeOnPlanet(state, planet)
+                    } else if (SimPopulation.hasLivingBio(planet) && planet.civRank < 1) {
                         planet.civRank = 1
                         planet.peakCivRank = maxOf(planet.peakCivRank, 1)
                         planet.civStage = SimEngine.stageLabel(1)
                     }
-                    planet.biomass = maxOf(planet.biomass, 28.0)
-                    planet.stability = SimConstants.clampf(planet.stability + 8.0, 0.0, 100.0)
                 }
             }
             id.startsWith("bio_") -> {
+                if (!SimPopulation.hasLivingBio(planet)) return
                 planet.stability = SimConstants.clampf(planet.stability + 8.0, 0.0, 100.0)
                 if (node.gridRow == 1) {
                     planet.floraLevel = SimConstants.clampf(planet.floraLevel + 14.0, 0.0, 100.0)
@@ -792,10 +795,10 @@ object SimUniqueTrees {
                 }
             }
             id.startsWith("civ_") -> {
+                if (!SimEligibility.hasLivingSociety(planet)) return
                 planet.societyUnity = SimConstants.clampf(planet.societyUnity + 8.0, 0.0, 100.0)
                 planet.scienceRate = SimConstants.clampf(planet.scienceRate + 0.08, 0.1, 3.8)
-                planet.culture += 90.0
-                planet.sciencePoints = maxOf(planet.sciencePoints, planet.culture)
+                planet.addSocietyScience(90.0)
                 planet.techLevel = SimConstants.clampf(planet.techLevel + 5.0, 0.0, 100.0)
                 SimEngine.ensureRegionsInitialized(planet)
 
@@ -826,7 +829,7 @@ object SimUniqueTrees {
                         if (state.stations.none { it.ownerPlanetId == planet.id }) {
                             state.stations.add(
                                 SpaceStation(
-                                    id = "sta_tech_${planet.id}",
+                                    id = "sta_tech_${planet.id}_${state.epoch}",
                                     name = "Estación Pionera",
                                     ownerPlanetId = planet.id,
                                     hostBodyId = planet.id,
@@ -837,7 +840,11 @@ object SimUniqueTrees {
                         }
                         val fleet = state.fleets.firstOrNull { it.ownerPlanetId == planet.id }
                             ?: SimMilitary.createFleet(state, planet)
-                        fleet.transports += 2
+                        if (state.fleets.contains(fleet)) {
+                            fleet.transports += 2
+                            SimMilitary.recalcFleetStats(fleet, refillToMax = false)
+                        }
+                        SimMigration.syncPlanetAssetCounters(state, planet)
                     }
                     id.contains("t14b_synthetic_moons") -> {
                         planet.minerals += 4800.0
@@ -846,21 +853,50 @@ object SimUniqueTrees {
                     id.contains("t13_lunar") -> {
                         planet.minerals += 1800.0
                         planet.orbitalDefense = (planet.orbitalDefense + 2).coerceAtMost(10)
-                        planet.orbitalStations = (planet.orbitalStations + 1).coerceAtMost(8)
+                        if (state.stations.none { it.ownerPlanetId == planet.id }) {
+                            state.stations.add(
+                                SpaceStation(
+                                    id = "sta_lunar_${planet.id}_${state.epoch}",
+                                    name = "Estación Lunar",
+                                    ownerPlanetId = planet.id,
+                                    hostBodyId = planet.id,
+                                    maxSlots = 4
+                                )
+                            )
+                        }
                         SimEngine.ensureMoonColonySlots(planet)
+                        SimMigration.syncPlanetAssetCounters(state, planet)
                     }
                     id.contains("t14_orbital_arms") -> {
                         planet.orbitalDefense = (planet.orbitalDefense + 2).coerceAtMost(10)
                         planet.groundDefense = (planet.groundDefense + 1).coerceAtMost(10)
-                        planet.combatFleet = (planet.combatFleet + 2).coerceAtMost(24)
+                        if (SimFrontier.areStationsAndTransportsUnlocked(planet)) {
+                            val fleet = state.fleets.firstOrNull {
+                                it.ownerPlanetId == planet.id && it.currentPlanetId == planet.id
+                            } ?: SimMilitary.createFleet(state, planet, "Escuadra Orbital")
+                            if (state.fleets.contains(fleet)) {
+                                fleet.corvettes += 2
+                                SimMilitary.recalcFleetStats(fleet, refillToMax = true)
+                            }
+                        }
+                        SimMigration.syncPlanetAssetCounters(state, planet)
                     }
                     id.contains("t15_dyson_ark") -> {
                         state.dysonSegments = (state.dysonSegments + 2).coerceAtMost(12)
-                        planet.combatFleet = (planet.combatFleet + 3).coerceAtMost(24)
-                        planet.ships = maxOf(planet.ships, 4)
+                        if (SimFrontier.areStationsAndTransportsUnlocked(planet)) {
+                            val fleet = state.fleets.firstOrNull {
+                                it.ownerPlanetId == planet.id && it.currentPlanetId == planet.id
+                            } ?: SimMilitary.createFleet(state, planet, "Armada Dyson")
+                            if (state.fleets.contains(fleet)) {
+                                fleet.cruisers += 2
+                                fleet.corvettes += 1
+                                SimMilitary.recalcFleetStats(fleet, refillToMax = true)
+                            }
+                        }
                         planet.civRank = maxOf(planet.civRank, 12)
                         planet.peakCivRank = maxOf(planet.peakCivRank, 12)
                         planet.civStage = SimEngine.stageLabel(12)
+                        SimMigration.syncPlanetAssetCounters(state, planet)
                     }
                 }
                 planet.stageProgress = (planet.stageProgress + 16.0).coerceAtMost(100.0)

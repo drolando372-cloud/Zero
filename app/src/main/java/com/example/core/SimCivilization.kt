@@ -77,8 +77,8 @@ enum class WeaponType(
 object SimCivilization {
 
     val doctrines: List<CulturalDoctrine> = listOf(
-        CulturalDoctrine("ECOLOGY", "Ecología Sagrada", "+25% Biomasa y Genoma · -25% Polución y +8% Estab.", +10),
-        CulturalDoctrine("SCIENTIFIC", "Síntesis Científica", "+35% Cultura · +20% Energía Estelar y mejor intercambio", +6),
+        CulturalDoctrine("ECOLOGY", "Ecología Sagrada", "+25% Población · -25% Polución y +8% Estab.", +10),
+        CulturalDoctrine("SCIENTIFIC", "Síntesis Científica", "+35% Ciencia · +20% Energía y mejor intercambio", +6),
         CulturalDoctrine("MERCANTILE", "Gremio Estelar", "+28% ganancias de comercio · +12 relación diplomática", +15),
         CulturalDoctrine("EXPANSION", "Hegemonía Orbital", "+35% daño militar · Naves y estaciones más efectivas", -12),
         CulturalDoctrine("DEFENSE", "Bastión Planetario", "+2 Defensa Base · -35% daño de catástrofes e impactos", +2)
@@ -90,29 +90,29 @@ object SimCivilization {
             name = "Graneros Hidropónicos",
             category = BuildingCategory.TERRESTRIAL,
             minCivRank = 7,
-            baseBio = 12000.0,
-            baseCulture = 160.0,
-            baseEnergy = 0.0,
+            baseBio = 240.0, // Minerales unificados
+            baseCulture = 160.0, // Ciencia unificada
+            baseEnergy = 80.0,
             repeatableMax = 1,
-            effectText = "+45% Biomasa/era, +8% Estab. y reserva ante hambrunas."
+            effectText = "+45% Población/era, +8% Estab. y reserva ante hambrunas."
         ),
         CivBuildingDef(
             id = "bld_academy",
             name = "Academia y Ágora",
             category = BuildingCategory.TERRESTRIAL,
             minCivRank = 8,
-            baseBio = 22000.0,
+            baseBio = 480.0,
             baseCulture = 480.0,
-            baseEnergy = 0.0,
+            baseEnergy = 120.0,
             repeatableMax = 1,
-            effectText = "+45% Cultura/era y +10% Unidad Social."
+            effectText = "+45% Ciencia/era y +10% Unidad Social."
         ),
         CivBuildingDef(
             id = "bld_reactor",
             name = "Central Geotérmica Limpia",
             category = BuildingCategory.TERRESTRIAL,
             minCivRank = 9,
-            baseBio = 0.0,
+            baseBio = 600.0,
             baseCulture = 1800.0,
             baseEnergy = 0.0,
             repeatableMax = 1,
@@ -123,9 +123,9 @@ object SimCivilization {
             name = "Baterías Terrestres",
             category = BuildingCategory.TERRESTRIAL,
             minCivRank = 9,
-            baseBio = 40000.0,
+            baseBio = 900.0,
             baseCulture = 2600.0,
-            baseEnergy = 0.0,
+            baseEnergy = 150.0,
             repeatableMax = 3,
             effectText = "+2 Defensa Terrestre por batería (costo ×5 cada mejora)."
         ),
@@ -134,7 +134,7 @@ object SimCivilization {
             name = "Cúpula Escudo Planetaria",
             category = BuildingCategory.TERRESTRIAL,
             minCivRank = 10,
-            baseBio = 0.0,
+            baseBio = 1400.0,
             baseCulture = 9500.0,
             baseEnergy = 180.0,
             repeatableMax = 1,
@@ -149,7 +149,7 @@ object SimCivilization {
             baseCulture = 7500.0,
             baseEnergy = 140.0,
             repeatableMax = 6,
-            effectText = "Visible en órbita · +35% Cultura y +25% Energía (costo ×5)."
+            effectText = "Visible en órbita · +35% Ciencia y +25% Energía (costo ×5)."
         ),
         CivBuildingDef(
             id = "orb_defense",
@@ -188,9 +188,9 @@ object SimCivilization {
 
     fun buildingCount(world: WorldState, planet: PlanetData, def: CivBuildingDef): Int {
         return when (def.id) {
-            "orb_station" -> planet.orbitalStations
+            "orb_station" -> planet.realStationCount(world)
             "orb_defense" -> planet.orbitalDefense / 2
-            "orb_shipyard" -> planet.combatFleet / 2
+            "orb_shipyard" -> planet.realShipCount(world) / 2
             "orb_dyson" -> world.dysonSegments
             else -> planet.buildings.count { it == def.id }
         }
@@ -202,22 +202,20 @@ object SimCivilization {
         return Triple(def.baseBio * mult, def.baseCulture * mult, def.baseEnergy * mult)
     }
 
+    /** Devuelve costes unificados: (Minerales, Ciencia, Energía). */
     fun cityCost(planet: PlanetData): Triple<Double, Double, Double> {
         val n = planet.cities.size
         val mult = 5.0.pow(n.toDouble())
-        return Triple(2500.0 * mult, 120.0 * mult, if (planet.civRank >= 10) 40.0 * mult else 0.0)
+        return Triple(140.0 * mult, 120.0 * mult, if (planet.civRank >= 10) 40.0 * mult else 0.0)
     }
 
     fun adoptDoctrine(state: WorldState, planet: PlanetData, doctrineId: String): Pair<Boolean, String> {
-        if (planet.civRank < 6) return false to "Requiere despertar civilización (Etapa 6+)"
+        val gate = SimEligibility.canUseSocietyAction(planet, 6)
+        if (!gate.first) return false to gate.second
         val doc = doctrines.firstOrNull { it.id == doctrineId } ?: return false to "Doctrina no encontrada"
         if (planet.culturalDoctrine == doc.id) return false to "Ya sigues ${doc.name}"
         val switchCost = if (planet.culturalDoctrine.isEmpty()) 50.0 else 400.0 * 5.0.pow((planet.civRank - 6).coerceAtLeast(0).toDouble().coerceAtMost(3.0))
-        val availCul = maxOf(planet.culture, planet.sciencePoints)
-        if (availCul + 0.001 < switchCost) return false to "Necesitas ${SimFormat.compact(switchCost)} Cultura"
-        val nextCul = (availCul - switchCost).coerceAtLeast(0.0)
-        planet.culture = nextCul
-        planet.sciencePoints = nextCul
+        if (!planet.spendSocietyScience(switchCost)) return false to "Necesitas ${SimFormat.compact(switchCost)} Ciencia"
         planet.culturalDoctrine = doc.id
         if (doc.id == "ECOLOGY") {
             planet.stability = SimConstants.clampf(planet.stability + 8.0, 0.0, 100.0)
@@ -233,18 +231,16 @@ object SimCivilization {
     }
 
     fun foundCity(state: WorldState, planet: PlanetData): Pair<Boolean, String> {
-        if (planet.civRank < 6) return false to "Requiere civilización (Etapa 6+)"
+        val gate = SimEligibility.canUseSocietyAction(planet, 6)
+        if (!gate.first) return false to gate.second
         if (planet.cities.size >= 8) return false to "Máximo de 8 metrópolis activas alcanzado"
-        val (bioCost, culCost, eneCost) = cityCost(planet)
-        val availCul = maxOf(planet.culture, planet.sciencePoints)
-        if (planet.biomass + 0.001 < bioCost) return false to "Falta Biomasa (${SimFormat.compact(bioCost)})"
-        if (availCul + 0.001 < culCost) return false to "Falta Cultura (${SimFormat.compact(culCost)})"
+        val (minCost, sciCost, eneCost) = cityCost(planet)
+        if (planet.minerals + 0.001 < minCost) return false to "Faltan Minerales (${SimFormat.compact(minCost)})"
+        if (planet.societyScience + 0.001 < sciCost) return false to "Falta Ciencia (${SimFormat.compact(sciCost)})"
         if (planet.stellarEnergy + 0.001 < eneCost) return false to "Falta Energía (${SimFormat.compact(eneCost)})"
 
-        planet.biomass = (planet.biomass - bioCost).coerceAtLeast(0.0)
-        val nextCul = (availCul - culCost).coerceAtLeast(0.0)
-        planet.culture = nextCul
-        planet.sciencePoints = nextCul
+        planet.minerals = (planet.minerals - minCost).coerceAtLeast(0.0)
+        planet.spendSocietyScience(sciCost)
         planet.stellarEnergy = (planet.stellarEnergy - eneCost).coerceAtLeast(0.0)
 
         val cityNames = listOf("Aurelia", "Nova Terra", "Vértice", "Solaria", "Helios", "Caelum", "Éter", "Zenit")
@@ -267,20 +263,34 @@ object SimCivilization {
 
     fun constructBuilding(state: WorldState, planet: PlanetData, buildingId: String): Pair<Boolean, String> {
         val def = buildings.firstOrNull { it.id == buildingId } ?: return false to "Edificio no encontrado"
-        if (planet.civRank < def.minCivRank) return false to "Requiere Etapa ${SimEngine.stageLabel(def.minCivRank)}"
+        val gate = when (def.id) {
+            "orb_station" -> SimEligibility.canBuildSpaceStation(planet)
+            "orb_shipyard" -> {
+                val soc = SimEligibility.canUseSocietyAction(planet, def.minCivRank)
+                if (!soc.first) soc
+                else if (!SimFrontier.areStationsAndTransportsUnlocked(planet)) {
+                    false to "Desbloquea Estaciones y Transportes (Etapa 10+ o tech espacial)"
+                } else if (!SimEligibility.hasOrbitalShipyardAccess(state, planet, requireCapitalShipyard = false)) {
+                    false to "Requiere una Estación Orbital o Astillero Lunar previo"
+                } else {
+                    true to ""
+                }
+            }
+            "orb_dyson" -> SimEligibility.canBuildDyson(planet)
+            else -> SimEligibility.canUseSocietyAction(planet, def.minCivRank)
+        }
+        if (!gate.first) return false to gate.second
+
         val count = buildingCount(state, planet, def)
         if (count >= def.repeatableMax) return false to "Nivel máximo construido (${def.repeatableMax})"
 
-        val (bioCost, culCost, eneCost) = buildingCosts(state, planet, def)
-        val availCul = maxOf(planet.culture, planet.sciencePoints)
-        if (planet.biomass + 0.001 < bioCost) return false to "Falta Biomasa (${SimFormat.compact(bioCost)})"
-        if (availCul + 0.001 < culCost) return false to "Falta Cultura (${SimFormat.compact(culCost)})"
+        val (minCost, sciCost, eneCost) = buildingCosts(state, planet, def)
+        if (planet.minerals + 0.001 < minCost) return false to "Faltan Minerales (${SimFormat.compact(minCost)})"
+        if (planet.societyScience + 0.001 < sciCost) return false to "Falta Ciencia (${SimFormat.compact(sciCost)})"
         if (planet.stellarEnergy + 0.001 < eneCost) return false to "Falta Energía (${SimFormat.compact(eneCost)})"
 
-        planet.biomass = (planet.biomass - bioCost).coerceAtLeast(0.0)
-        val nextCul = (availCul - culCost).coerceAtLeast(0.0)
-        planet.culture = nextCul
-        planet.sciencePoints = nextCul
+        planet.minerals = (planet.minerals - minCost).coerceAtLeast(0.0)
+        planet.spendSocietyScience(sciCost)
         planet.stellarEnergy = (planet.stellarEnergy - eneCost).coerceAtLeast(0.0)
 
         when (def.id) {
@@ -306,14 +316,37 @@ object SimCivilization {
                 planet.groundDefense = (planet.groundDefense + 3).coerceAtMost(10)
             }
             "orb_station" -> {
-                planet.orbitalStations = (planet.orbitalStations + 1).coerceAtMost(8)
+                val stIdx = state.stations.count { it.ownerPlanetId == planet.id } + 1
+                state.stations.add(
+                    SpaceStation(
+                        id = "sta_bld_${planet.id}_${state.epoch}_$stIdx",
+                        name = "Estación Orbital-$stIdx",
+                        ownerPlanetId = planet.id,
+                        hostBodyId = planet.id,
+                        maxSlots = 4
+                    )
+                )
                 planet.satellites = (planet.satellites + 1).coerceAtMost(12)
+                SimMigration.syncPlanetAssetCounters(state, planet)
             }
             "orb_defense" -> {
                 planet.orbitalDefense = (planet.orbitalDefense + 2).coerceAtMost(10)
             }
             "orb_shipyard" -> {
-                planet.combatFleet = (planet.combatFleet + 2).coerceAtMost(24)
+                val stationWithoutYard = state.stations.firstOrNull {
+                    it.ownerPlanetId == planet.id &&
+                        !it.hasModule(StationModuleType.SHIPYARD) &&
+                        it.modules.size < it.maxSlots
+                }
+                stationWithoutYard?.modules?.add(StationModuleType.SHIPYARD.id)
+                val orbitFleet = state.fleets.firstOrNull {
+                    it.ownerPlanetId == planet.id && it.currentPlanetId == planet.id
+                } ?: SimMilitary.createFleet(state, planet, "Flota ${planet.name.take(8)}")
+                if (state.fleets.contains(orbitFleet)) {
+                    orbitFleet.corvettes += 2
+                    SimMilitary.recalcFleetStats(orbitFleet, refillToMax = true)
+                }
+                SimMigration.syncPlanetAssetCounters(state, planet)
             }
             "orb_dyson" -> {
                 val angered = SimFrontier.triggerDysonHostilityIfNeeded(state, planet)
@@ -341,13 +374,17 @@ object SimCivilization {
 
     fun contactNeighbor(state: WorldState, player: PlanetData, target: PlanetData): Pair<Boolean, String> {
         if (target.isPlayerControlled) return false to "Es un mundo propio"
+        val gate = SimEligibility.canContactNeighbor(player)
+        if (!gate.first) return false to gate.second
+        if (!SimEligibility.hasLivingSociety(target)) {
+            return false to "${target.name} carece de civilización activa para contactar"
+        }
         if (target.explorationStatus == ExplorationStatus.UNKNOWN.id &&
             !player.unlockedTechs.any { it.contains("radio", true) } &&
             player.civRank < 10
         ) {
             return false to "Sector sin explorar: envía una sonda física o investiga Radiofrecuencia primero"
         }
-        if (player.civRank < 7) return false to "Requiere Etapa Agrícola (7+) para señales tempranas"
         if (target.diplomacyState != "UNCONTACTED") return false to "Ya hay contacto activo"
         target.diplomacyState = "NEUTRAL"
         target.diplomaticRelation = when (target.aiPersonality) {
@@ -364,39 +401,40 @@ object SimCivilization {
     }
 
     fun tradeWithNeighbor(state: WorldState, player: PlanetData, target: PlanetData): Pair<Boolean, String> {
+        val gate = SimEligibility.canConductMutualDiplomacy(player, target)
+        if (!gate.first) return false to gate.second
         if (target.diplomacyState == "UNCONTACTED") return false to "Establece contacto primero"
         if (target.diplomacyState == "WAR") return false to "En guerra: imposible comerciar"
-        if (target.civRank < 6) return false to "${target.name} aún no tiene civilización comercial"
-        val bioTrade = 800.0 * 3.0.pow((player.civRank - 6).coerceAtLeast(0).toDouble().coerceAtMost(5.0))
-        if (player.biomass + 0.001 < bioTrade) return false to "Necesitas ${SimFormat.compact(bioTrade)} Biomasa"
-        player.biomass = (player.biomass - bioTrade).coerceAtLeast(0.0)
+        val minTrade = 120.0 * 2.2.pow((player.civRank - 6).coerceAtLeast(0).toDouble().coerceAtMost(5.0))
+        if (player.minerals + 0.001 < minTrade) return false to "Necesitas ${SimFormat.compact(minTrade)} Minerales"
+        player.minerals = (player.minerals - minTrade).coerceAtLeast(0.0)
         val docMult = if (player.culturalDoctrine == "MERCANTILE") 1.35 else 1.0
-        val culGain = (140.0 * 3.2.pow((player.civRank - 6).coerceAtLeast(0).toDouble().coerceAtMost(5.0))) * docMult
-        val nextCul = (maxOf(player.culture, player.sciencePoints) + culGain).coerceAtMost(1e12)
-        player.culture = nextCul
-        player.sciencePoints = nextCul
+        val sciGain = (140.0 * 3.2.pow((player.civRank - 6).coerceAtLeast(0).toDouble().coerceAtMost(5.0))) * docMult
+        player.addSocietyScience(sciGain)
         if (player.civRank >= 10) {
-            player.stellarEnergy = (player.stellarEnergy + culGain * 0.08).coerceAtMost(1e12)
+            player.stellarEnergy = (player.stellarEnergy + sciGain * 0.08).coerceAtMost(1e12)
         }
         target.diplomaticRelation = (target.diplomaticRelation + 10).coerceAtMost(100)
         state.activeStrikes.add(OrbitalStrike("tr_${state.epoch}_${target.id}", player.id, target.id, "TRADE", 2))
-        val msg = "Era ${state.epoch}: Ruta comercial con ${target.name} (+${SimFormat.compact(culGain)} Cul)"
+        val msg = "Era ${state.epoch}: Ruta comercial con ${target.name} (+${SimFormat.compact(sciGain)} Cie)"
         SimEngine.appendGlobalEvent(state, msg)
         return true to msg
     }
 
     fun exchangeTechWithNeighbor(state: WorldState, player: PlanetData, target: PlanetData): Pair<Boolean, String> {
+        val gate = SimEligibility.canConductMutualDiplomacy(player, target)
+        if (!gate.first) return false to gate.second
         if (target.diplomacyState == "UNCONTACTED") return false to "Establece contacto primero"
         if (target.diplomacyState == "WAR") return false to "Imposible intercambiar ciencia en guerra"
         if (target.diplomaticRelation < 55) return false to "Requiere relación ≥55 (actual ${target.diplomaticRelation})"
-        val availCul = maxOf(player.culture, player.sciencePoints)
-        val culCost = 450.0 * 3.5.pow((player.civRank - 6).coerceAtLeast(0).toDouble().coerceAtMost(5.0))
-        if (availCul + 0.001 < culCost) return false to "Requiere ${SimFormat.compact(culCost)} Cultura"
+        val sciCost = 450.0 * 3.5.pow((player.civRank - 6).coerceAtLeast(0).toDouble().coerceAtMost(5.0))
+        if (player.societyScience + 0.001 < sciCost) return false to "Requiere ${SimFormat.compact(sciCost)} Ciencia"
 
-        val missingTech = target.unlockedTechs.firstOrNull { !player.unlockedTechs.contains(it) }
-        val nextCul = (availCul - culCost).coerceAtLeast(0.0)
-        player.culture = nextCul
-        player.sciencePoints = nextCul
+        val missingTech = target.unlockedTechs.firstOrNull { id ->
+            !player.unlockedTechs.contains(id) &&
+                (SimTechTree.getById(id)?.let { SimEligibility.canResearchNode(player, it).first } ?: false)
+        }
+        player.spendSocietyScience(sciCost)
         target.diplomaticRelation = (target.diplomaticRelation + 8).coerceAtMost(100)
         return if (missingTech != null) {
             player.unlockedTechs.add(missingTech)
@@ -415,6 +453,8 @@ object SimCivilization {
     }
 
     fun formAlliance(state: WorldState, player: PlanetData, target: PlanetData): Pair<Boolean, String> {
+        val gate = SimEligibility.canConductMutualDiplomacy(player, target)
+        if (!gate.first) return false to gate.second
         if (target.diplomacyState == "UNCONTACTED") return false to "Establece contacto primero"
         if (target.diplomacyState == "ALLIED") return false to "Ya son aliados"
         if (target.diplomaticRelation < 70) return false to "Necesitas relación ≥70 para alianza (comercia primero)"
@@ -426,6 +466,11 @@ object SimCivilization {
 
     fun declareWar(state: WorldState, target: PlanetData): Pair<Boolean, String> {
         if (target.isPlayerControlled) return false to "Ya controlas este planeta"
+        val player = state.planets.firstOrNull { it.isPlayerControlled }
+            ?: return false to "No hay mundo del jugador activo"
+        val gate = SimEligibility.canUseSocietyAction(player, 7)
+        if (!gate.first) return false to gate.second
+        if (!SimEligibility.hasLivingSociety(target)) return false to "${target.name} no posee sociedad activa"
         target.diplomacyState = "WAR"
         target.diplomaticRelation = (target.diplomaticRelation - 40).coerceAtLeast(0)
         val msg = "Era ${state.epoch}: ¡Estado de GUERRA contra ${target.name}!"
@@ -440,20 +485,22 @@ object SimCivilization {
         weapon: WeaponType
     ): Pair<Boolean, String> {
         if (target.isPlayerControlled) return false to "No puedes atacar un mundo propio"
+        val gate = SimEligibility.canLaunchWeapon(player)
+        if (!gate.first) return false to gate.second
         if (player.civRank < weapon.minCivRank) return false to "Requiere Etapa ${SimEngine.stageLabel(weapon.minCivRank)}"
         if (player.attackCooldown > 0) return false to "Recargando arsenal (${player.attackCooldown} eras)"
-        if (player.combatFleet < weapon.fleetRequired) return false to "Requiere ${weapon.fleetRequired} naves de combate"
+        val realFleetShips = state.fleets.filter { it.ownerPlanetId == player.id }.sumOf { it.totalShips }
+        if (weapon.fleetRequired > 0 && realFleetShips < weapon.fleetRequired) {
+            return false to "Requiere ${weapon.fleetRequired} naves de combate reales"
+        }
 
-        val availCul = maxOf(player.culture, player.sciencePoints)
         val expScale = 2.6.pow((player.civRank - 9).coerceAtLeast(0).toDouble().coerceAtMost(3.0))
-        val culCost = weapon.cultureCost * expScale
+        val sciCost = weapon.cultureCost * expScale
         val eneCost = weapon.energyCost * expScale
-        if (availCul + 0.001 < culCost) return false to "Falta Cultura (${SimFormat.compact(culCost)})"
+        if (player.societyScience + 0.001 < sciCost) return false to "Falta Ciencia (${SimFormat.compact(sciCost)})"
         if (player.stellarEnergy + 0.001 < eneCost) return false to "Falta Energía (${SimFormat.compact(eneCost)})"
 
-        val nextCul = (availCul - culCost).coerceAtLeast(0.0)
-        player.culture = nextCul
-        player.sciencePoints = nextCul
+        player.spendSocietyScience(sciCost)
         player.stellarEnergy = (player.stellarEnergy - eneCost).coerceAtLeast(0.0)
         player.attackCooldown = 3
         target.diplomacyState = "WAR"
@@ -483,8 +530,9 @@ object SimCivilization {
                 resultMsg = "Meteorito cinético golpea ${target.name} (cráter y -${dmg.toInt()}% Estab.)"
             }
             WeaponType.FLEET_RAID -> {
-                val enemyPower = target.orbitalDefense * 2.5 + target.groundDefense * 2.0 + target.combatFleet
-                val playerPower = player.combatFleet * 3.0 * docAttackMult
+                val enemyShips = state.fleets.filter { it.ownerPlanetId == target.id }.sumOf { it.totalShips }
+                val enemyPower = target.orbitalDefense * 2.5 + target.groundDefense * 2.0 + enemyShips
+                val playerPower = realFleetShips * 3.0 * docAttackMult
                 if (playerPower >= enemyPower || target.stability < 35.0) {
                     target.isPlayerControlled = true
                     target.diplomacyState = "ALLIED"
@@ -492,8 +540,8 @@ object SimCivilization {
                     target.addTrait("Mundo Conquistado")
                     resultMsg = "¡Victoria naval! Tu flota conquista ${target.name}"
                 } else {
-                    player.combatFleet = (player.combatFleet - 1).coerceAtLeast(0)
-                    target.combatFleet = (target.combatFleet - 2).coerceAtLeast(0)
+                    destroyShipsFromPlanetFleets(state, player, 1)
+                    destroyShipsFromPlanetFleets(state, target, 2)
                     target.stability = (target.stability - 22.0).coerceAtLeast(0.0)
                     resultMsg = "Asalto intenso en ${target.name}: 1 nave perdida, defensa dañada"
                 }
@@ -502,11 +550,22 @@ object SimCivilization {
                 target.stability = (target.stability - 58.0 * defenseMitigation).coerceAtLeast(0.0)
                 target.pollution = (target.pollution + 42.0).coerceAtMost(100.0)
                 target.radiation = (target.radiation + 38.0).coerceAtMost(100.0)
-                target.civRank = (target.civRank - 3).coerceAtLeast(1)
+                target.species.forEach { sp ->
+                    if (!sp.extinct) {
+                        sp.population = (sp.population * 0.25)
+                        if (sp.population < SimConstants.EXTINCTION_THRESHOLD) {
+                            sp.population = 0.0
+                            sp.extinct = true
+                        }
+                    }
+                }
+                if (target.civRank > 1) {
+                    target.civRank = (target.civRank - 3).coerceAtLeast(1)
+                    target.civStage = SimEngine.stageLabel(target.civRank)
+                }
                 target.cities.clear()
                 target.craters.add(CraterMark("war_wmd_${state.epoch}", 0.4, 0.1, 0.28, 0))
-                // Penalización diplomática con otros vecinos
-                state.planets.filter { !it.isPlayerControlled && it.id != target.id }.forEach { other ->
+                state.planets.filter { !it.isPlayerControlled && it.id != target.id && SimEligibility.hasLivingSociety(it) }.forEach { other ->
                     other.diplomaticRelation = (other.diplomaticRelation - 28).coerceAtLeast(0)
                 }
                 resultMsg = "¡ADM detonada en ${target.name}! Civilización devastada"
@@ -517,6 +576,27 @@ object SimCivilization {
         return true to resultMsg
     }
 
+    private fun destroyShipsFromPlanetFleets(state: WorldState, owner: PlanetData, count: Int) {
+        var left = count
+        for (flt in state.fleets.filter { it.ownerPlanetId == owner.id }) {
+            while (left > 0 && flt.totalShips > 0) {
+                when {
+                    flt.corvettes > 0 -> flt.corvettes -= 1
+                    flt.collectors > 0 -> flt.collectors -= 1
+                    flt.destroyers > 0 -> flt.destroyers -= 1
+                    flt.cruisers > 0 -> flt.cruisers -= 1
+                    flt.battleships > 0 -> flt.battleships -= 1
+                    flt.colossals > 0 -> flt.colossals -= 1
+                }
+                left -= 1
+            }
+            SimMilitary.recalcFleetStats(flt, refillToMax = false)
+            if (left <= 0) break
+        }
+        state.fleets.removeAll { it.ownerPlanetId == owner.id && (it.totalShips + it.transports) <= 0 }
+        SimMigration.syncPlanetAssetCounters(state, owner)
+    }
+
     fun dispatchFleetOrder(
         state: WorldState,
         origin: PlanetData,
@@ -524,17 +604,17 @@ object SimCivilization {
         mission: String
     ): Pair<Boolean, String> {
         if (origin.id == target.id) return false to "Elige un planeta distinto"
+        val gate = SimEligibility.canDispatchInterstellar(origin)
+        if (!gate.first) return false to gate.second
         if (SimBiomeProfiles.phaseOf(origin) != GamePhase.GALACTIC && origin.systemId != target.systemId) {
             return false to "Requiere Acto III · Cosmos (Motor Interestelar)"
         }
+        val realShips = state.fleets.filter { it.ownerPlanetId == origin.id }.sumOf { it.totalShips }
         val fleetsNeeded = if (mission == "ATTACK" || mission == "VASSALIZE") 1 else 0
-        if (origin.combatFleet < fleetsNeeded) return false to "Construye al menos 1 nave de combate primero"
+        if (realShips < fleetsNeeded) return false to "Construye al menos 1 nave de combate real primero"
         val interSystem = origin.systemId != target.systemId
         val travelTicks = if (interSystem) 8 else 3
-        val power = origin.combatFleet.coerceAtLeast(1)
-        if (fleetsNeeded > 0 && mission == "ATTACK") {
-            origin.combatFleet = (origin.combatFleet - 1).coerceAtLeast(0)
-        }
+        val power = realShips.coerceAtLeast(1)
         state.fleetOrders.add(
             FleetOrder(
                 id = "flt_${state.epoch}_${state.fleetOrders.size + 1}",
@@ -562,9 +642,13 @@ object SimCivilization {
     fun demandVassalage(state: WorldState, player: PlanetData, target: PlanetData): Pair<Boolean, String> {
         if (target.isPlayerControlled) return false to "Ya controlas este mundo"
         if (target.vassalOfPlanetId == player.id) return false to "${target.name} ya es tu vasallo"
-        if (player.civRank < 10) return false to "Requiere Etapa 10+ (Kardashev I–II)"
-        val myPower = player.combatFleet * 3.0 + player.orbitalDefense * 1.8 + player.civRank * 2.0
-        val theirPower = target.combatFleet * 2.5 + target.orbitalDefense * 2.0 + target.groundDefense * 1.5 + target.civRank * 1.6
+        val gate = SimEligibility.canDispatchInterstellar(player)
+        if (!gate.first) return false to gate.second
+        if (!SimEligibility.hasLivingSociety(target)) return false to "${target.name} carece de sociedad activa"
+        val playerShips = state.fleets.filter { it.ownerPlanetId == player.id }.sumOf { it.totalShips }
+        val targetShips = state.fleets.filter { it.ownerPlanetId == target.id }.sumOf { it.totalShips }
+        val myPower = playerShips * 3.0 + player.orbitalDefense * 1.8 + player.civRank * 2.0
+        val theirPower = targetShips * 2.5 + target.orbitalDefense * 2.0 + target.groundDefense * 1.5 + target.civRank * 1.6
         if (myPower >= theirPower * 1.15 || (target.diplomaticRelation >= 78 && player.civRank > target.civRank)) {
             target.vassalOfPlanetId = player.id
             target.diplomacyState = "ALLIED"
@@ -724,7 +808,7 @@ object SimCivilization {
      * usa exactamente las mismas reglas, costos e investigación por turnos que un jugador manual.
      */
     fun stepAutoGovernor(state: WorldState, planet: PlanetData) {
-        if (!planet.autoManage || !planet.isPlayerControlled) return
+        if (!planet.autoManage || !planet.isPlayerControlled || !SimEligibility.hasLivingSociety(planet)) return
         // Estabilización suave cuando la estabilidad decae
         if (planet.stability < 48.0 && planet.energy >= 20.0) {
             planet.spendUnifiedEnergy(12.0)
@@ -740,27 +824,25 @@ object SimCivilization {
                 SimTechTree.startResearch(state, planet, candidate.id)
             }
         }
-        // Producción automática moderada de naves en el Acto III
-        if (planet.civRank >= 10 && planet.combatFleet < 12 && planet.energy >= 120.0 && state.epoch % 18 == 0) {
-            planet.spendUnifiedEnergy(95.0)
-            planet.combatFleet = (planet.combatFleet + 1).coerceAtMost(24)
-            SimEngine.appendPlanetEvent(planet, "Era ${state.epoch}: Gobernador construye 1 nave de flota en ${planet.name}.")
+        // Producción automática con exactamente las mismas reglas y costes que el jugador
+        if (planet.realShipCount(state) < 12 && epochMatches(state.epoch, 18) && SimEligibility.canBuildShip(state, planet, ShipClass.CORVETTE).first) {
+            SimMilitary.buildShips(state, planet, ShipClass.CORVETTE, 1)
         }
     }
 
+    private fun epochMatches(epoch: Int, step: Int): Boolean = epoch > 0 && epoch % step == 0
+
     /**
-     * Simula progreso simétrico y pausado de TODAS las IAs (iniciando desde núcleo estéril),
-     * órdenes de flotas interestelares, tributos de vasallaje, guerras y riesgo real de colapso.
+     * Simula progreso simétrico y pausado de TODAS las IAs bajo las mismas reglas de población,
+     * elegibilidad, costes e investigación que el jugador.
      */
     fun stepAiNeighbors(state: WorldState, playerPlanet: PlanetData, epoch: Int) {
-        // Actualizar estelas de ataques locales
         for (i in state.activeStrikes.indices.reversed()) {
             state.activeStrikes[i].ticksLeft -= 1
             if (state.activeStrikes[i].ticksLeft <= 0) state.activeStrikes.removeAt(i)
         }
         if (playerPlanet.attackCooldown > 0) playerPlanet.attackCooldown--
 
-        // Resolver órdenes de flota interestelar en tránsito
         for (i in state.fleetOrders.indices.reversed()) {
             val order = state.fleetOrders[i]
             order.ticksLeft -= 1
@@ -768,7 +850,7 @@ object SimCivilization {
                 state.fleetOrders.removeAt(i)
                 val origin = state.planets.firstOrNull { it.id == order.fromPlanetId }
                 val target = state.planets.firstOrNull { it.id == order.toPlanetId }
-                if (origin != null && target != null) {
+                if (origin != null && target != null && SimEligibility.hasLivingSociety(origin)) {
                     when (order.mission) {
                         "TRADE" -> {
                             val bonus = 240.0 + target.civRank * 180.0
@@ -790,18 +872,19 @@ object SimCivilization {
                         }
                         "VASSALIZE" -> demandVassalage(state, origin, target)
                         "ATTACK" -> {
-                            val defPower = target.orbitalDefense * 2.2 + target.groundDefense * 1.8 + target.combatFleet * 1.4
+                            val targetShips = state.fleets.filter { it.ownerPlanetId == target.id }.sumOf { it.totalShips }
+                            val defPower = target.orbitalDefense * 2.2 + target.groundDefense * 1.8 + targetShips * 1.4
                             val atkPower = order.fleetPower * 2.8
                             if (atkPower >= defPower || target.stability < 32.0) {
                                 target.isPlayerControlled = origin.isPlayerControlled
-                                target.autoManage = origin.isPlayerControlled
+                                target.autoManage = origin.isPlayerControlled && SimEligibility.hasLivingSociety(target)
                                 target.vassalOfPlanetId = ""
                                 target.diplomacyState = "ALLIED"
                                 target.addTrait("Conquistado por ${origin.name}")
                                 SimEngine.appendGlobalEvent(state, "Era $epoch: ¡${origin.name} conquista ${target.name}!")
                             } else {
                                 target.stability = (target.stability - 18.0).coerceAtLeast(0.0)
-                                target.combatFleet = (target.combatFleet - 1).coerceAtLeast(0)
+                                destroyShipsFromPlanetFleets(state, target, 1)
                                 SimEngine.appendGlobalEvent(state, "Era $epoch: Asalto de ${origin.name} repelido en ${target.name}.")
                             }
                         }
@@ -810,11 +893,11 @@ object SimCivilization {
             }
         }
 
-        // Tributo de vasallos
+        // Tributo de vasallos (solo si ambos están vivos)
         for (p in state.planets) {
-            if (p.vassalOfPlanetId.isNotBlank() && p.civRank >= 6) {
+            if (p.vassalOfPlanetId.isNotBlank() && SimEligibility.hasLivingSociety(p)) {
                 val overlord = state.planets.firstOrNull { it.id == p.vassalOfPlanetId }
-                if (overlord != null) {
+                if (overlord != null && SimEligibility.hasLivingSociety(overlord)) {
                     val tribute = 12.0 + p.civRank * 4.0
                     overlord.addUnifiedScience(tribute)
                     if (p.stability < 28.0 && epoch % 15 == 0) {
@@ -826,23 +909,34 @@ object SimCivilization {
             }
         }
 
-        val playerSpaceReady = playerPlanet.civRank >= 8 || playerPlanet.orbitalStations > 0
+        val playerSpaceReady = SimEligibility.hasLivingSociety(playerPlanet) &&
+            (playerPlanet.civRank >= 8 || state.stations.any { it.ownerPlanetId == playerPlanet.id })
+        val aiStarDefault = state.stars.firstOrNull()
+
         for (ai in state.planets) {
             if (ai.isPlayerControlled) continue
 
-            // Energía simétrica en Fase 1
-            ai.planetaryEnergy += ai.planetaryEnergyPerEra * 0.85
-
-            // Avanzar proyecto activo por turnos (misma regla que el jugador)
-            val completedMsg = SimTechTree.stepActiveResearch(state, ai)
-            if (completedMsg != null && ai.planetFormed && ai.civRank == 0) {
-                ai.lifeSeeded = true
-                ai.civRank = 1
-                ai.peakCivRank = 1
-                ai.civStage = SimEngine.stageLabel(1)
+            val extinctBio = ai.peakCivRank >= 1 && !SimPopulation.hasLivingBio(ai)
+            val extinctSoc = ai.civRank >= 6 && !SimEligibility.hasLivingSociety(ai)
+            if (extinctBio || extinctSoc) {
+                continue
             }
 
-            // FASE 1: IA inicia su arquetipo con costo real y turnos (sin hacer trampa)
+            val habEcon = SimPopulation.economyHabitabilityMult(ai)
+            // Energía planetaria simétrica modulada por habitabilidad
+            ai.planetaryEnergy += ai.planetaryEnergyPerEra * 0.85 * habEcon
+
+            // Avanzar proyecto activo por turnos (exactamente +1/era como el jugador)
+            SimTechTree.stepActiveResearch(state, ai)
+
+            // Sembrar vida inicial SOLO en núcleos genuinamente nuevos y estériles ya preparados
+            if (ai.civRank == 0 && ai.peakCivRank == 0 && !ai.lifeSeeded && ai.planetFormed &&
+                SimBiomeProfiles.isBiomeReadyForLife(ai)
+            ) {
+                SimEngine.seedLifeOnPlanet(state, ai)
+            }
+
+            // FASE 1: IA inicia su arquetipo con costo real y turnos
             if (!ai.planetFormed && ai.activeResearchId.isBlank() && epoch >= 6 && epoch % 5 == 0) {
                 val formChoice = when (ai.aiPersonality) {
                     "WARLIKE" -> "form_volcanic"
@@ -855,56 +949,48 @@ object SimCivilization {
                 continue
             }
 
-            if (ai.civRank <= 0) continue
+            val hasLivingBio = SimPopulation.hasLivingBio(ai)
+            val hasLivingSoc = SimEligibility.hasLivingSociety(ai)
 
-            // FASE 2 y 3: IA progresa limpiamente por SU propio árbol único (Planeta → Linaje → Biología → Civilización)
+            // FASE 2 y 3: IA elige investigación únicamente cuando puede pagarla (sin inyección gratuita)
             if (ai.activeResearchId.isBlank()) {
-                val aiStar = state.stars.firstOrNull { it.id == ai.starId } ?: state.stars.firstOrNull()
+                val aiStar = state.stars.firstOrNull { it.id == ai.starId } ?: aiStarDefault
                 val orderedPhases = when {
-                    ai.civRank == 0 -> listOf(ProgressionPhase.PLANETARY_FORCES)
-                    ai.lifeBranchId.isBlank() || ai.civRank < 6 -> listOf(ProgressionPhase.BIOLOGY, ProgressionPhase.PLANETARY_FORCES)
+                    !hasLivingBio || ai.civRank == 0 -> listOf(ProgressionPhase.PLANETARY_FORCES)
+                    ai.lifeBranchId.isBlank() || !hasLivingSoc -> listOf(ProgressionPhase.BIOLOGY, ProgressionPhase.PLANETARY_FORCES)
                     else -> listOf(ProgressionPhase.SOCIETY, ProgressionPhase.BIOLOGY)
                 }
                 val candidate = orderedPhases.asSequence()
                     .flatMap { SimTechTree.visibleNodesFor(ai, it, aiStar).asSequence() }
-                    .filter { !ai.unlockedTechs.contains(it.id) }
-                    .filter { it.minCivRank <= ai.civRank && it.prereqIds.all { p -> ai.unlockedTechs.contains(p) } }
                     .firstOrNull { SimTechTree.canPurchase(ai, it) }
-                    ?: orderedPhases.asSequence()
-                        .flatMap { SimTechTree.visibleNodesFor(ai, it, aiStar).asSequence() }
-                        .filter { !ai.unlockedTechs.contains(it.id) }
-                        .firstOrNull { it.minCivRank <= ai.civRank && it.prereqIds.all { p -> ai.unlockedTechs.contains(p) } }
 
                 if (candidate != null) {
-                    val eCost = SimTechTree.unifiedEnergyCost(candidate)
-                    val bCost = SimTechTree.unifiedBiomassCost(candidate)
-                    val sCost = SimTechTree.unifiedScienceCost(candidate)
-                    if (ai.energy < eCost) ai.planetaryEnergy += (eCost - ai.energy)
-                    if (ai.biomass < bCost) ai.biomass += (bCost - ai.biomass)
-                    if (ai.science < sCost) {
-                        ai.genome += (sCost - ai.science) * 0.5
-                        ai.culture += (sCost - ai.science) * 0.5
-                    }
                     SimTechTree.startResearch(state, ai, candidate.id)
                 }
             }
 
-            // Acumulación competitiva de recursos para la IA
+            if (!hasLivingBio || ai.civRank <= 0) continue
+
+            // Acumulación económica real modulada por habitabilidad y tipo de población
             val docSpeed = when (ai.aiPersonality) {
                 "SCIENTIFIC" -> 1.30
                 "WARLIKE" -> 1.12
                 "PACIFIST" -> 1.20
                 else -> 1.15
             }
-            ai.biomass += (6.5 + ai.civRank * 8.0) * docSpeed
-            ai.genome += (3.0 + ai.civRank * 3.8) * docSpeed
-            if (ai.civRank >= 6) {
-                ai.culture += (10.0 + (ai.civRank - 5) * 12.0) * docSpeed
-                ai.sciencePoints = ai.culture
+            ai.biomass += (6.5 + ai.civRank * 8.0) * docSpeed * habEcon
+            if (ai.civRank >= 3) {
+                ai.genome += (3.0 + ai.civRank * 3.8) * docSpeed * habEcon
+            }
+            if (hasLivingSoc) {
+                ai.addSocietyScience((10.0 + (ai.civRank - 5) * 12.0) * docSpeed * habEcon)
+                if (SimFrontier.isMineralsUnlocked(ai)) {
+                    ai.minerals += (4.0 + (ai.civRank - 5) * 6.0) * docSpeed * habEcon
+                }
             }
 
-            // Desgaste realista por personalidad belicosa / sobreextensión (pueden colapsar)
-            if (ai.aiPersonality == "WARLIKE" && ai.civRank >= 7 && epoch % 18 == 0) {
+            // Desgaste realista por personalidad belicosa
+            if (hasLivingSoc && ai.aiPersonality == "WARLIKE" && ai.civRank >= 7 && epoch % 18 == 0) {
                 ai.stability = (ai.stability - 4.0).coerceAtLeast(10.0)
             } else if (ai.aiPersonality == "PACIFIST" && epoch % 18 == 0) {
                 ai.stability = (ai.stability + 2.5).coerceAtMost(96.0)
@@ -921,46 +1007,27 @@ object SimCivilization {
                 continue
             }
 
-            // Avance tipo gran estrategia acorde a la etapa (más lento en Civilización)
-            val basePace = if (ai.civRank >= 6) 54 else 24
-            val paceModulo = when (ai.aiPersonality) {
-                "SCIENTIFIC" -> basePace - 6
-                "EXPANSIVE" -> basePace - 2
-                "WARLIKE" -> basePace + 2
-                else -> basePace
-            }.coerceAtLeast(18)
-            val bioThreshold = 25.0 + ai.civRank * 22.0
-            if (ai.civRank < 12 && epoch > 0 && epoch % paceModulo == 0 && ai.biomass >= bioThreshold && ai.stability >= 36.0) {
-                ai.biomass -= bioThreshold * 0.45
-                ai.civRank = (ai.civRank + 1).coerceAtMost(12)
-                ai.peakCivRank = maxOf(ai.peakCivRank, ai.civRank)
-                ai.civStage = SimEngine.stageLabel(ai.civRank)
-                if (ai.systemId == state.activeSystemId) {
-                    SimEngine.appendGlobalEvent(state, "Era $epoch: ¡La civilización de ${ai.name} avanza a ${ai.civStage}!")
+            // Ascenso de etapa simétrico mediante hitos reales (sin atajos ni contadores fantasma)
+            if (ai.civRank in 1..11) {
+                val ms = (state.stars.firstOrNull { it.id == ai.starId } ?: aiStarDefault)?.let {
+                    SimEngine.milestoneForNextStage(it, ai)
                 }
-                if (ai.civRank >= 6) {
-                    SimEngine.ensureRegionsInitialized(ai)
-                    ai.regions.firstOrNull { !it.unified }?.let { it.unified = true; it.ownerId = ai.id }
-                    if (ai.cities.size < 4) {
-                        val lon = ((ai.cities.size * 1.45 + 0.5) % (Math.PI * 2.0)) - Math.PI
-                        val lat = ((ai.cities.size % 2) * 0.45 - 0.22)
-                        ai.cities.add(CityData("ai_c_${ai.id}_${ai.cities.size}", "Bastión ${ai.cities.size + 1}", lon, lat, 1 + ai.civRank / 4))
-                    }
-                }
-                if (ai.civRank >= 9) {
-                    ai.groundDefense = (ai.groundDefense + (if (ai.aiPersonality == "WARLIKE") 2 else 1)).coerceAtMost(6)
-                }
-                if (ai.civRank >= 10) {
-                    SimEngine.ensureMoonColonySlots(ai)
-                    ai.orbitalStations = (ai.orbitalStations + 1).coerceAtMost(3)
-                    ai.orbitalDefense = (ai.orbitalDefense + 1).coerceAtMost(6)
-                    ai.combatFleet = (ai.combatFleet + (if (ai.aiPersonality == "WARLIKE") 2 else 1)).coerceAtMost(10)
+                if (ms?.canAscend == true) {
+                    SimEngine.ascendStageByMilestone(state, ai)
                 }
             }
 
-            // Primer contacto automático en el mismo sistema cuando ambos maduran
-            if (ai.systemId == playerPlanet.systemId && ai.diplomacyState == "UNCONTACTED" &&
-                playerSpaceReady && ai.civRank >= 6 && epoch % 8 == 0
+            // Expansión urbana usando exactamente las mismas reglas y costes del jugador
+            if (hasLivingSoc && ai.cities.size < 4 && epoch % 20 == 0) {
+                foundCity(state, ai)
+            }
+
+            // Primer contacto automático únicamente cuando ambos tienen sociedad viva
+            if (ai.systemId == playerPlanet.systemId &&
+                ai.diplomacyState == "UNCONTACTED" &&
+                playerSpaceReady &&
+                hasLivingSoc &&
+                epoch % 8 == 0
             ) {
                 contactNeighbor(state, playerPlanet, ai)
             }
@@ -970,8 +1037,12 @@ object SimCivilization {
                 ai.threatScore = (ai.threatScore - 2.0).coerceAtLeast(0.0)
             }
 
-            // Personalidad equilibrada: forma coaliciones contra agresores de alta infamia y ataca si detecta debilidad
-            val highestThreat = state.planets.filter { it.id != ai.id }.maxByOrNull { it.threatScore }
+            if (!hasLivingSoc) continue
+
+            // Coaliciones y guerra oportunista solo con sociedad viva
+            val highestThreat = state.planets
+                .filter { it.id != ai.id && SimEligibility.hasLivingSociety(it) }
+                .maxByOrNull { it.threatScore }
             if (highestThreat != null && highestThreat.threatScore >= 35.0 && ai.civRank >= 7) {
                 if (ai.coalitionTargetId != highestThreat.id) {
                     ai.coalitionTargetId = highestThreat.id
@@ -981,7 +1052,7 @@ object SimCivilization {
                     ai.diplomacyState = "WAR"
                     SimEngine.appendGlobalEvent(state, "Era $epoch: ¡Coalición declara la guerra a ${highestThreat.name}!")
                 }
-            } else if (ai.diplomacyState == "NEUTRAL" && ai.civRank >= 9 && epoch % 20 == 0) {
+            } else if (ai.diplomacyState == "NEUTRAL" && ai.civRank >= 9 && epoch % 20 == 0 && SimEligibility.hasLivingSociety(playerPlanet)) {
                 val playerFleetPow = state.fleets.filter { it.isPlayerControlled }.sumOf { it.fleetPowerScore }
                 val aiFleetPow = state.fleets.filter { it.ownerPlanetId == ai.id }.sumOf { it.fleetPowerScore }
                 val opportunisticWar = ai.aiPersonality == "WARLIKE" && ai.diplomaticRelation <= 32 ||
@@ -992,17 +1063,15 @@ object SimCivilization {
                 }
             }
 
-            // Fortificación autónoma de lunas cuando la IA está amenazada o en guerra
+            // Fortificación autónoma de lunas cuando la IA tiene sociedad viva y era espacial
             if (ai.civRank >= 10 && epoch % 14 == 0) {
                 ai.moonColonies.firstOrNull { !it.destroyed && it.defenseBatteries < 3 }?.let { moon ->
-                    if (ai.energy >= 120.0 && ai.biomass >= 80.0) {
-                        SimMilitary.fortifyMoon(ai, moon.moonIndex)
-                    }
+                    SimMilitary.fortifyMoon(ai, moon.moonIndex)
                 }
             }
 
             // Represalia militar equilibrada
-            if (ai.diplomacyState == "WAR" && ai.civRank >= 9 && epoch % 12 == 0) {
+            if (ai.diplomacyState == "WAR" && ai.civRank >= 9 && epoch % 12 == 0 && SimEligibility.hasLivingSociety(playerPlanet)) {
                 val playerDef = (1.0 - (playerPlanet.orbitalDefense * 0.08 + playerPlanet.groundDefense * 0.05)).coerceIn(0.30, 1.0)
                 val strikeKind = if (ai.civRank >= 10 && epoch % 24 == 0) "METEOR" else "MISSILE"
                 state.activeStrikes.add(OrbitalStrike("ai_atk_${epoch}_${ai.id}", ai.id, playerPlanet.id, strikeKind, 3))

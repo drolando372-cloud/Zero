@@ -31,6 +31,42 @@ import kotlin.math.abs
 
 class SimEngineTest {
 
+    private fun promoteTestSociety(
+        world: WorldState,
+        planet: com.example.core.PlanetData,
+        rank: Int,
+        withShipyard: Boolean = false
+    ) {
+        if (!planet.planetFormed || planet.exoplanetType == ExoplanetPreset.STERILE.id) {
+            planet.planetFormed = true
+            planet.exoplanetType = ExoplanetPreset.ROCKY.id
+        }
+        planet.atmosphere = maxOf(planet.atmosphere, 0.85)
+        planet.waterResources = maxOf(planet.waterResources, 45.0)
+        if (planet.species.none { !it.extinct }) {
+            SimEngine.seedLifeOnPlanet(world, planet)
+        }
+        planet.civRank = rank
+        planet.peakCivRank = maxOf(planet.peakCivRank, rank)
+        planet.civStage = SimEngine.stageLabel(rank)
+        if (rank >= 6) {
+            com.example.core.SimPopulation.awakenSapientSpecies(planet, world.epoch)
+        }
+        if (withShipyard && world.stations.none { it.ownerPlanetId == planet.id && it.hasModule(com.example.core.StationModuleType.SHIPYARD) }) {
+            world.stations.add(
+                com.example.core.SpaceStation(
+                    id = "sta_test_${planet.id}_${world.stations.size + 1}",
+                    name = "Astillero ${planet.name}",
+                    ownerPlanetId = planet.id,
+                    hostBodyId = planet.id,
+                    modules = mutableListOf(com.example.core.StationModuleType.SHIPYARD.id),
+                    maxSlots = 4
+                )
+            )
+            com.example.core.SimMigration.syncPlanetAssetCounters(world, planet)
+        }
+    }
+
     @Test
     fun phase1SuitePassesAllAcceptanceCriteria() {
         val report = SimTestRunner.runPhase1Suite()
@@ -45,7 +81,8 @@ class SimEngineTest {
         val world = SimEngine.createGenesisWorld(StarPreset.RED, ExoplanetPreset.ICE, 0.72, false)
         assertTrue("La estrella elegida debe quedar fija", world.starLocked)
         val planet = world.planets[0]
-        assertEquals("El primer mundo debe iniciar estéril", 0, planet.civRank)
+        assertTrue("El mundo elegido debe iniciar formado", planet.planetFormed)
+        assertTrue("El mundo inicial debe arrancar en etapa temprana (0..2)", planet.civRank in 0..2)
         assertTrue("Debe incluir rasgo de estrella", planet.activeTraits.contains("Bajo Luz Roja"))
         assertTrue("Debe incluir rasgo de planeta", planet.activeTraits.contains("Bóveda Glacial"))
 
@@ -106,17 +143,16 @@ class SimEngineTest {
     fun collapseFromPollutionOrUnityIsLoggedWithCause() {
         val world = SimEngine.createGenesisWorld(StarPreset.YELLOW, ExoplanetPreset.ROCKY, 1.0, false)
         val planet = world.planets[0]
-        SimEngine.seedLifeOnPlanet(world, planet)
-        planet.civRank = 9
-        planet.peakCivRank = 9
-        planet.civStage = "Industrial"
+        promoteTestSociety(world, planet, 9)
+        planet.stability = 12.0
         planet.pollution = 95.0
+        planet.dilemmaCooldown = 0
         planet.lastCause = "crisis climática y polución"
 
         val popBefore = planet.species.filter { !it.extinct }.sumOf { it.population }
         val ev = SimEngine.updateArchetypeAndCivilization(world, world.stars[0], planet, logEvents = true)
         val popAfter = planet.species.filter { !it.extinct }.sumOf { it.population }
-        assertTrue("Debe registrar desastre controlado", ev != null && (ev.first.contains("Desastre") || ev.first.contains("Crisis")))
+        assertTrue("Debe registrar desastre controlado", ev != null && (ev.first.contains("Incidente") || ev.first.contains("Desastre") || ev.first.contains("Crisis")))
         assertEquals("No debe regresar la etapa/era silenciosamente", 9, planet.civRank)
         assertTrue("Debe reducir población sin extinguirla por completo", popAfter > 0.0 && popAfter < popBefore)
         assertTrue("Debe registrar resumen del último desastre", planet.lastDisasterSummary.isNotBlank())
@@ -156,6 +192,11 @@ class SimEngineTest {
         val world = SimEngine.createGenesisWorld(StarPreset.YELLOW, ExoplanetPreset.OCEAN, 1.05, false)
         val star = world.stars[0]
         val planet = world.planets[0]
+        // En Fase B los mundos no estériles nacen formados; reseteamos para probar siembra biológica dual desde 0
+        planet.civRank = 0
+        planet.species.clear()
+        planet.lifeBranchId = ""
+        planet.lifeBranchName = ""
 
         val branches = SimLifeBranches.branchesFor(star, planet)
         assertTrue("Debe ofrecer al menos 2 ramas evolutivas", branches.size >= 2)
@@ -190,7 +231,7 @@ class SimEngineTest {
 
         planet.sciencePoints = 0.0
         planet.culture = 0.0
-        planet.civRank = 6
+        promoteTestSociety(world, planet, 6)
         SimEngine.advanceEpoch(world, 1.0)
         assertTrue("En Etapa 6+ debe generar Ciencia/era", planet.sciencePerEra > 0.0)
         assertTrue("En Etapa 6+ debe acumular Ciencia", planet.sciencePoints > 0.0)
@@ -261,15 +302,16 @@ class SimEngineTest {
         assertTrue(pLarge.activeTraits.contains("Magnetosfera Férrea"))
 
         val star = worldLarge.stars[0]
-        val desolateSummary = SimEngine.evaluateVitalSummary(star, pLarge)
+        val desolateCopy = pLarge.copy(civRank = 0, peakCivRank = 0, species = mutableListOf())
+        val desolateSummary = SimEngine.evaluateVitalSummary(star, desolateCopy)
         assertEquals("Inerte", desolateSummary.badge)
-        assertTrue(desolateSummary.clockEon.contains("Hádico"))
+        assertTrue(desolateSummary.clockEon.contains("Hádico") || desolateSummary.clockEon.contains("Arcaico"))
 
-        val terraformedLarge = pLarge.copy(waterResources = 35.0, atmosphere = 0.85)
+        val terraformedLarge = pLarge.copy(waterResources = 35.0, atmosphere = 0.85, civRank = 0, peakCivRank = 0, species = mutableListOf())
         val readySummary = SimEngine.evaluateVitalSummary(star, terraformedLarge)
         assertEquals("Lista para Vida", readySummary.badge)
 
-        val barrenSummary = SimEngine.evaluateVitalSummary(star, pSmall.copy(waterResources = 0.0))
+        val barrenSummary = SimEngine.evaluateVitalSummary(star, pSmall.copy(waterResources = 0.0, civRank = 0, peakCivRank = 0, species = mutableListOf()))
         assertEquals("Inerte", barrenSummary.badge)
         assertTrue(barrenSummary.bottleneck.contains("Agua"))
 
@@ -343,7 +385,7 @@ class SimEngineTest {
         val (_, atmoVfx) = SimDilemmas.applyChoice(world, planet, "blue_uv_burst", "ozone")
         assertEquals(com.example.ui.components.PlanetVfxType.ATMOSPHERE_WAVE, atmoVfx)
 
-        planet.civRank = 11
+        promoteTestSociety(world, planet, 11)
         assertTrue("Etapa 11 debe habilitar colonización planetaria", SimEngine.canColonizePlanets(world))
         assertFalse("Sin Etapa 12/Arca no debe habilitar salto interestelar", SimEngine.canLaunchInterstellar(world))
 
@@ -417,7 +459,7 @@ class SimEngineTest {
         assertTrue("En Etapa 3 debe acumular Genoma", planet.genome > 0.0)
         assertEquals("Cultura sigue en 0 antes de Etapa 6", 0.0, planet.culture, 0.001)
 
-        planet.civRank = 10
+        promoteTestSociety(world, planet, 10)
         planet.societyUnity = 70.0
         SimEngine.advanceEpoch(world, 1.0)
         assertTrue("En Etapa 10 debe generar Cultura/era", planet.culturePerEra > 0.0)
@@ -491,23 +533,27 @@ class SimEngineTest {
             player.seenDilemmaIds.add(earlyDilemma.id)
         }
 
-        player.civRank = 11
+        promoteTestSociety(world, player, 11)
         player.biomass = 5_000_000.0
         player.culture = 500_000.0
         player.sciencePoints = 500_000.0
         player.stellarEnergy = 25_000.0
+        player.minerals = 500_000.0
 
         assertTrue(SimCivilization.adoptDoctrine(world, player, "MERCANTILE").first)
         assertEquals("MERCANTILE", player.culturalDoctrine)
         assertTrue(SimCivilization.foundCity(world, player).first)
         assertTrue(player.cities.isNotEmpty())
 
+        promoteTestSociety(world, ai, 8)
         assertTrue(SimCivilization.contactNeighbor(world, player, ai).first)
-        ai.civRank = 8
         assertTrue(SimCivilization.tradeWithNeighbor(world, player, ai).first)
 
         assertTrue(SimCivilization.constructBuilding(world, player, "orb_station").first)
         assertTrue(SimCivilization.constructBuilding(world, player, "orb_shipyard").first)
+        player.civRank = 12
+        player.peakCivRank = 12
+        player.unlockedTechs.add("tech_dyson_lattice")
         assertTrue(SimCivilization.constructBuilding(world, player, "orb_dyson").first)
         assertEquals(1, player.orbitalStations)
         assertEquals(2, player.combatFleet)
@@ -563,9 +609,9 @@ class SimEngineTest {
         assertTrue(player.lifeSeeded)
 
         // Avanzar a Fase 3 (Civilización) y Fase 4 (Galaxia)
-        player.civRank = 6
+        promoteTestSociety(world, player, 6)
         assertEquals(GamePhase.CIVILIZATION, SimBiomeProfiles.phaseOf(player))
-        player.civRank = 11
+        promoteTestSociety(world, player, 11)
         player.combatFleet = 4
         assertEquals(GamePhase.GALACTIC, SimBiomeProfiles.phaseOf(player))
 
@@ -598,7 +644,8 @@ class SimEngineTest {
         val player = world.planets.first { it.isPlayerControlled }
         assertEquals(0, player.moonCount)
         assertFalse(player.hasRings)
-        assertEquals(0, player.civRank)
+        assertTrue(player.planetFormed)
+        assertTrue(player.civRank in 0..2)
 
         // Paso 2: Activar 3 instalaciones graduales Nivel 1 en Era 0 (costo mixto energético equilibrado)
         player.planetaryEnergy = 30.0
@@ -646,7 +693,7 @@ class SimEngineTest {
         assertTrue(SimTechTree.purchaseTech(world, player, "infra_magnetic_dynamo").first)
         assertTrue("Dinamo debe reforzar el campo magnético", player.magneticField >= 68.0)
 
-        player.civRank = 6
+        promoteTestSociety(world, player, 6)
         player.stageProgress = 100.0
         assertTrue(SimEngine.adjustFacilityLevel(world, player, "fac_o2_generator", 1).first)
         SimEngine.advanceEpoch(world, 1.0)
@@ -726,7 +773,7 @@ class SimEngineTest {
         assertEquals(expectedTrait!!.name, player.speciesTraitName)
 
         // 8. Recursos unificados y autogestión automática al entrar en Acto III (Cosmos)
-        player.civRank = 11
+        promoteTestSociety(world, player, 11)
         player.autoManage = false
         SimEngine.advanceEpoch(world, 1.0)
         assertTrue("Al entrar en Acto III debe activar autogestión automáticamente", player.autoManage)
@@ -865,17 +912,19 @@ class SimEngineTest {
             moonCount = 2
         )
         val player = world.planets.first { it.isPlayerControlled }
-        player.civRank = 7
+        promoteTestSociety(world, player, 7)
         player.planetaryEnergy = 5_000.0
         player.biomass = 20_000.0
         player.culture = 10_000.0
         player.sciencePoints = 10_000.0
+        player.minerals = 20_000.0
         SimEngine.ensureRegionsInitialized(player)
         assertEquals(4, player.regions.size)
         assertEquals(1, player.regions.count { it.unified })
 
         val objBefore = SimEngine.computeCurrentObjective(star, player)
-        assertEquals(com.example.core.ObjectiveTarget.EMPIRE_REGIONS, objBefore.target)
+        assertEquals(com.example.core.ObjectiveTarget.TECH_TREE, objBefore.target)
+        assertEquals("era1_energy_grid", objBefore.focusNodeId)
 
         val r1 = player.regions[1].id
         val r2 = player.regions[2].id
@@ -886,8 +935,8 @@ class SimEngineTest {
         assertEquals(4, player.regions.count { it.unified })
 
         // Etapa 10: colonización lunar y flota
-        player.civRank = 10
-        assertEquals(com.example.core.ObjectiveTarget.EMPIRE_MOONS, SimEngine.computeCurrentObjective(star, player).target)
+        promoteTestSociety(world, player, 10, withShipyard = true)
+        assertEquals(com.example.core.ObjectiveTarget.TECH_TREE, SimEngine.computeCurrentObjective(star, player).target)
         assertTrue(SimEngine.colonizeMoon(world, player, 0).first)
         assertEquals(1, player.moonColonies.first { it.moonIndex == 0 }.level)
         val fleetBefore = player.combatFleet
@@ -914,12 +963,12 @@ class SimEngineTest {
         val enemy = world.planets.first { !it.isPlayerControlled }
 
         // Preparar economía e infraestructura de guerra
-        player.civRank = 13
+        promoteTestSociety(world, player, 13, withShipyard = true)
         player.planetaryEnergy = 500_000.0
         player.biomass = 500_000.0
         player.sciencePoints = 500_000.0
         player.minerals = 100_000.0
-        enemy.civRank = 8
+        promoteTestSociety(world, enemy, 10)
         enemy.fortificationHp = 60.0
         enemy.maxFortificationHp = 100.0
         enemy.groundDefense = 1
@@ -1006,15 +1055,16 @@ class SimEngineTest {
         assertEquals("Repetir seedLifeOnPlanet no debe otorgar biomasa extra", bioAfterFirst, player.biomass, 0.001)
 
         // 2) Escudo lunar bloquea invasión directa hasta conquistar o destruir la luna
-        player.civRank = 13
+        promoteTestSociety(world, player, 13, withShipyard = true)
         player.planetaryEnergy = 500_000.0
         player.biomass = 500_000.0
         player.sciencePoints = 500_000.0
         player.minerals = 100_000.0
-        enemy.civRank = 10
+        promoteTestSociety(world, enemy, 10)
         enemy.planetaryEnergy = 20_000.0
+        enemy.minerals = 20_000.0
         enemy.biomass = 20_000.0
-        bystander.civRank = 8
+        promoteTestSociety(world, bystander, 8)
         SimEngine.ensureMoonColonySlots(enemy)
         val moon = enemy.moonColonies.first()
         moon.ownerPlanetId = enemy.id
@@ -1078,8 +1128,8 @@ class SimEngineTest {
         val player = world.planets.first { it.isPlayerControlled }
         val rival = world.planets.first { !it.isPlayerControlled }
 
-        // 0) En Era 0 los minerales, sondas, asteroides, estaciones y Dyson deben estar estrictamente bloqueados
-        assertEquals(0.0, player.minerals, 0.001)
+        // 0) En el inicio formado hay reserva inicial de minerales (15.0); las funciones de frontera siguen bloqueadas hasta Era I–IV
+        assertEquals(15.0, player.minerals, 0.001)
         assertFalse(com.example.core.SimFrontier.isMineralsUnlocked(player))
         assertFalse(com.example.core.SimFrontier.isProbesUnlocked(player))
         assertFalse(com.example.core.SimFrontier.isAsteroidMiningUnlocked(player))
@@ -1091,24 +1141,21 @@ class SimEngineTest {
         assertTrue("Sondas deben estar bloqueadas en Era 0", com.example.core.SimFrontier.launchProbe(world, player, unknownAst.id).isFailure)
 
         // Recursos iniciales ricos en Era 11 para probar infraestructura completa
+        promoteTestSociety(world, player, 11)
         player.planetaryEnergy = 300_000.0
         player.minerals = 300_000.0
         player.biomass = 300_000.0
         player.sciencePoints = 300_000.0
-        player.civRank = 11
-        player.peakCivRank = 11
 
         // 1) Época derivada de tecnología y desastres por % sin extinción silenciosa
-        if (player.species.isEmpty()) {
-            SimEngine.seedLifeOnPlanet(world, player)
-        }
         val sp = player.species.first()
         sp.extinct = false
         sp.population = 1000.0
+        val popBefore = player.species.filter { !it.extinct }.sumOf { it.population }
         val dMsg = com.example.core.SimFrontier.applyControlledDisaster(world, player, 0.30, "Meteorito")
-        assertTrue(dMsg.contains("Desastre"))
+        assertTrue(dMsg.contains("Incidente") || dMsg.contains("Desastre"))
         val popAfter = player.species.filter { !it.extinct }.sumOf { it.population }
-        assertTrue("El desastre reduce población sin extinguirla", popAfter > 0.0 && popAfter < 1000.0)
+        assertTrue("El desastre reduce población sin extinguirla", popAfter > 0.0 && popAfter < popBefore)
         assertTrue("Época no debe retroceder a 0 tras desastre", com.example.core.SimFrontier.computeEffectiveTechEra(player) >= 6)
 
         // 2) Sondas físicas descubren planetas y asteroides
@@ -1150,7 +1197,7 @@ class SimEngineTest {
         assertTrue("Tramo 3 debe costar exponencialmente más que tramo 1", seg2Cost.energy > seg0Cost.energy && seg2Cost.minerals > seg0Cost.minerals)
         world.dysonSegments = 0
 
-        rival.civRank = 8
+        promoteTestSociety(world, rival, 8)
         rival.diplomacyState = "NEUTRAL"
         val ctrlBefore = com.example.core.SimFrontier.evaluateSystemControl(world, player)
         assertTrue("Sin control del 100%, Dyson genera alerta", !ctrlBefore.canBuildPeacefully)

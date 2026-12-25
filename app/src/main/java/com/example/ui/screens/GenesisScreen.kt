@@ -161,14 +161,14 @@ fun GenesisScreen(
                         StatusPill(text = "GÉNESIS · NUEVA PARTIDA", accent = SolarAmber)
                         Column {
                             Text(
-                                text = "Elige tu Estrella y Comienza con un Núcleo Estéril",
+                                text = "Elige tu Estrella y tu Mundo Inicial",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "El tipo de planeta, sus lunas, anillos y biosfera se deciden en el Árbol durante la partida",
+                                text = "Tu planeta comienza formado en la Era I con un único árbol lineal por eras 4X",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondary,
                                 maxLines = 1,
@@ -305,6 +305,88 @@ fun GenesisScreen(
                         }
                     }
 
+                    // Selector de tipo de mundo inicial (ya formado en Era 0)
+                    val planetChoices = ExoplanetPreset.entries.filter { it != ExoplanetPreset.STERILE }
+                    val chosenPlanet = uiState.genesisPlanet.takeIf { it != ExoplanetPreset.STERILE } ?: ExoplanetPreset.ROCKY
+                    val chosenBonus = com.example.core.SimUnified4XTree.biomeBonusFor(chosenPlanet.id)
+                    GlassPanel(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        accentBorder = OrbitalCyan.copy(alpha = 0.45f)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Mundo inicial: ${chosenPlanet.label}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = chosenBonus.summary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = BioEmerald,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color.Transparent),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                planetChoices.forEach { pPreset ->
+                                    val isCur = chosenPlanet == pPreset
+                                    val shortLabel = when (pPreset) {
+                                        ExoplanetPreset.ROCKY -> "Rocoso"
+                                        ExoplanetPreset.OCEAN -> "Océano"
+                                        ExoplanetPreset.ARID -> "Árido"
+                                        ExoplanetPreset.ICE -> "Helado"
+                                        ExoplanetPreset.VOLCANIC -> "Volcán"
+                                        ExoplanetPreset.SUPER_EARTH -> "Súper"
+                                        ExoplanetPreset.GAS_GIANT -> "Gaseoso"
+                                        else -> pPreset.label
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (isCur) OrbitalCyan.copy(alpha = 0.24f) else CosmicGlass)
+                                            .border(
+                                                width = if (isCur) 1.5.dp else 1.dp,
+                                                color = if (isCur) OrbitalCyan else CosmicGlassHairline,
+                                                shape = RoundedCornerShape(10.dp)
+                                            )
+                                            .clickable { onSelectPlanet(pPreset) }
+                                            .padding(vertical = 8.dp, horizontal = 2.dp)
+                                            .testTag("genesis_planet_${pPreset.id.lowercase()}"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = shortLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = if (isCur) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (isCur) OrbitalCyan else TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Parámetros orbitales compactos
                     GlassPanel(
                         modifier = Modifier.fillMaxWidth(),
@@ -378,7 +460,7 @@ fun GenesisScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Todos los mundos inician como núcleos estériles bajo las mismas reglas físicas y costes.",
+                    text = "Jugador e IA comparten el mismo árbol lineal 4X, 4 recursos y reglas físicas.",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary,
                     maxLines = 1,
@@ -399,10 +481,7 @@ fun GenesisScreen(
                 }
                 Spacer(Modifier.width(10.dp))
                 Button(
-                    onClick = {
-                        onSelectPlanet(ExoplanetPreset.STERILE)
-                        onStartEraZero()
-                    },
+                    onClick = { onStartEraZero() },
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("genesis_start_button"),
@@ -411,7 +490,7 @@ fun GenesisScreen(
                 ) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Comenzar Núcleo Estéril", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    Text("Iniciar Partida", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                 }
             }
         }

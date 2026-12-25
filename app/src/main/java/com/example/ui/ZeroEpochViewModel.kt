@@ -378,15 +378,16 @@ class ZeroEpochViewModel : ViewModel() {
 
     fun confirmGenesis() {
         val st = _uiState.value
+        val chosenPreset = st.genesisPlanet.takeIf { it != ExoplanetPreset.STERILE } ?: ExoplanetPreset.ROCKY
         val world = SimEngine.createGenesisWorld(
             starPreset = st.genesisStar,
-            firstPlanetPreset = ExoplanetPreset.STERILE,
+            firstPlanetPreset = chosenPreset,
             distanceAu = st.genesisDistanceAu,
             asMoon = false,
             sizePreset = st.genesisSize,
             moonCount = 0,
             hasRings = false,
-            magneticPreset = MagneticPreset.WEAK,
+            magneticPreset = MagneticPreset.MODERATE,
             neighborCount = st.genesisNeighbors
         )
         val firstPlanet = world.planets.firstOrNull { it.isPlayerControlled } ?: world.planets.firstOrNull() ?: PlanetData()
@@ -397,7 +398,7 @@ class ZeroEpochViewModel : ViewModel() {
             current.copy(
                 showTitleScreen = false,
                 showGenesis = false,
-                showWelcomeDialog = true,
+                showWelcomeDialog = false,
                 showIntroTutorial = false,
                 tutorialStep = 0,
                 tutorialShownOnce = true,
@@ -421,14 +422,13 @@ class ZeroEpochViewModel : ViewModel() {
         }
         simLoopJob?.cancel()
         PlanetAudioEngine.playSfx(PlanetSfx.STAGE_UP)
-        showEventBanner("Astra Imperium · ${firstPlanet.name} formado bajo ${st.genesisStar.label}")
+        showEventBanner("Astra Imperium · ${firstPlanet.name} (${chosenPreset.label}) listo en Era 0")
     }
 
     // --- Tutorial paso a paso (Asesor de Misión) ---
 
     fun openTutorial() {
-        PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
-        _uiState.update { it.copy(showIntroTutorial = true, tutorialStep = 0) }
+        _uiState.update { it.copy(showIntroTutorial = false, tutorialStep = 0, tutorialShownOnce = true) }
     }
 
     fun setTutorialStep(step: Int) {
@@ -882,23 +882,7 @@ class ZeroEpochViewModel : ViewModel() {
     }
 
     fun seedLifeSelectedPlanet() {
-        val st = _uiState.value
         val target = requirePlayerTarget() ?: return
-        val star = st.world.stars.firstOrNull() ?: StarData()
-        if (target.civRank == 0 && target.lifeBranchId.isEmpty()) {
-            val branches = SimLifeBranches.branchesFor(star, target)
-            if (branches.isNotEmpty()) {
-                PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
-                _uiState.update {
-                    it.copy(
-                        showLifeBranchPicker = true,
-                        availableBranches = branches,
-                        revision = it.revision + 1
-                    )
-                }
-                return
-            }
-        }
         var msg = ""
         mutateWorldAndSync(target, vfx = PlanetVfxType.BIO_BLOOM) { world, p ->
             msg = SimEngine.seedLifeOnPlanet(world, p, p.lifeBranchId.ifEmpty { null })
@@ -978,18 +962,13 @@ class ZeroEpochViewModel : ViewModel() {
         }
         val (ok, msg) = SimTechTree.purchase(st.world, target, techId)
         if (ok) {
-            val node = SimTechTree.getById(techId)
-            val vfx = node?.vfx ?: PlanetVfxType.SHIELD
-            val sfx = when (vfx) {
-                PlanetVfxType.WATER -> PlanetSfx.WATER
-                PlanetVfxType.VOLCANIC_PLUME, PlanetVfxType.TECTONIC_RIFT -> PlanetSfx.TECTONIC
-                PlanetVfxType.METEOR -> PlanetSfx.METEOR
-                PlanetVfxType.DYSON_SURGE -> PlanetSfx.DYSON
-                PlanetVfxType.ATMOSPHERE_WAVE -> PlanetSfx.ATMOS
-                else -> PlanetSfx.EVOLVE
-            }
-            PlanetAudioEngine.playSfx(sfx)
-            mutateWorldAndSync(target, vfx = vfx) { _, _ -> }
+            val isPaused = st.simSpeed == SimSpeed.PAUSE
+            PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
+            mutateWorldAndSync(
+                target,
+                vfx = PlanetVfxType.NONE,
+                recalcCiv = !isPaused
+            ) { _, _ -> }
         } else {
             PlanetAudioEngine.playSfx(PlanetSfx.UI_LOCKED)
         }
@@ -1779,11 +1758,22 @@ class ZeroEpochViewModel : ViewModel() {
     }
 
     fun cancelActiveResearch() {
+        val st = _uiState.value
         val target = requirePlayerTarget() ?: return
-        if (SimTechTree.cancelResearch(target)) {
+        val (ok, refund) = SimTechTree.cancelResearchWithRefund(
+            planet = target,
+            state = st.world,
+            reason = "cancelado por el jugador"
+        )
+        if (ok) {
             PlanetAudioEngine.playSfx(PlanetSfx.UI_CLICK)
-            mutateWorldAndSync(target, vfx = PlanetVfxType.NONE) { _, _ -> }
-            showEventBanner("Proyecto cancelado en ${target.name}.")
+            mutateWorldAndSync(
+                target,
+                vfx = PlanetVfxType.NONE,
+                recalcCiv = st.simSpeed != SimSpeed.PAUSE
+            ) { _, _ -> }
+            val refTxt = if (refund.hasAny) " (${refund.summaryText()})" else ""
+            showEventBanner("Proyecto cancelado en ${target.name}$refTxt.")
         }
     }
 

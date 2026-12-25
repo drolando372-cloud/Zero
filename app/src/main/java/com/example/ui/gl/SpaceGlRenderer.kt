@@ -165,12 +165,17 @@ class SpaceGlRenderer(
     private var spinTimeSec = 0f
     private var frameCounter = 0
 
+    private var maxPointSize = 3.0f
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glClearColor(0.015f, 0.031f, 0.070f, 1.0f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthFunc(GLES20.GL_LEQUAL)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        val range = FloatArray(2)
+        GLES20.glGetFloatv(GLES20.GL_ALIASED_POINT_SIZE_RANGE, range, 0)
+        maxPointSize = range[1].coerceIn(1.0f, 4.0f)
 
         shaders = SpaceGlShaders()
         sphereHi = SpaceGlMeshes.createUvSphere(stacks = 38, slices = 56)
@@ -207,6 +212,10 @@ class SpaceGlRenderer(
         frameCounter++
 
         drainPendingTextures()
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDepthMask(true)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
         val snap = snapshot
@@ -360,19 +369,21 @@ class SpaceGlRenderer(
 
     private fun drawStarfield(camX: Float, camY: Float, camZ: Float) {
         val buf = starfieldBuf ?: return
-        shaders.unlitLineProgram.use()
+        shaders.starfieldProgram.use()
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.translateM(modelMatrix, 0, camX, camY, camZ)
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(shaders.unlitLineProgram.loc("uMvp"), 1, false, mvpMatrix, 0)
-        GLES20.glUniform4f(shaders.unlitLineProgram.loc("uColor"), 0.85f, 0.92f, 1.0f, 0.72f)
+        GLES20.glUniformMatrix4fv(shaders.starfieldProgram.loc("uMvp"), 1, false, mvpMatrix, 0)
+        GLES20.glUniform1f(shaders.starfieldProgram.loc("uPointSize"), maxPointSize.coerceAtMost(2.6f))
+        GLES20.glUniform4f(shaders.starfieldProgram.loc("uColor"), 0.85f, 0.92f, 1.0f, 0.82f)
         buf.position(0)
-        GLES20.glEnableVertexAttribArray(shaders.unlitLineProgram.aPos)
-        GLES20.glVertexAttribPointer(shaders.unlitLineProgram.aPos, 3, GLES20.GL_FLOAT, false, 12, buf)
+        GLES20.glEnableVertexAttribArray(shaders.starfieldProgram.aPos)
+        GLES20.glVertexAttribPointer(shaders.starfieldProgram.aPos, 3, GLES20.GL_FLOAT, false, 12, buf)
         GLES20.glDepthMask(false)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         GLES20.glDrawArrays(GLES20.GL_POINTS, 0, starfieldCount)
         GLES20.glDepthMask(true)
-        GLES20.glDisableVertexAttribArray(shaders.unlitLineProgram.aPos)
+        GLES20.glDisableVertexAttribArray(shaders.starfieldProgram.aPos)
     }
 
     private fun drawCentralStarAndDyson(
@@ -598,12 +609,12 @@ class SpaceGlRenderer(
         for (mIdx in 0 until total) {
             val colony = moons.getOrNull(mIdx)
             val isSyn = colony?.isSynthetic == true
-            val orbitR = planetR * (1.76f + mIdx * 0.34f)
+            val orbitR = planetR * (if (p.hasRings) (2.58f + mIdx * 0.48f) else (1.88f + mIdx * 0.40f))
             val ang = spinTimeSec * (0.42f + mIdx * 0.14f) + mIdx * 1.9f + (p.id.hashCode() and 0xF) * 0.2f
             val mx = planetPos[0] + cos(ang) * orbitR
-            val my = planetPos[1] + sin(ang * 1.3f + mIdx) * planetR * 0.18f
+            val my = planetPos[1] + sin(ang * 1.3f + mIdx) * planetR * (if (p.hasRings) 0.28f else 0.18f)
             val mz = planetPos[2] + sin(ang) * orbitR
-            val mR = (planetR * (if (isSyn) 0.17f else 0.15f)).coerceIn(0.11f, 0.28f)
+            val mR = (planetR * (if (isSyn) 0.16f else 0.14f)).coerceIn(0.10f, 0.26f)
 
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, mx, my, mz)
@@ -788,11 +799,13 @@ class SpaceGlRenderer(
                 )
                 facingYawDeg = Math.toDegrees(atan2((targetP[0] - fromP[0]).toDouble(), (targetP[2] - fromP[2]).toDouble())).toFloat()
             } else {
-                val orbR = hostR * (1.82f + (fIdx % 3) * 0.24f)
+                val hasRings = hostPlanet?.hasRings == true
+                val orbR = hostR * (if (hasRings) (2.46f + (fIdx % 3) * 0.32f) else (1.85f + (fIdx % 3) * 0.25f))
                 val ang = spinTimeSec * (if (flt.isPlayerControlled) 0.52f else -0.48f) + fIdx * 1.45f
+                val elev = if (hasRings) (0.36f + (fIdx % 2) * 0.20f) else (0.18f + (fIdx % 2) * 0.14f)
                 basePos = floatArrayOf(
                     fromP[0] + cos(ang) * orbR,
-                    fromP[1] + 0.18f + (fIdx % 2) * 0.14f,
+                    fromP[1] + elev,
                     fromP[2] + sin(ang) * orbR
                 )
                 val dirX = -sin(ang) * (if (flt.isPlayerControlled) 1f else -1f)

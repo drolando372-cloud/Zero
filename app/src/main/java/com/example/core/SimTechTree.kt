@@ -1204,7 +1204,7 @@ object SimTechTree {
         )
     )
 
-    private val byId = all.associateBy { it.id } + SimUniqueTrees.byId
+    private val byId = all.associateBy { it.id } + SimUniqueTrees.byId + SimUnified4XTree.byId
 
     fun getById(id: String): TechNode? = byId[id]
 
@@ -1233,6 +1233,7 @@ object SimTechTree {
         kotlin.math.ceil(node.mineralCost * COST_MULT)
 
     fun durationEras(node: TechNode): Int = when {
+        SimUnified4XTree.isUnifiedNodeId(node.id) -> SimUnified4XTree.durationFor(node)
         node.id.startsWith("form_") -> 14
         node.id.startsWith("sel_lin_") -> 18
         node.minCivRank == 0 -> if (node.isMilestone) 26 else 18
@@ -1290,13 +1291,11 @@ object SimTechTree {
         visibleNodesFor(planet, phase)
 
     fun canPurchase(planet: PlanetData, node: TechNode): Boolean {
-        if (planet.unlockedTechs.contains(node.id)) return false
         if (planet.activeResearchId == node.id) return false
         if (node.id.startsWith("form_") && planet.planetFormed && planet.exoplanetType != ExoplanetPreset.STERILE.id) return false
-        if (planet.civRank < node.minCivRank) return false
-        if (node.prereqIds.any { !planet.unlockedTechs.contains(it) }) return false
         if (node.id == "infra_ring_forge" && planet.hasRings) return false
         if (node.id == "infra_moon_capture" && (planet.isMoon || planet.moonCount >= 4)) return false
+        if (!SimEligibility.canResearchNode(planet, node).first) return false
         return planet.energy + 0.001 >= unifiedEnergyCost(node) &&
             planet.biomass + 0.001 >= unifiedBiomassCost(node) &&
             planet.science + 0.001 >= unifiedScienceCost(node) &&
@@ -1305,11 +1304,13 @@ object SimTechTree {
 
     fun requirementBreakdown(planet: PlanetData, node: TechNode): List<TechRequirementCheck> {
         val checks = mutableListOf<TechRequirementCheck>()
-        val stageName = SimEngine.stageLabel(node.minCivRank)
-        checks += TechRequirementCheck(
-            label = "Etapa ≥ ${node.minCivRank} ($stageName)",
-            met = planet.civRank >= node.minCivRank
-        )
+        if (!SimUnified4XTree.isUnifiedNodeId(node.id)) {
+            val stageName = SimEngine.stageLabel(node.minCivRank)
+            checks += TechRequirementCheck(
+                label = "Etapa ≥ ${node.minCivRank} ($stageName)",
+                met = planet.civRank >= node.minCivRank
+            )
+        }
         node.prereqIds.forEach { preId ->
             val preName = getById(preId)?.name ?: preId
             checks += TechRequirementCheck(
@@ -1366,13 +1367,8 @@ object SimTechTree {
         }
         if (node.id == "infra_ring_forge" && planet.hasRings) return "Ya posee anillos"
         if (node.id == "infra_moon_capture" && (planet.isMoon || planet.moonCount >= 4)) return "Límite lunar alcanzado"
-        if (planet.civRank < node.minCivRank) {
-            return "Requiere etapa ${node.minCivRank} (${SimEngine.stageLabel(node.minCivRank)})"
-        }
-        val missingPrereq = node.prereqIds.firstOrNull { !planet.unlockedTechs.contains(it) }
-        if (missingPrereq != null) {
-            return "Requiere primero: ${getById(missingPrereq)?.name ?: missingPrereq}"
-        }
+        val elig = SimEligibility.canResearchNode(planet, node)
+        if (!elig.first) return elig.second
         val parts = mutableListOf<String>()
         val eCost = unifiedEnergyCost(node)
         val bCost = unifiedBiomassCost(node)
@@ -1385,7 +1381,48 @@ object SimTechTree {
         return if (parts.isEmpty()) null else "Falta: ${parts.joinToString(" · ")}"
     }
 
-    /** Inicia un único proyecto de investigación por turnos (paga el costo unificado una sola vez). */
+    data class ResearchRefund(
+        val energy: Double = 0.0,
+        val biomass: Double = 0.0,
+        val minerals: Double = 0.0,
+        val science: Double = 0.0,
+        val ratio: Double = 0.0
+    ) {
+        val hasAny: Boolean get() = energy > 0.001 || biomass > 0.001 || minerals > 0.001 || science > 0.001
+        fun summaryText(): String = buildList {
+            if (energy > 0.001) add("+${SimFormat.compact(energy)} Energía")
+            if (biomass > 0.001) add("+${SimFormat.compact(biomass)} Biomasa")
+            if (minerals > 0.001) add("+${SimFormat.compact(minerals)} Minerales")
+            if (science > 0.001) add("+${SimFormat.compact(science)} Ciencia")
+        }.joinToString(" · ")
+    }
+
+    fun computeResearchRefund(planet: PlanetData): ResearchRefund {
+        if (planet.activeResearchId.isBlank()) return ResearchRefund()
+        val total = planet.activeResearchTotal.coerceAtLeast(1)
+        val remaining = (total - planet.activeResearchProgress.coerceAtLeast(0)).coerceIn(0, total)
+        val ratio = remaining.toDouble() / total.toDouble()
+        if (ratio <= 0.0) return ResearchRefund()
+
+        val hasTrackedPayment = planet.activeResearchPaidEnergy > 0.0 ||
+            planet.activeResearchPaidBiomass > 0.0 ||
+            planet.activeResearchPaidMinerals > 0.0 ||
+            planet.activeResearchPaidScience > 0.0
+        val fallbackNode = byId[planet.activeResearchId]
+        val baseE = if (hasTrackedPayment) planet.activeResearchPaidEnergy else fallbackNode?.let(::unifiedEnergyCost) ?: 0.0
+        val baseB = if (hasTrackedPayment) planet.activeResearchPaidBiomass else fallbackNode?.let(::unifiedBiomassCost) ?: 0.0
+        val baseM = if (hasTrackedPayment) planet.activeResearchPaidMinerals else fallbackNode?.let(::unifiedMineralCost) ?: 0.0
+        val baseS = if (hasTrackedPayment) planet.activeResearchPaidScience else fallbackNode?.let(::unifiedScienceCost) ?: 0.0
+        return ResearchRefund(
+            energy = (baseE * ratio).coerceAtLeast(0.0),
+            biomass = (baseB * ratio).coerceAtLeast(0.0),
+            minerals = (baseM * ratio).coerceAtLeast(0.0),
+            science = (baseS * ratio).coerceAtLeast(0.0),
+            ratio = ratio
+        )
+    }
+
+    /** Inicia un único proyecto de investigación por turnos (reembolsa el anterior si existía). */
     fun startResearch(state: WorldState, planet: PlanetData, techId: String): Pair<Boolean, String> {
         val node = byId[techId] ?: return false to "Nodo desconocido"
         if (planet.activeResearchId == techId) {
@@ -1394,48 +1431,100 @@ object SimTechTree {
         if (!canPurchase(planet, node)) {
             return false to (lockReason(planet, node) ?: "Requisitos no cumplidos")
         }
-        planet.spendUnifiedEnergy(unifiedEnergyCost(node))
-        planet.biomass = (planet.biomass - unifiedBiomassCost(node)).coerceAtLeast(0.0)
-        planet.minerals = (planet.minerals - unifiedMineralCost(node)).coerceAtLeast(0.0)
-        planet.spendUnifiedScience(unifiedScienceCost(node))
+        val replacedRefund = if (planet.activeResearchId.isNotBlank()) {
+            val prevName = byId[planet.activeResearchId]?.name ?: planet.activeResearchId
+            val (_, ref) = cancelResearchWithRefund(planet, state, reason = "Reemplazado por «${node.name}» (anterior: $prevName)")
+            ref
+        } else {
+            ResearchRefund()
+        }
+
+        val eCost = unifiedEnergyCost(node)
+        val bCost = unifiedBiomassCost(node)
+        val mCost = unifiedMineralCost(node)
+        val sCost = unifiedScienceCost(node)
+
+        planet.spendUnifiedEnergy(eCost)
+        planet.biomass = (planet.biomass - bCost).coerceAtLeast(0.0)
+        planet.minerals = (planet.minerals - mCost).coerceAtLeast(0.0)
+        planet.spendUnifiedScience(sCost)
 
         val total = durationEras(node)
         planet.activeResearchId = node.id
         planet.activeResearchProgress = 0
         planet.activeResearchTotal = total
+        planet.activeResearchPaidEnergy = eCost
+        planet.activeResearchPaidBiomass = bCost
+        planet.activeResearchPaidMinerals = mCost
+        planet.activeResearchPaidScience = sCost
 
-        val msg = "Era ${state.epoch}: Proyecto «${node.name}» iniciado ($total eras)"
+        val suffix = if (replacedRefund.hasAny) " · Reembolso: ${replacedRefund.summaryText()}" else ""
+        val msg = "Era ${state.epoch}: Proyecto «${node.name}» iniciado ($total eras)$suffix"
         SimEngine.appendPlanetEvent(planet, msg)
         return true to msg
     }
 
-    fun cancelResearch(planet: PlanetData): Boolean {
-        if (planet.activeResearchId.isBlank()) return false
+    fun cancelResearch(planet: PlanetData, state: WorldState? = null, reason: String? = null): Boolean =
+        cancelResearchWithRefund(planet, state, reason).first
+
+    fun cancelResearchWithRefund(
+        planet: PlanetData,
+        state: WorldState? = null,
+        reason: String? = null
+    ): Pair<Boolean, ResearchRefund> {
+        val oldId = planet.activeResearchId
+        if (oldId.isBlank()) return false to ResearchRefund()
+        val oldName = byId[oldId]?.name ?: oldId
+        val refund = computeResearchRefund(planet)
+
+        if (refund.energy > 0.0) planet.addUnifiedEnergy(refund.energy)
+        if (refund.biomass > 0.0) planet.biomass = (planet.biomass + refund.biomass).coerceAtMost(1e12)
+        if (refund.minerals > 0.0) planet.minerals = (planet.minerals + refund.minerals).coerceAtMost(1e12)
+        if (refund.science > 0.0) planet.addUnifiedScience(refund.science)
+
         planet.activeResearchId = ""
         planet.activeResearchProgress = 0
         planet.activeResearchTotal = 0
-        return true
+        planet.activeResearchPaidEnergy = 0.0
+        planet.activeResearchPaidBiomass = 0.0
+        planet.activeResearchPaidMinerals = 0.0
+        planet.activeResearchPaidScience = 0.0
+
+        if (reason != null) {
+            val epochPrefix = if (state != null) "Era ${state.epoch}: " else ""
+            val refTxt = if (refund.hasAny) " · Reembolso: ${refund.summaryText()}" else ""
+            SimEngine.appendPlanetEvent(planet, "${epochPrefix}Investigación «$oldName» cancelada ($reason)$refTxt")
+        }
+        return true to refund
     }
 
-    /** Avanza 1 era del proyecto activo. Cuando completa los turnos, aplica el efecto real. */
+    /** Avanza 1 era del proyecto activo (misma velocidad para jugador e IA). Cuando completa los turnos, aplica el efecto real. */
     fun stepActiveResearch(state: WorldState, planet: PlanetData): String? {
         val id = planet.activeResearchId
         if (id.isBlank()) return null
+        if ((planet.civRank >= 6 && !SimEligibility.hasLivingSociety(planet)) ||
+            (planet.peakCivRank >= 1 && !SimEligibility.hasLivingPopulation(planet))
+        ) {
+            val (_, ref) = cancelResearchWithRefund(planet, state, reason = "sin población viva")
+            val refTxt = if (ref.hasAny) " (${ref.summaryText()})" else ""
+            return "Era ${state.epoch}: Proyecto cancelado por pérdida de población$refTxt"
+        }
         val node = byId[id] ?: run {
-            cancelResearch(planet)
+            cancelResearchWithRefund(planet, state, reason = "nodo no válido")
             return null
         }
         val total = if (planet.activeResearchTotal > 0) planet.activeResearchTotal else durationEras(node)
         planet.activeResearchTotal = total
-        val isAi = !planet.isPlayerControlled
-        val playerTechCount = state.planets.firstOrNull { it.isPlayerControlled }?.unlockedTechs?.size ?: 0
-        val step = if (isAi && planet.unlockedTechs.size < playerTechCount) 2 else 1
-        planet.activeResearchProgress += step
+        planet.activeResearchProgress += 1
         if (planet.activeResearchProgress < total) return null
 
         planet.activeResearchId = ""
         planet.activeResearchProgress = 0
         planet.activeResearchTotal = 0
+        planet.activeResearchPaidEnergy = 0.0
+        planet.activeResearchPaidBiomass = 0.0
+        planet.activeResearchPaidMinerals = 0.0
+        planet.activeResearchPaidScience = 0.0
         val (_, msg) = applyNodeCompletion(state, planet, node)
         if (planet.isPlayerControlled) {
             state.lastPlayerCompletedTechId = node.id
@@ -1460,8 +1549,16 @@ object SimTechTree {
     }
 
     private fun applyNodeCompletion(state: WorldState, planet: PlanetData, node: TechNode): Pair<Boolean, String> {
-        planet.unlockedTechs.add(node.id)
+        if (!planet.unlockedTechs.contains(node.id)) {
+            planet.unlockedTechs.add(node.id)
+        }
         node.traitReward?.let { planet.addTrait(it) }
+
+        if (SimUnified4XTree.isUnifiedNodeId(node.id)) {
+            val msg = SimUnified4XTree.applyCompletion(state, planet, node)
+            SimEngine.appendPlanetEvent(planet, msg)
+            return true to msg
+        }
 
         fun shiftTemp(d: Double) {
             planet.cells.forEach { c ->
@@ -1748,14 +1845,24 @@ object SimTechTree {
             }
             "tech_orbital_rocketry" -> {
                 planet.satellites = (planet.satellites + 3).coerceAtMost(12)
-                planet.orbitalStations = (planet.orbitalStations + 1).coerceAtMost(8)
+                if (SimEligibility.hasLivingSociety(planet) && state.stations.none { it.ownerPlanetId == planet.id }) {
+                    state.stations.add(
+                        SpaceStation(
+                            id = "sta_tech_orbit_${planet.id}_${state.epoch}",
+                            name = "Estación Orbital Pionera",
+                            ownerPlanetId = planet.id,
+                            hostBodyId = planet.id,
+                            maxSlots = 4
+                        )
+                    )
+                }
             }
             "tech_orbital_mirrors" -> {
                 planet.stability = SimConstants.clampf(planet.stability + 12.0, 0.0, 100.0)
             }
             "tech_asteroid_mining" -> {
                 planet.pollution = SimConstants.clampf(planet.pollution - 22.0, 0.0, 100.0)
-                planet.ships = (planet.ships + 1).coerceAtMost(8)
+                addRealShipsIfEligible(state, planet, ShipClass.CORVETTE, 1)
             }
             "tech_orbital_shield" -> {
                 planet.orbitalDefense = (planet.orbitalDefense + 2).coerceAtMost(10)
@@ -1769,16 +1876,18 @@ object SimTechTree {
                 planet.stellarEnergy = (planet.stellarEnergy + 2200.0).coerceAtMost(1e12)
             }
             "tech_fusion_ark" -> {
-                planet.ships = (planet.ships + 4).coerceAtMost(8)
+                addRealShipsIfEligible(state, planet, ShipClass.CRUISER, 2)
+                addRealShipsIfEligible(state, planet, ShipClass.CORVETTE, 2)
             }
             "tech_interstellar_beacon" -> {
                 planet.societyUnity = SimConstants.clampf(planet.societyUnity + 18.0, 0.0, 100.0)
-                planet.ships = (planet.ships + 2).coerceAtMost(8)
+                addRealShipsIfEligible(state, planet, ShipClass.CORVETTE, 2)
             }
         }
         if (SimUniqueTrees.byId.containsKey(node.id)) {
             SimUniqueTrees.applyUniqueNodeEffect(state, planet, node)
         }
+        SimMigration.syncPlanetAssetCounters(state, planet)
 
         val msg = when (node.phase) {
             ProgressionPhase.PLANETARY_FORCES -> "Era ${state.epoch}: Fuerza planetaria «${node.name}» aplicada"
@@ -1791,6 +1900,25 @@ object SimTechTree {
         starForPlanet?.let { SimEngine.updateArchetypeAndCivilization(state, it, planet, logEvents = false) }
         SimEngine.evaluateCodex(state)
         return true to msg
+    }
+
+    private fun addRealShipsIfEligible(state: WorldState, planet: PlanetData, shipClass: ShipClass, count: Int) {
+        if (count <= 0 || !SimEligibility.hasLivingSociety(planet) || !SimFrontier.areStationsAndTransportsUnlocked(planet)) {
+            return
+        }
+        val fleet = state.fleets.firstOrNull {
+            it.ownerPlanetId == planet.id && it.currentPlanetId == planet.id
+        } ?: SimMilitary.createFleet(state, planet, "Flota ${planet.name.take(8)}")
+        if (!state.fleets.contains(fleet)) return
+        when (shipClass) {
+            ShipClass.CORVETTE -> fleet.corvettes += count
+            ShipClass.COLLECTOR -> fleet.collectors += count
+            ShipClass.DESTROYER -> fleet.destroyers += count
+            ShipClass.CRUISER -> fleet.cruisers += count
+            ShipClass.BATTLESHIP -> fleet.battleships += count
+            ShipClass.COLOSSAL -> fleet.colossals += count
+        }
+        SimMilitary.recalcFleetStats(fleet, refillToMax = true)
     }
 
     fun milestoneBadgeText(phase: ProgressionPhase): String = when (phase) {

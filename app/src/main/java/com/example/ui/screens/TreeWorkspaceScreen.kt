@@ -1,8 +1,6 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,10 +11,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -27,15 +25,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Eco
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.RocketLaunch
-import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -46,45 +40,31 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.PlanetData
-import com.example.core.ProgressionPhase
 import com.example.core.SimFormat
-import com.example.core.SimFrontier
 import com.example.core.SimTechTree
-import com.example.core.SimUniqueTrees
+import com.example.core.SimUnified4XTree
 import com.example.core.TechNode
 import com.example.ui.ZeroEpochUiState
 import com.example.ui.components.AsyncDrawableImage
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.StatusPill
-import com.example.ui.components.techCardDrawable
 import com.example.ui.theme.BioEmerald
 import com.example.ui.theme.CosmicGlass
 import com.example.ui.theme.CosmicGlassHairline
@@ -97,29 +77,13 @@ import com.example.ui.theme.SolarCrimson
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletDebt
-import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
-
-private val NODE_WIDTH = 208.dp
-private val NODE_HEIGHT = 104.dp
-private val COL_GAP = 54.dp
-private val ROW_GAP = 16.dp
-private val CANVAS_PAD_X = 24.dp
-private val HEADER_BAND_H = 56.dp
-
-private data class PositionedTechNode(
-    val node: TechNode,
-    val colIndex: Int,
-    val bandIndex: Int,
-    val xPx: Float,
-    val yPx: Float
-)
 
 /**
- * Pestaña ÚNICA de Tecnología: árbol horizontal continuo con las 4 bandas:
- *  I · Planeta (Energía) -> II · Biosfera (Energía + Biomasa) -> III · Civilización -> IV · Cosmos y Guerra.
- * Auto-enfoca el proyecto activo o el siguiente nodo disponible al abrir.
+ * Pantalla única de Investigación 4X:
+ * - Un solo flujo lineal por eras (Era I -> Era II -> Era III -> Era IV).
+ * - Costes exclusivos en Energía, Minerales y Ciencia.
+ * - Oculta por completo eras y tecnologías futuras aún no desbloqueadas.
+ * - Confirmación con reembolso exacto al cancelar o reemplazar un proyecto.
  */
 @Composable
 fun TreeWorkspaceScreen(
@@ -134,105 +98,38 @@ fun TreeWorkspaceScreen(
 
     val planet = uiState.selectedPlanet ?: uiState.world.planets.firstOrNull() ?: PlanetData()
     val revision = uiState.revision
-    val star = remember(planet.starId, uiState.world.stars) {
-        uiState.world.stars.firstOrNull { it.id == planet.starId } ?: uiState.world.stars.firstOrNull()
+
+    val visibleEras = remember(planet.id, planet.unlockedTechs.size, planet.civRank, revision) {
+        SimUnified4XTree.visibleErasFor(planet)
     }
-    val formNodes = remember {
-        SimTechTree.all.filter { it.phase == ProgressionPhase.PLANETARY_FORCES && it.id.startsWith("form_") }
+    val visibleNodes = remember(visibleEras, planet.unlockedTechs.size, revision) {
+        visibleEras.flatMap { band -> SimUnified4XTree.visibleNodesForEra(planet, band) }
     }
-
-    val columns = remember(
-        planet.id,
-        planet.exoplanetType,
-        planet.planetFormed,
-        planet.lifeBranchId,
-        planet.civTreeId,
-        planet.unlockedTechs.size,
-        revision
-    ) {
-        val effectiveStar = star ?: com.example.core.StarData(starType = com.example.core.StarPreset.YELLOW.id)
-        SimUniqueTrees.unifiedTreeColumnsFor(effectiveStar, planet, formNodes)
-    }
-
-    val allNodes = remember(columns) { columns.flatMap { it.nodes } }
-    val density = LocalDensity.current
-    val nodeWPx = with(density) { NODE_WIDTH.toPx() }
-    val nodeHPx = with(density) { NODE_HEIGHT.toPx() }
-    val colGapPx = with(density) { COL_GAP.toPx() }
-    val rowGapPx = with(density) { ROW_GAP.toPx() }
-    val padXPx = with(density) { CANVAS_PAD_X.toPx() }
-    val bandHPx = with(density) { HEADER_BAND_H.toPx() }
-
-    val maxRowsInAnyCol = remember(columns) { columns.maxOfOrNull { it.nodes.size } ?: 1 }
-    val contentHeightDp = HEADER_BAND_H + (NODE_HEIGHT + ROW_GAP) * maxRowsInAnyCol + 32.dp
-    val contentWidthDp = CANVAS_PAD_X * 2 + (NODE_WIDTH + COL_GAP) * columns.size.coerceAtLeast(1)
-
-    val positioned = remember(columns, density) {
-        val map = linkedMapOf<String, PositionedTechNode>()
-        columns.forEach { col ->
-            val colX = padXPx + col.colIndex * (nodeWPx + colGapPx)
-            val totalColH = col.nodes.size * nodeHPx + (col.nodes.size - 1).coerceAtLeast(0) * rowGapPx
-            val maxColH = maxRowsInAnyCol * nodeHPx + (maxRowsInAnyCol - 1).coerceAtLeast(0) * rowGapPx
-            val startY = bandHPx + 12f + ((maxColH - totalColH) / 2f).coerceAtLeast(0f)
-            col.nodes.forEachIndexed { rIdx, node ->
-                map[node.id] = PositionedTechNode(
-                    node = node,
-                    colIndex = col.colIndex,
-                    bandIndex = col.bandIndex,
-                    xPx = colX,
-                    yPx = startY + rIdx * (nodeHPx + rowGapPx)
-                )
-            }
-        }
-        map
-    }
-
-    val defaultFocusId = remember(focusNodeId, planet.activeResearchId, allNodes, planet.unlockedTechs.size) {
-        focusNodeId?.takeIf { positioned.containsKey(it) }
-            ?: planet.activeResearchId.takeIf { positioned.containsKey(it) }
-            ?: allNodes.firstOrNull { !planet.unlockedTechs.contains(it.id) && SimTechTree.canPurchase(planet, it) }?.id
-            ?: allNodes.firstOrNull { !planet.unlockedTechs.contains(it.id) }?.id
-            ?: allNodes.firstOrNull()?.id
+    val defaultNodeId = remember(focusNodeId, planet.activeResearchId, visibleNodes) {
+        focusNodeId?.takeIf { id -> visibleNodes.any { it.id == id } }
+            ?: planet.activeResearchId.takeIf { id -> visibleNodes.any { it.id == id } }
+            ?: visibleNodes.lastOrNull { !planet.unlockedTechs.contains(it.id) }?.id
+            ?: visibleNodes.lastOrNull()?.id
             ?: ""
     }
 
-    var selectedNodeId by remember(planet.id) { mutableStateOf(defaultFocusId) }
+    var selectedNodeId by remember(planet.id) { mutableStateOf(defaultNodeId) }
     var confirmReplaceNodeId by remember { mutableStateOf<String?>(null) }
+    var confirmCancelActive by remember { mutableStateOf(false) }
 
-    val selectedNode = remember(selectedNodeId, allNodes, defaultFocusId) {
-        allNodes.firstOrNull { it.id == selectedNodeId }
-            ?: allNodes.firstOrNull { it.id == defaultFocusId }
-            ?: allNodes.firstOrNull()
+    val selectedNode = remember(selectedNodeId, visibleNodes, defaultNodeId) {
+        visibleNodes.firstOrNull { it.id == selectedNodeId }
+            ?: visibleNodes.firstOrNull { it.id == defaultNodeId }
+            ?: visibleNodes.firstOrNull()
     }
-
-    val hScroll = rememberScrollState()
-    val vScroll = rememberScrollState()
-    val scope = rememberCoroutineScope()
-
-    fun scrollToNode(nodeId: String, animate: Boolean = true) {
-        val p = positioned[nodeId] ?: return
-        scope.launch {
-            val targetX = (p.xPx - with(density) { 80.dp.toPx() }).roundToInt().coerceAtLeast(0)
-            if (animate) {
-                hScroll.animateScrollTo(targetX)
-            } else {
-                hScroll.scrollTo(targetX)
-            }
-        }
+    val activeResearchNode = remember(planet.activeResearchId, revision) {
+        if (planet.activeResearchId.isNotBlank()) SimTechTree.getById(planet.activeResearchId) else null
     }
-
-    LaunchedEffect(planet.id, focusNodeId) {
-        if (defaultFocusId.isNotBlank()) {
-            selectedNodeId = defaultFocusId
-            scrollToNode(defaultFocusId, animate = false)
-        }
+    val biomeBonus = remember(planet.exoplanetType) {
+        SimUnified4XTree.biomeBonusFor(planet.exoplanetType)
     }
-
-    val activeResearchNode = remember(planet.activeResearchId) {
-        SimTechTree.getById(planet.activeResearchId)
-    }
-    val civMeta = remember(planet.civTreeId, planet.lifeBranchId, planet.exoplanetType) {
-        SimUniqueTrees.civArchetypes[SimUniqueTrees.resolveCivTreeId(planet)]
+    val currentEraIdx = remember(planet.unlockedTechs.size, planet.civRank) {
+        SimUnified4XTree.currentEraIndex(planet)
     }
 
     Box(modifier = modifier.fillMaxSize().background(CosmicVoid)) {
@@ -246,7 +143,7 @@ fun TreeWorkspaceScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(Color(0xD8060B16), Color(0xF0040812))))
+                .background(Brush.verticalGradient(listOf(Color(0xDD060B16), Color(0xF2040812))))
         )
 
         Column(
@@ -256,7 +153,7 @@ fun TreeWorkspaceScreen(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Cabecera unificada
+            // Cabecera unificada con los 4 recursos
             GlassPanel(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -282,44 +179,32 @@ fun TreeWorkspaceScreen(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Árbol Tecnológico Único",
+                                text = "Investigación 4X · Era ${currentEraIdx + 1}",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${planet.name} · Etapa ${planet.civRank}/12 (${planet.civStage})${civMeta?.let { " · ${it.title}" } ?: ""}",
+                                text = "${planet.name} · ${biomeBonus.summary}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = OrbitalCyan,
+                                color = BioEmerald,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        StatusPill("⚡ ${SimFormat.compact(planet.energy)}", SolarAmber)
-                        if (planet.civRank >= 1 || planet.lifeSeeded || planet.biomass > 0.0) {
-                            StatusPill("Bio ${SimFormat.compact(planet.biomass)}", BioEmerald)
-                        }
-                        if (SimFrontier.isMineralsUnlocked(planet)) {
-                            StatusPill("Min ${SimFormat.compact(planet.minerals)}", HydroTeal)
-                        }
-                        if (planet.civRank >= 3 || planet.science > 0.0) {
-                            StatusPill("Cien ${SimFormat.compact(planet.science)}", OrbitalCyan)
-                        }
-                        IconButton(
-                            onClick = { scrollToNode(defaultFocusId) },
-                            modifier = Modifier.testTag("tree_focus_active_btn")
-                        ) {
-                            Icon(Icons.Filled.MyLocation, contentDescription = "Ir al nodo activo", tint = SolarAmber)
-                        }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        StatusPill("Ene ${SimFormat.compact(planet.energy)}", SolarAmber)
+                        StatusPill("Min ${SimFormat.compact(planet.minerals)}", HydroTeal)
+                        StatusPill("Cie ${SimFormat.compact(planet.science)}", OrbitalCyan)
+                        StatusPill("Pob ${SimFormat.compact(planet.totalPopulation)}", BioEmerald)
                     }
                 }
             }
 
-            // Barra de investigación en curso
+            // Barra de investigación en curso con cancelación segura y reembolso
             if (activeResearchNode != null) {
                 val pct = if (planet.activeResearchTotal > 0) {
                     (planet.activeResearchProgress.toFloat() / planet.activeResearchTotal.toFloat()).coerceIn(0f, 1f)
@@ -332,10 +217,7 @@ fun TreeWorkspaceScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                selectedNodeId = activeResearchNode.id
-                                scrollToNode(activeResearchNode.id)
-                            }
+                            .clickable { selectedNodeId = activeResearchNode.id }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -359,14 +241,17 @@ fun TreeWorkspaceScreen(
                                 trackColor = CosmicOutline.copy(alpha = 0.35f)
                             )
                         }
-                        IconButton(onClick = onCancelResearch, modifier = Modifier.testTag("cancel_active_research_btn")) {
+                        IconButton(
+                            onClick = { confirmCancelActive = true },
+                            modifier = Modifier.testTag("cancel_active_research_btn")
+                        ) {
                             Icon(Icons.Filled.Close, contentDescription = "Cancelar investigación", tint = SolarCrimson)
                         }
                     }
                 }
             }
 
-            // Lienzo horizontal continuo de las 4 épocas
+            // Flujo lineal único horizontal por eras desbloqueadas (eras futuras ocultas)
             GlassPanel(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -374,227 +259,65 @@ fun TreeWorkspaceScreen(
                 shape = RoundedCornerShape(18.dp),
                 accentBorder = CosmicGlassHairline
             ) {
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .horizontalScroll(hScroll)
-                        .verticalScroll(vScroll)
+                        .horizontalScroll(rememberScrollState())
+                        .verticalScroll(rememberScrollState())
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(contentWidthDp)
-                            .height(contentHeightDp)
-                    ) {
-                        // Fondos de las 4 bandas continuas + cabeceras de columna
-                        val bandColors = listOf(SolarAmber, BioEmerald, OrbitalCyan, VioletDebt)
-                        val bandTitles = listOf("I · PLANETA (Energía)", "II · BIOSFERA (Mixto)", "III · CIVILIZACIÓN", "IV · COSMOS Y GUERRA")
-
-                        val bandRanges = remember(columns) {
-                            (0..3).mapNotNull { b ->
-                                val cols = columns.filter { it.bandIndex == b }
-                                if (cols.isEmpty()) null
-                                else Triple(b, cols.first().colIndex, cols.last().colIndex)
-                            }
+                    visibleEras.forEach { band ->
+                        val eraNodes = SimUnified4XTree.visibleNodesForEra(planet, band)
+                        val eraAccent = when (band.eraIndex) {
+                            0 -> BioEmerald
+                            1 -> SolarAmber
+                            2 -> OrbitalCyan
+                            else -> Color(0xFF9F8CFF)
                         }
-
-                        bandRanges.forEach { (bIdx, firstCol, lastCol) ->
-                            val startX = CANVAS_PAD_X + (NODE_WIDTH + COL_GAP) * firstCol - 10.dp
-                            val spanW = (NODE_WIDTH + COL_GAP) * (lastCol - firstCol + 1) - COL_GAP + 20.dp
-                            val bColor = bandColors.getOrElse(bIdx) { OrbitalCyan }
-                            Box(
-                                modifier = Modifier
-                                    .offset(x = startX, y = 4.dp)
-                                    .width(spanW)
-                                    .height(contentHeightDp - 8.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(bColor.copy(alpha = 0.055f))
-                                    .border(1.dp, bColor.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
-                            )
-                            Text(
-                                text = bandTitles.getOrElse(bIdx) { "" },
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = bColor,
-                                modifier = Modifier.offset(x = startX + 12.dp, y = 10.dp),
-                                maxLines = 1
-                            )
-                        }
-
-                        // Subtítulos por columna
-                        columns.forEach { col ->
-                            val colX = CANVAS_PAD_X + (NODE_WIDTH + COL_GAP) * col.colIndex
-                            Text(
-                                text = col.label.uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextMuted,
-                                modifier = Modifier.offset(x = colX, y = 30.dp),
-                                maxLines = 1
-                            )
-                        }
-
-                        // Conectores curvos entre prerequisitos
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            positioned.values.forEach { target ->
-                                val unlockedTarget = planet.unlockedTechs.contains(target.node.id)
-                                target.node.prereqIds.forEach { preId ->
-                                    val src = positioned[preId] ?: return@forEach
-                                    val unlockedSrc = planet.unlockedTechs.contains(preId)
-                                    val start = Offset(src.xPx + nodeWPx, src.yPx + nodeHPx / 2f)
-                                    val end = Offset(target.xPx, target.yPx + nodeHPx / 2f)
-                                    val midX = (start.x + end.x) / 2f
-                                    val path = Path().apply {
-                                        moveTo(start.x, start.y)
-                                        cubicTo(midX, start.y, midX, end.y, end.x, end.y)
-                                    }
-                                    val lineColor = when {
-                                        unlockedTarget && unlockedSrc -> BioEmerald
-                                        unlockedSrc -> SolarAmber.copy(alpha = 0.78f)
-                                        else -> CosmicOutline.copy(alpha = 0.35f)
-                                    }
-                                    val dash = if (unlockedSrc) null else PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-                                    drawPath(
-                                        path = path,
-                                        color = lineColor,
-                                        style = Stroke(
-                                            width = if (unlockedTarget) 4.2f else if (unlockedSrc) 3.2f else 2.2f,
-                                            cap = StrokeCap.Round,
-                                            pathEffect = dash
-                                        )
-                                    )
-                                }
-                            }
-                        }
-
-                        // Tarjetas de nodo
-                        positioned.values.forEach { p ->
-                            val node = p.node
-                            val isUnlocked = planet.unlockedTechs.contains(node.id)
-                            val isActive = planet.activeResearchId == node.id
-                            val canBuy = SimTechTree.canPurchase(planet, node)
-                            val isSelected = selectedNode?.id == node.id
-                            val bandColor = bandColors.getOrElse(p.bandIndex) { OrbitalCyan }
-
-                            val borderColor = when {
-                                isSelected -> Color.White
-                                isActive -> SolarAmber
-                                isUnlocked -> BioEmerald
-                                canBuy -> bandColor
-                                else -> CosmicOutline.copy(alpha = 0.35f)
-                            }
-                            val bgColor = when {
-                                isUnlocked -> BioEmerald.copy(alpha = 0.16f)
-                                isActive -> SolarAmber.copy(alpha = 0.18f)
-                                canBuy -> CosmicGlass.copy(alpha = 0.92f)
-                                else -> CosmicVoid.copy(alpha = 0.72f)
-                            }
-                            val statusIcon = when {
-                                isUnlocked -> Icons.Filled.CheckCircle
-                                isActive -> Icons.Filled.Timer
-                                canBuy -> when (p.bandIndex) {
-                                    0 -> Icons.Filled.Public
-                                    1 -> Icons.Filled.Eco
-                                    2 -> Icons.Filled.Science
-                                    else -> Icons.Filled.RocketLaunch
-                                }
-                                else -> Icons.Filled.Lock
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .offset { IntOffset(p.xPx.roundToInt(), p.yPx.roundToInt()) }
-                                    .width(NODE_WIDTH)
-                                    .height(NODE_HEIGHT)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(bgColor)
-                                    .border(if (isSelected || isActive) 2.dp else 1.2.dp, borderColor, RoundedCornerShape(14.dp))
-                                    .clickable { selectedNodeId = node.id }
-                                    .padding(8.dp)
-                                    .testTag("tech_node_${node.id}")
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(CosmicGlass.copy(alpha = 0.55f))
+                                .border(1.dp, eraAccent.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        AsyncDrawableImage(
-                                            resId = techCardDrawable(node, planet.exoplanetType),
-                                            contentDescription = node.name,
-                                            contentScale = ContentScale.Crop,
-                                            maxDimPx = 160,
-                                            modifier = Modifier
-                                                .size(28.dp)
-                                                .clip(RoundedCornerShape(7.dp))
-                                        )
-                                        Text(
-                                            text = node.name,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = if (isUnlocked || isActive || canBuy) TextPrimary else TextSecondary,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        val statusLabel = when {
-                                            isUnlocked -> "Completado"
-                                            isActive -> "${planet.activeResearchProgress}/${planet.activeResearchTotal} eras"
-                                            canBuy -> "${SimTechTree.durationEras(node)} eras"
-                                            else -> "Et. ${node.minCivRank}"
-                                        }
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        ) {
-                                            Icon(
-                                                statusIcon,
-                                                contentDescription = null,
-                                                tint = when {
-                                                    isUnlocked -> BioEmerald
-                                                    isActive -> SolarAmber
-                                                    canBuy -> bandColor
-                                                    else -> TextMuted
-                                                },
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                            Text(
-                                                text = statusLabel,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = when {
-                                                    isUnlocked -> BioEmerald
-                                                    isActive -> SolarAmber
-                                                    canBuy -> TextPrimary
-                                                    else -> TextMuted
-                                                },
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        val eCost = SimTechTree.unifiedEnergyCost(node)
-                                        val bCost = SimTechTree.unifiedBiomassCost(node)
-                                        val mCost = SimTechTree.unifiedMineralCost(node)
-                                        val sCost = SimTechTree.unifiedScienceCost(node)
-                                        val compactCost = buildString {
-                                            if (eCost > 0) append("${SimFormat.compact(eCost)}E ")
-                                            if (bCost > 0) append("${SimFormat.compact(bCost)}B ")
-                                            if (mCost > 0) append("${SimFormat.compact(mCost)}M ")
-                                            if (sCost > 0) append("${SimFormat.compact(sCost)}C")
-                                        }.trim()
-                                        Text(
-                                            text = if (isUnlocked) "✓" else compactCost,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (isUnlocked) BioEmerald else SolarAmber,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
+                                StatusPill(band.title, eraAccent)
+                                Text(
+                                    text = band.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary,
+                                    maxLines = 1
+                                )
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                eraNodes.forEachIndexed { idx, node ->
+                                    val isUnlocked = planet.unlockedTechs.contains(node.id)
+                                    val isActive = planet.activeResearchId == node.id
+                                    val isSelected = selectedNode?.id == node.id
+                                    UnifiedTechCard(
+                                        node = node,
+                                        accent = eraAccent,
+                                        isUnlocked = isUnlocked,
+                                        isActive = isActive,
+                                        isSelected = isSelected,
+                                        onClick = { selectedNodeId = node.id }
+                                    )
+                                    if (idx < eraNodes.lastIndex) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                            contentDescription = null,
+                                            tint = if (isUnlocked) eraAccent else CosmicOutline,
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
@@ -604,19 +327,26 @@ fun TreeWorkspaceScreen(
                 }
             }
 
-            // Panel inferior de detalle del nodo seleccionado
+            // Panel inferior de detalle y acción para el nodo seleccionado
             if (selectedNode != null) {
                 val isUnlocked = planet.unlockedTechs.contains(selectedNode.id)
                 val isActive = planet.activeResearchId == selectedNode.id
-                val canBuy = SimTechTree.canPurchase(planet, selectedNode)
-                val checks = SimTechTree.requirementBreakdown(planet, selectedNode)
+                val canBuy = !isUnlocked && !isActive && SimTechTree.canPurchase(planet, selectedNode)
                 val lockText = SimTechTree.lockReason(planet, selectedNode)
+                val costParts = buildList {
+                    val e = SimTechTree.unifiedEnergyCost(selectedNode)
+                    val m = SimTechTree.unifiedMineralCost(selectedNode)
+                    val s = SimTechTree.unifiedScienceCost(selectedNode)
+                    if (e > 0) add("Ene ${SimFormat.compact(e)}")
+                    if (m > 0) add("Min ${SimFormat.compact(m)}")
+                    if (s > 0) add("Cie ${SimFormat.compact(s)}")
+                }.joinToString(" · ")
 
                 GlassPanel(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     accentBorder = when {
-                        isUnlocked -> BioEmerald.copy(alpha = 0.6f)
+                        isUnlocked -> BioEmerald.copy(alpha = 0.55f)
                         isActive -> SolarAmber.copy(alpha = 0.65f)
                         canBuy -> OrbitalCyan.copy(alpha = 0.65f)
                         else -> CosmicGlassHairline
@@ -625,29 +355,26 @@ fun TreeWorkspaceScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        AsyncDrawableImage(
-                            resId = techCardDrawable(selectedNode, planet.exoplanetType),
-                            contentDescription = selectedNode.name,
-                            contentScale = ContentScale.Crop,
-                            maxDimPx = 256,
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                        )
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = selectedNode.name,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                StatusPill("${SimTechTree.durationEras(selectedNode)} eras", SolarAmber)
+                                if (costParts.isNotBlank()) {
+                                    StatusPill(costParts, OrbitalCyan)
+                                }
+                            }
                             Text(
-                                text = selectedNode.name,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${selectedNode.shortDesc} · Efecto: ${selectedNode.effectText}",
+                                text = "${selectedNode.shortDesc} · ${selectedNode.effectText}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary,
                                 maxLines = 2,
@@ -658,7 +385,7 @@ fun TreeWorkspaceScreen(
                                     isUnlocked -> "Tecnología completada."
                                     isActive -> "Investigación en curso (${planet.activeResearchProgress}/${planet.activeResearchTotal} eras)."
                                     lockText != null -> lockText
-                                    else -> checks.take(3).joinToString(" · ") { it.label }
+                                    else -> "Lista para iniciar."
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = when {
@@ -666,15 +393,19 @@ fun TreeWorkspaceScreen(
                                     isActive -> SolarAmber
                                     canBuy -> OrbitalCyan
                                     else -> SolarCrimson
-                                },
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                }
                             )
                         }
                         if (isUnlocked) {
                             StatusPill("Lista", BioEmerald)
                         } else if (isActive) {
-                            StatusPill("${planet.activeResearchProgress}/${planet.activeResearchTotal}", SolarAmber)
+                            OutlinedButton(
+                                onClick = { confirmCancelActive = true },
+                                modifier = Modifier.height(48.dp).testTag("detail_cancel_research_btn"),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("Cancelar", color = SolarCrimson)
+                            }
                         } else {
                             Button(
                                 onClick = {
@@ -696,7 +427,7 @@ fun TreeWorkspaceScreen(
                                     disabledContentColor = TextMuted
                                 )
                             ) {
-                                Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Investigar", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                             }
@@ -708,11 +439,15 @@ fun TreeWorkspaceScreen(
     }
 
     if (confirmReplaceNodeId != null) {
+        val replaceRefund = remember(planet.activeResearchId, planet.activeResearchProgress, planet.activeResearchTotal) {
+            SimTechTree.computeResearchRefund(planet)
+        }
+        val refundLine = if (replaceRefund.hasAny) "\n\nReembolso: ${replaceRefund.summaryText()}." else ""
         AlertDialog(
             onDismissRequest = { confirmReplaceNodeId = null },
             containerColor = Color(0xFF0F182A),
             title = { Text("¿Reemplazar investigación?", color = TextPrimary) },
-            text = { Text("Se cancelará el proyecto en curso para iniciar el nuevo.", color = TextSecondary) },
+            text = { Text("Se cancelará el proyecto en curso para iniciar el nuevo.$refundLine", color = TextSecondary) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -728,6 +463,95 @@ fun TreeWorkspaceScreen(
                     Text("Seguir actual", color = TextPrimary)
                 }
             }
+        )
+    }
+
+    if (confirmCancelActive && activeResearchNode != null) {
+        val refund = remember(planet.activeResearchId, planet.activeResearchProgress, planet.activeResearchTotal) {
+            SimTechTree.computeResearchRefund(planet)
+        }
+        val refundLine = if (refund.hasAny) "\n\nRecibirás: ${refund.summaryText()}." else ""
+        AlertDialog(
+            onDismissRequest = { confirmCancelActive = false },
+            containerColor = Color(0xFF0F182A),
+            title = { Text("¿Cancelar investigación?", color = TextPrimary) },
+            text = { Text("Se detendrá «${activeResearchNode.name}» (${planet.activeResearchProgress}/${planet.activeResearchTotal} eras).$refundLine", color = TextSecondary) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmCancelActive = false
+                        onCancelResearch()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = SolarCrimson, contentColor = TextPrimary)
+                ) { Text("Cancelar y reembolsar") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { confirmCancelActive = false }) {
+                    Text("Mantener", color = TextPrimary)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun UnifiedTechCard(
+    node: TechNode,
+    accent: Color,
+    isUnlocked: Boolean,
+    isActive: Boolean,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    val borderColor = when {
+        isSelected -> SolarAmber
+        isActive -> SolarAmber.copy(alpha = 0.78f)
+        isUnlocked -> BioEmerald.copy(alpha = 0.72f)
+        else -> accent.copy(alpha = 0.45f)
+    }
+    Column(
+        modifier = Modifier
+            .width(196.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (isUnlocked) Color(0xFF0E2A22).copy(alpha = 0.85f)
+                else Color(0xFF0B1628).copy(alpha = 0.90f)
+            )
+            .border(if (isSelected) 2.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(10.dp)
+            .testTag("tech_node_${node.id}"),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (node.isMilestone) "HITO" else "TECNOLOGÍA",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = if (node.isMilestone) SolarAmber else accent
+            )
+            if (isUnlocked) {
+                Icon(Icons.Filled.CheckCircle, contentDescription = "Completada", tint = BioEmerald, modifier = Modifier.size(16.dp))
+            } else if (isActive) {
+                Icon(Icons.Filled.Bolt, contentDescription = "En curso", tint = SolarAmber, modifier = Modifier.size(16.dp))
+            }
+        }
+        Text(
+            text = node.name,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = TextPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = node.effectText,
+            style = MaterialTheme.typography.labelSmall,
+            color = TextSecondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

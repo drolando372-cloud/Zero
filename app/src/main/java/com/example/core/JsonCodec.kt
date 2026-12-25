@@ -66,12 +66,8 @@ object JsonCodec {
 
     private fun formatDouble(d: Double): String {
         if (!d.isFinite()) return "0.0"
-        val rounded = (d * 10000.0).roundToLong() / 10000.0
-        return if (rounded == rounded.toLong().toDouble()) {
-            String.format(Locale.US, "%.1f", rounded)
-        } else {
-            rounded.toString()
-        }
+        if (d == 0.0) return "0.0"
+        return d.toString()
     }
 
     private fun quote(s: String): String {

@@ -58,6 +58,7 @@ object SimConstants {
     const val TEMP_MAX = 1500.0
     const val EXTINCTION_THRESHOLD = 5.0
     const val MAX_STAGE_RANK = 12
+    const val CURRENT_SAVE_SCHEMA_VERSION = 2
 
     fun safeDouble(value: Any?, fallback: Double = 0.0): Double {
         val d = when (value) {
@@ -928,7 +929,7 @@ enum class ShipClass(
         roleLabel = "Enjambre rápido · Evasión alta",
         minCivRank = 8,
         energyCost = 240.0,
-        biomassCost = 100.0,
+        biomassCost = 0.0,
         scienceCost = 95.0,
         mineralCost = 280.0,
         hull = 65.0,
@@ -946,7 +947,7 @@ enum class ShipClass(
         roleLabel = "Limpia basura espacial y recupera minerales",
         minCivRank = 8,
         energyCost = 220.0,
-        biomassCost = 90.0,
+        biomassCost = 0.0,
         scienceCost = 80.0,
         mineralCost = 240.0,
         hull = 85.0,
@@ -964,7 +965,7 @@ enum class ShipClass(
         roleLabel = "Defensa puntual · Intercepta misiles",
         minCivRank = 9,
         energyCost = 950.0,
-        biomassCost = 340.0,
+        biomassCost = 0.0,
         scienceCost = 420.0,
         mineralCost = 1100.0,
         hull = 135.0,
@@ -982,7 +983,7 @@ enum class ShipClass(
         roleLabel = "Artillería pesada y bombardeo orbital",
         minCivRank = 9,
         energyCost = 3600.0,
-        biomassCost = 1200.0,
+        biomassCost = 0.0,
         scienceCost = 1850.0,
         mineralCost = 4200.0,
         hull = 290.0,
@@ -1000,7 +1001,7 @@ enum class ShipClass(
         roleLabel = "Nave capital de flota · Largo alcance",
         minCivRank = 10,
         energyCost = 14500.0,
-        biomassCost = 4600.0,
+        biomassCost = 0.0,
         scienceCost = 7800.0,
         mineralCost = 16500.0,
         hull = 600.0,
@@ -1018,7 +1019,7 @@ enum class ShipClass(
         roleLabel = "Insignia titánica post-Dyson · Domina sistemas",
         minCivRank = 12,
         energyCost = 125000.0,
-        biomassCost = 32000.0,
+        biomassCost = 0.0,
         scienceCost = 68000.0,
         mineralCost = 145000.0,
         hull = 3400.0,
@@ -1053,11 +1054,11 @@ enum class ArmyType(
         id = "ASSAULT_INFANTRY",
         label = "Infantería Táctica",
         roleLabel = "Guarnición continental e invasión base",
-        minCivRank = 3,
+        minCivRank = 6,
         energyCost = 55.0,
-        biomassCost = 75.0,
+        biomassCost = 0.0,
         scienceCost = 20.0,
-        mineralCost = 0.0,
+        mineralCost = 40.0,
         power = 14.0,
         maxHp = 40.0,
         fortDamageMult = 1.0
@@ -1068,7 +1069,7 @@ enum class ArmyType(
         roleLabel = "Asalto rápido continental tras bombardeo",
         minCivRank = 6,
         energyCost = 150.0,
-        biomassCost = 140.0,
+        biomassCost = 0.0,
         scienceCost = 85.0,
         mineralCost = 90.0,
         power = 24.0,
@@ -1081,7 +1082,7 @@ enum class ArmyType(
         roleLabel = "Rompe fortificaciones y defiende continentes",
         minCivRank = 6,
         energyCost = 360.0,
-        biomassCost = 210.0,
+        biomassCost = 0.0,
         scienceCost = 210.0,
         mineralCost = 340.0,
         power = 40.0,
@@ -1094,7 +1095,7 @@ enum class ArmyType(
         roleLabel = "Batallones sintéticos incansables sin bajas orgánicas",
         minCivRank = 7,
         energyCost = 720.0,
-        biomassCost = 120.0,
+        biomassCost = 0.0,
         scienceCost = 520.0,
         mineralCost = 850.0,
         power = 62.0,
@@ -1107,7 +1108,7 @@ enum class ArmyType(
         roleLabel = "Fuerza especial adaptada al armamento del planeta",
         minCivRank = 8,
         energyCost = 1600.0,
-        biomassCost = 920.0,
+        biomassCost = 0.0,
         scienceCost = 1100.0,
         mineralCost = 1400.0,
         power = 96.0,
@@ -1552,6 +1553,10 @@ data class PlanetData(
     var activeResearchId: String = "",
     var activeResearchProgress: Int = 0,
     var activeResearchTotal: Int = 0,
+    var activeResearchPaidEnergy: Double = 0.0,
+    var activeResearchPaidBiomass: Double = 0.0,
+    var activeResearchPaidMinerals: Double = 0.0,
+    var activeResearchPaidScience: Double = 0.0,
     var autoManage: Boolean = false,
     var speciesTraitId: String = "",
     var speciesTraitName: String = "",
@@ -1593,8 +1598,32 @@ data class PlanetData(
     var explorationStatus: String = "EXPLORED", // UNKNOWN, RADIO_SIGNAL, EXPLORED
     var occupationStatus: String = "FREE",      // FREE, ANNEXED, VASSAL, ENSLAVED, RAZED
     var pendingOccupationChoice: Boolean = false,
-    var lastDisasterSummary: String = ""
+    var lastDisasterSummary: String = "",
+    // Campos opcionales Fase 3 (retrocompatibles por defecto, sin alterar save_schema_version)
+    var pendingHazardId: String = "",
+    var pendingHazardCause: String = "",
+    var pendingHazardWarningTicks: Int = 0,
+    var pendingHazardSeverity: Double = 0.0,
+    var pendingHazardMitigated: Boolean = false,
+    var hazardCooldown: Int = 0,
+    var lastHazardId: String = "",
+    var lastHazardEpoch: Int = -999,
+    var lastSocialCrisisEpoch: Int = -999
 ) {
+    /** Estabilidad ambiental (clima, atmósfera, agua, radiación y polución). */
+    var environmentalStability: Double
+        get() = stability
+        set(value) {
+            stability = SimConstants.clampf(value, 0.0, 100.0)
+        }
+
+    /** Orden social (cohesión, gobierno, diplomacia y conflictos). */
+    var socialOrder: Double
+        get() = societyUnity
+        set(value) {
+            societyUnity = SimConstants.clampf(value, 0.0, 100.0)
+        }
+
     fun isPlanetComplete(): Boolean =
         isPlayerControlled && dysonSphereComplete && regions.isNotEmpty() &&
             regions.all { it.ownerId == "PLAYER" || it.ownerId == id }
@@ -1647,13 +1676,55 @@ data class PlanetData(
     fun addUnifiedScience(amount: Double) {
         if (amount <= 0.0) return
         if (civRank >= 6) {
-            val next = (maxOf(culture, sciencePoints) + amount).coerceAtMost(1e12)
-            culture = next
-            sciencePoints = next
+            addSocietyScience(amount)
         } else {
             genome = (genome + amount).coerceAtMost(1e9)
         }
     }
+
+    /** Autoridad única para Ciencia/Cultura social (mantiene paridad estricta con ambos campos heredados). */
+    val societyScience: Double
+        get() = maxOf(
+            SimConstants.safeDouble(culture, 0.0),
+            SimConstants.safeDouble(sciencePoints, 0.0)
+        ).coerceAtLeast(0.0)
+
+    val societySciencePerEra: Double
+        get() = maxOf(
+            SimConstants.safeDouble(culturePerEra, 0.0),
+            SimConstants.safeDouble(sciencePerEra, 0.0)
+        ).coerceAtLeast(0.0)
+
+    fun setSocietyScience(value: Double) {
+        val safe = SimConstants.clampf(SimConstants.safeDouble(value, 0.0), 0.0, 1e12)
+        culture = safe
+        sciencePoints = safe
+    }
+
+    fun addSocietyScience(delta: Double) {
+        if (!delta.isFinite() || delta <= 0.0) return
+        setSocietyScience(societyScience + delta)
+    }
+
+    fun spendSocietyScience(cost: Double): Boolean {
+        val safeCost = SimConstants.safeDouble(cost, 0.0).coerceAtLeast(0.0)
+        if (societyScience + 0.001 < safeCost) return false
+        setSocietyScience((societyScience - safeCost).coerceAtLeast(0.0))
+        return true
+    }
+
+    fun setSocietySciencePerEra(rate: Double) {
+        val safe = SimConstants.clampf(SimConstants.safeDouble(rate, 0.0), 0.0, 1e10)
+        culturePerEra = safe
+        sciencePerEra = safe
+    }
+
+    /** Autoridad única para activos espaciales reales desde las colecciones canónicas de WorldState. */
+    fun realShipCount(world: WorldState): Int =
+        world.fleets.filter { it.ownerPlanetId == id }.sumOf { it.totalShips }.coerceAtLeast(0)
+
+    fun realStationCount(world: WorldState): Int =
+        world.stations.count { it.ownerPlanetId == id }.coerceAtLeast(0)
 
     val avgTemp: Double
         get() = if (cells.isNotEmpty()) cells.sumOf { it.temp } / cells.size.toDouble() else 285.0
@@ -1661,8 +1732,14 @@ data class PlanetData(
     val avgTempC: Double
         get() = avgTemp - 273.15
 
+    val bioPopulation: Double
+        get() = SimPopulation.bioPopulation(this)
+
+    val sapientPopulation: Double
+        get() = SimPopulation.sapientPopulation(this)
+
     val totalPopulation: Double
-        get() = species.filter { !it.extinct }.sumOf { it.population }
+        get() = SimPopulation.totalPopulation(this)
 
     fun addTrait(trait: String) {
         if (trait.isNotBlank() && !activeTraits.contains(trait)) {
@@ -1750,6 +1827,10 @@ data class PlanetData(
         "active_research_id" to activeResearchId,
         "active_research_progress" to activeResearchProgress.coerceAtLeast(0),
         "active_research_total" to activeResearchTotal.coerceAtLeast(0),
+        "active_research_paid_energy" to max(SimConstants.safeDouble(activeResearchPaidEnergy, 0.0), 0.0),
+        "active_research_paid_biomass" to max(SimConstants.safeDouble(activeResearchPaidBiomass, 0.0), 0.0),
+        "active_research_paid_minerals" to max(SimConstants.safeDouble(activeResearchPaidMinerals, 0.0), 0.0),
+        "active_research_paid_science" to max(SimConstants.safeDouble(activeResearchPaidScience, 0.0), 0.0),
         "auto_manage" to autoManage,
         "species_trait_id" to speciesTraitId,
         "species_trait_name" to speciesTraitName,
@@ -1780,6 +1861,15 @@ data class PlanetData(
         "occupation_status" to occupationStatus,
         "pending_occupation_choice" to pendingOccupationChoice,
         "last_disaster_summary" to lastDisasterSummary,
+        "pending_hazard_id" to pendingHazardId,
+        "pending_hazard_cause" to pendingHazardCause,
+        "pending_hazard_warning_ticks" to pendingHazardWarningTicks.coerceAtLeast(0),
+        "pending_hazard_severity" to SimConstants.clampf(pendingHazardSeverity, 0.0, 1.0),
+        "pending_hazard_mitigated" to pendingHazardMitigated,
+        "hazard_cooldown" to hazardCooldown.coerceAtLeast(0),
+        "last_hazard_id" to lastHazardId,
+        "last_hazard_epoch" to lastHazardEpoch,
+        "last_social_crisis_epoch" to lastSocialCrisisEpoch,
         "civ_name" to civName,
         "government_id" to governmentId,
         "ai_branch_id" to aiBranchId,
@@ -1859,14 +1949,26 @@ data class PlanetData(
                 decisionsMade = SimConstants.safeDouble(d["decisions_made"], 0.0).toInt().coerceAtLeast(0),
                 biomass = max(SimConstants.safeDouble(d["biomass"], 0.0), 0.0),
                 genome = max(SimConstants.safeDouble(d["genome"], 0.0), 0.0),
-                culture = max(SimConstants.safeDouble(d["culture"], SimConstants.safeDouble(d["science_points"], 0.0)), 0.0),
+                culture = maxOf(
+                    max(SimConstants.safeDouble(d["culture"], 0.0), 0.0),
+                    max(SimConstants.safeDouble(d["science_points"], 0.0), 0.0)
+                ),
                 stellarEnergy = max(SimConstants.safeDouble(d["stellar_energy"], 0.0), 0.0),
-                sciencePoints = max(SimConstants.safeDouble(d["science_points"], 0.0), 0.0),
+                sciencePoints = maxOf(
+                    max(SimConstants.safeDouble(d["culture"], 0.0), 0.0),
+                    max(SimConstants.safeDouble(d["science_points"], 0.0), 0.0)
+                ),
                 biomassPerEra = max(SimConstants.safeDouble(d["biomass_per_era"], 0.0), 0.0),
                 genomePerEra = max(SimConstants.safeDouble(d["genome_per_era"], 0.0), 0.0),
-                culturePerEra = max(SimConstants.safeDouble(d["culture_per_era"], SimConstants.safeDouble(d["science_per_era"], 0.0)), 0.0),
+                culturePerEra = maxOf(
+                    max(SimConstants.safeDouble(d["culture_per_era"], 0.0), 0.0),
+                    max(SimConstants.safeDouble(d["science_per_era"], 0.0), 0.0)
+                ),
                 stellarEnergyPerEra = max(SimConstants.safeDouble(d["stellar_energy_per_era"], 0.0), 0.0),
-                sciencePerEra = max(SimConstants.safeDouble(d["science_per_era"], 0.0), 0.0),
+                sciencePerEra = maxOf(
+                    max(SimConstants.safeDouble(d["culture_per_era"], 0.0), 0.0),
+                    max(SimConstants.safeDouble(d["science_per_era"], 0.0), 0.0)
+                ),
                 lifeBranchId = d["life_branch_id"]?.toString() ?: "",
                 lifeBranchName = d["life_branch_name"]?.toString() ?: "Sin definir",
                 isPlayerControlled = d["is_player_controlled"] as? Boolean ?: true,
@@ -1889,6 +1991,10 @@ data class PlanetData(
                 activeResearchId = d["active_research_id"]?.toString() ?: "",
                 activeResearchProgress = SimConstants.safeDouble(d["active_research_progress"], 0.0).toInt().coerceAtLeast(0),
                 activeResearchTotal = SimConstants.safeDouble(d["active_research_total"], 0.0).toInt().coerceAtLeast(0),
+                activeResearchPaidEnergy = max(SimConstants.safeDouble(d["active_research_paid_energy"], 0.0), 0.0),
+                activeResearchPaidBiomass = max(SimConstants.safeDouble(d["active_research_paid_biomass"], 0.0), 0.0),
+                activeResearchPaidMinerals = max(SimConstants.safeDouble(d["active_research_paid_minerals"], 0.0), 0.0),
+                activeResearchPaidScience = max(SimConstants.safeDouble(d["active_research_paid_science"], 0.0), 0.0),
                 autoManage = d["auto_manage"] as? Boolean ?: false,
                 speciesTraitId = d["species_trait_id"]?.toString() ?: "",
                 speciesTraitName = d["species_trait_name"]?.toString() ?: "",
@@ -1919,6 +2025,15 @@ data class PlanetData(
                 occupationStatus = d["occupation_status"]?.toString()?.takeIf { it.isNotBlank() } ?: "FREE",
                 pendingOccupationChoice = d["pending_occupation_choice"] as? Boolean ?: false,
                 lastDisasterSummary = d["last_disaster_summary"]?.toString() ?: "",
+                pendingHazardId = d["pending_hazard_id"]?.toString() ?: "",
+                pendingHazardCause = d["pending_hazard_cause"]?.toString() ?: "",
+                pendingHazardWarningTicks = SimConstants.safeDouble(d["pending_hazard_warning_ticks"], 0.0).toInt().coerceAtLeast(0),
+                pendingHazardSeverity = SimConstants.clampf(SimConstants.safeDouble(d["pending_hazard_severity"], 0.0), 0.0, 1.0),
+                pendingHazardMitigated = d["pending_hazard_mitigated"] as? Boolean ?: false,
+                hazardCooldown = SimConstants.safeDouble(d["hazard_cooldown"], 0.0).toInt().coerceAtLeast(0),
+                lastHazardId = d["last_hazard_id"]?.toString() ?: "",
+                lastHazardEpoch = SimConstants.safeDouble(d["last_hazard_epoch"], -999.0).toInt(),
+                lastSocialCrisisEpoch = SimConstants.safeDouble(d["last_social_crisis_epoch"], -999.0).toInt(),
                 civName = d["civ_name"]?.toString() ?: "",
                 governmentId = d["government_id"]?.toString() ?: "",
                 aiBranchId = d["ai_branch_id"]?.toString()?.takeIf { it.isNotBlank() } ?: "NONE",
@@ -1983,6 +2098,7 @@ data class EpochSnapshot(
 }
 
 data class WorldState(
+    var saveSchemaVersion: Int = SimConstants.CURRENT_SAVE_SCHEMA_VERSION,
     var seedValue: Int = 42077,
     var epoch: Int = 0,
     var systemIndex: Int = 1,
@@ -2017,6 +2133,7 @@ data class WorldState(
     var solarFlareSystemId: String = ""
 ) {
     fun toDict(): Map<String, Any?> = linkedMapOf(
+        "save_schema_version" to saveSchemaVersion.coerceAtLeast(1),
         "seed_value" to seedValue,
         "epoch" to epoch,
         "system_index" to systemIndex,
@@ -2059,7 +2176,8 @@ data class WorldState(
             val rawStrikes = d["active_strikes"] as? List<*> ?: emptyList<Any>()
             val rawSystems = d["star_systems"] as? List<*> ?: emptyList<Any>()
             val rawFleets = d["fleet_orders"] as? List<*> ?: emptyList<Any>()
-            return WorldState(
+            val world = WorldState(
+                saveSchemaVersion = SimConstants.safeDouble(d["save_schema_version"], 1.0).toInt().coerceAtLeast(1),
                 seedValue = SimConstants.safeDouble(d["seed_value"], 42077.0).toInt(),
                 epoch = SimConstants.safeDouble(d["epoch"], 0.0).toInt(),
                 systemIndex = SimConstants.safeDouble(d["system_index"], 1.0).toInt().coerceAtLeast(1),
@@ -2091,6 +2209,8 @@ data class WorldState(
                 solarFlareTicks = SimConstants.safeDouble(d["solar_flare_ticks"], 0.0).toInt().coerceAtLeast(0),
                 solarFlareSystemId = d["solar_flare_system_id"]?.toString() ?: ""
             )
+            SimMigration.normalizeWorld(world)
+            return world
         }
 
         fun fromJson(json: String): WorldState = fromDict(JsonCodec.parseObject(json))

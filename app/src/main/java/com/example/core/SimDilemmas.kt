@@ -985,7 +985,7 @@ object SimDilemmas {
      * Incidentes cósmicos o hallazgos raros súbitos que ocurren de forma autónoma al avanzar eras.
      */
     fun applyCosmicIncident(state: WorldState, planet: PlanetData): String? {
-        if (planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id || planet.civRank < 1) return null
+        if (planet.exoplanetType == ExoplanetPreset.GAS_GIANT.id || planet.civRank < 1 || !SimPopulation.hasLivingBio(planet)) return null
         val seed = abs(state.epoch * 73 + planet.decisionsMade * 31 + planet.craters.size * 19 + state.seedValue)
         val roll = seed % 10
         val hasGasShield = state.planets.any { it.exoplanetType == ExoplanetPreset.GAS_GIANT.id && it.id != planet.id }
@@ -996,8 +996,9 @@ object SimDilemmas {
             (if (planet.culturalDoctrine == "DEFENSE") 0.25 else 0.0)
             ).coerceIn(0.25, 1.0)
 
+        val hasLivingSoc = SimEligibility.hasLivingSociety(planet)
         val bioGain = (35.0 + planet.biomassPerEra * 5.0).coerceAtLeast(30.0)
-        val culGain = if (planet.civRank >= 6) (35.0 + planet.culturePerEra * 5.0).coerceAtLeast(45.0) else 0.0
+        val culGain = if (hasLivingSoc) (35.0 + planet.culturePerEra * 5.0).coerceAtLeast(45.0) else 0.0
 
         val msg = when (roll) {
             0 -> {
@@ -1006,10 +1007,8 @@ object SimDilemmas {
                 "Hallazgo raro: Meteorito rico en iridio (+${SimFormat.compact(bioGain)} Biomasa)"
             }
             1 -> {
-                if (planet.civRank >= 6) {
-                    val nextCul = (maxOf(planet.culture, planet.sciencePoints) + culGain).coerceAtMost(1e12)
-                    planet.culture = nextCul
-                    planet.sciencePoints = nextCul
+                if (hasLivingSoc) {
+                    planet.addSocietyScience(culGain)
                     "Sonda alienígena silenciosa transmite datos (+${SimFormat.compact(culGain)} Cultura)"
                 } else {
                     planet.biomass = (planet.biomass + bioGain * 1.15).coerceAtMost(1e12)
@@ -1018,29 +1017,41 @@ object SimDilemmas {
                 }
             }
             2 -> {
-                if (state.epoch < 20) return null
-                val dmg = (14.0 * defMitigation).coerceAtLeast(4.0)
-                planet.stability = (planet.stability - dmg).coerceAtLeast(18.0)
-                planet.radiation = (planet.radiation + 12.0 * defMitigation).coerceAtMost(95.0)
-                "Estallido solar súbito golpea ${planet.name} (-${dmg.toInt()}% Estab.)"
+                val star = state.stars.firstOrNull { it.id == planet.starId } ?: return null
+                val causes = SimEcology.evaluateActiveHazardCauses(state, star, planet)
+                val solarCause = causes.firstOrNull { it.first == "SOLAR_SURGE" } ?: return null
+                if (state.epoch < 20 || planet.hazardCooldown > 0 || planet.lastHazardId == "SOLAR_SURGE") return null
+                val mit = SimEcology.passiveMitigationForHazard(state, planet, "SOLAR_SURGE")
+                val dmg = (12.0 * (1.0 - mit)).coerceAtLeast(3.0)
+                planet.environmentalStability = (planet.environmentalStability - dmg).coerceAtLeast(0.0)
+                planet.radiation = (planet.radiation + 10.0 * (1.0 - mit)).coerceAtMost(95.0)
+                planet.lastHazardId = "SOLAR_SURGE"
+                planet.lastHazardEpoch = state.epoch
+                planet.hazardCooldown = SimEcology.DEFAULT_HAZARD_COOLDOWN
+                "Estallido solar en ${planet.name} (causa: ${solarCause.second} · -${dmg.toInt()}% Estab. amb.)"
             }
             3 -> {
                 planet.waterResources = (planet.waterResources + 10.0).coerceAtMost(100.0)
-                planet.stability = (planet.stability + 4.0).coerceAtMost(100.0)
+                planet.environmentalStability = (planet.environmentalStability + 4.0).coerceAtMost(100.0)
                 "Cometa de hielo puro enriquece los océanos (+10% Agua)"
             }
             4 -> {
-                if (state.epoch < 22) return null
-                val dmg = (16.0 * defMitigation).coerceAtLeast(5.0)
-                planet.stability = (planet.stability - dmg).coerceAtLeast(18.0)
+                val star = state.stars.firstOrNull { it.id == planet.starId } ?: return null
+                val causes = SimEcology.evaluateActiveHazardCauses(state, star, planet)
+                val impCause = causes.firstOrNull { it.first == "COSMIC_IMPACT" } ?: return null
+                if (state.epoch < 22 || planet.hazardCooldown > 0 || planet.lastHazardId == "COSMIC_IMPACT") return null
+                val mit = SimEcology.passiveMitigationForHazard(state, planet, "COSMIC_IMPACT")
+                val dmg = (13.0 * (1.0 - mit)).coerceAtLeast(3.5)
+                planet.environmentalStability = (planet.environmentalStability - dmg).coerceAtLeast(0.0)
                 planet.craters.add(CraterMark("inc_ast_${state.epoch}", (seed % 40) * 0.14 - 2.6, -0.18, 0.13, 0))
-                "Impacto de asteroide inesperado en ${planet.name} (-${dmg.toInt()}% Estab.)"
+                planet.lastHazardId = "COSMIC_IMPACT"
+                planet.lastHazardEpoch = state.epoch
+                planet.hazardCooldown = SimEcology.DEFAULT_HAZARD_COOLDOWN
+                "Impacto de asteroide en ${planet.name} (causa: ${impCause.second} · -${dmg.toInt()}% Estab. amb.)"
             }
             5 -> {
                 if (planet.civRank >= 6) {
-                    val nextCul = (maxOf(planet.culture, planet.sciencePoints) + culGain * 1.2).coerceAtMost(1e12)
-                    planet.culture = nextCul
-                    planet.sciencePoints = nextCul
+                    planet.addSocietyScience(culGain * 1.2)
                     "¡El meteorito ocultaba una nave antigua! (+${SimFormat.compact(culGain * 1.2)} Cul)"
                 } else {
                     planet.stageProgress = (planet.stageProgress + 8.0).coerceAtMost(99.0)
@@ -1059,10 +1070,18 @@ object SimDilemmas {
                 }
             }
             7 -> {
-                if (state.epoch < 24) return null
+                val star = state.stars.firstOrNull { it.id == planet.starId } ?: return null
+                val causes = SimEcology.evaluateActiveHazardCauses(state, star, planet)
+                val tecCause = causes.firstOrNull { it.first == "TECTONIC_UPHEAVAL" } ?: return null
+                if (state.epoch < 24 || planet.hazardCooldown > 0 || planet.lastHazardId == "TECTONIC_UPHEAVAL") return null
+                val mit = SimEcology.passiveMitigationForHazard(state, planet, "TECTONIC_UPHEAVAL")
                 SimEngine.triggerTectonicFault(state, planet, volcanic = true)
-                planet.stability = (planet.stability - 9.0 * defMitigation).coerceAtLeast(22.0)
-                "Supervolcán repentino en ${planet.name} (cenizas y fisura)"
+                val dmg = (9.0 * (1.0 - mit)).coerceAtLeast(2.5)
+                planet.environmentalStability = (planet.environmentalStability - dmg).coerceAtLeast(0.0)
+                planet.lastHazardId = "TECTONIC_UPHEAVAL"
+                planet.lastHazardEpoch = state.epoch
+                planet.hazardCooldown = SimEcology.DEFAULT_HAZARD_COOLDOWN
+                "Supervolcán en ${planet.name} (causa: ${tecCause.second} · -${dmg.toInt()}% Estab. amb.)"
             }
             else -> return null
         }
@@ -1075,15 +1094,16 @@ object SimDilemmas {
 
     fun pickContextualDilemma(star: StarData, planet: PlanetData): SimDilemma? {
         val lastSeen = planet.seenDilemmaIds.lastOrNull()
-        if (planet.pollution >= 62.0 && planet.civRank >= 8 && lastSeen != "pollution_emergency") {
+        val hasLivingSoc = SimEligibility.hasLivingSociety(planet)
+        if (hasLivingSoc && planet.pollution >= 62.0 && planet.civRank >= 8 && lastSeen != "pollution_emergency") {
             return allDilemmas["pollution_emergency"]?.let(::enrichMeta)
         }
-        if (planet.societyUnity <= 36.0 && planet.civRank >= 7 && lastSeen != "unity_revolt") {
+        if (hasLivingSoc && planet.societyUnity <= 36.0 && planet.civRank >= 7 && lastSeen != "unity_revolt") {
             return allDilemmas["unity_revolt"]?.let(::enrichMeta)
         }
 
-        // Fase 1 (núcleo estéril o Etapa 0): SOLO acontecimientos geológicos, orbitales y estelares
-        if (SimBiomeProfiles.isSterileArchetype(planet) || planet.civRank == 0) {
+        // Fase 1 (núcleo estéril, Etapa 0 o mundo sin biosfera activa): SOLO acontecimientos geológicos, orbitales y estelares
+        if (SimBiomeProfiles.isSterileArchetype(planet) || planet.civRank == 0 || !SimPopulation.hasLivingBio(planet)) {
             val geoPoolIds = listOf(
                 "cometary_shower", "cosmic_dust_cloud", "magnetic_reversal",
                 "small_core_cooling", "weak_mag_solar_strip", "strong_mag_compass",
@@ -1198,7 +1218,7 @@ object SimDilemmas {
             "dyson_solar_surge", "alien_diplomatic_beacon", "dyson_relic_shard"
         )
         val stageFiltered = candidates.distinctBy { it.id }.filter {
-            planet.civRank >= 6 || !socIds.contains(it.id)
+            hasLivingSoc || !socIds.contains(it.id)
         }
         val unseen = stageFiltered.filter { !planet.seenDilemmaIds.contains(it.id) }
         val pool = if (unseen.isNotEmpty()) {
@@ -1208,7 +1228,7 @@ object SimDilemmas {
                 !planet.seenDilemmaIds.contains(it.id) &&
                     it.id != "pollution_emergency" &&
                     it.id != "unity_revolt" &&
-                    (planet.civRank >= 6 || !socIds.contains(it.id))
+                    (hasLivingSoc || !socIds.contains(it.id))
             }
             if (globalUnseen.isNotEmpty()) globalUnseen
             else {
@@ -1266,6 +1286,15 @@ object SimDilemmas {
         }
         fun addBio(amount: Double) {
             planet.biomass = (planet.biomass + amount * rankExpScale).coerceAtMost(1e12)
+            // En economía unificada 4X, los hallazgos de recursos también nutren Minerales y Energía.
+            val mineralBonus = (amount * 0.30 * rankExpScale.coerceAtMost(25.0)).coerceAtLeast(0.0)
+            val energyBonus = (amount * 0.18 * rankExpScale.coerceAtMost(15.0)).coerceAtLeast(0.0)
+            if (mineralBonus > 0.0) {
+                planet.minerals = (planet.minerals + mineralBonus).coerceAtMost(1e12)
+            }
+            if (energyBonus > 0.0) {
+                planet.addUnifiedEnergy(energyBonus)
+            }
             if (planet.civRank >= 3) {
                 planet.genome = (planet.genome + amount * rankExpScale * 0.045).coerceAtMost(1e12)
             }
@@ -1273,11 +1302,9 @@ object SimDilemmas {
         fun addCultureOrBio(amount: Double) {
             if (planet.civRank >= 6) {
                 val gain = amount * cultureExpScale
-                val nextCul = (maxOf(planet.culture, planet.sciencePoints) + gain).coerceAtMost(1e12)
-                planet.culture = nextCul
-                planet.sciencePoints = nextCul
+                planet.addSocietyScience(gain)
                 if (planet.civRank >= 10) {
-                    planet.stellarEnergy = (planet.stellarEnergy + gain * 0.025).coerceAtMost(1e12)
+                    planet.addUnifiedEnergy(gain * 0.025)
                 }
             } else {
                 addBio(amount * 0.65)
@@ -1962,9 +1989,20 @@ object SimDilemmas {
                 msg = "Minería limpia en los anillos"
             }
             "ring_orbital_harvest" to "shipyard" -> {
-                planet.combatFleet = (planet.combatFleet + 2).coerceAtMost(24)
+                if (SimEligibility.hasLivingSociety(planet) && SimFrontier.areStationsAndTransportsUnlocked(planet)) {
+                    val fleet = state.fleets.firstOrNull {
+                        it.ownerPlanetId == planet.id && it.currentPlanetId == planet.id
+                    } ?: SimMilitary.createFleet(state, planet, "Flota Anillo")
+                    if (state.fleets.contains(fleet)) {
+                        fleet.corvettes += 2
+                        SimMilitary.recalcFleetStats(fleet, refillToMax = true)
+                    }
+                    SimMigration.syncPlanetAssetCounters(state, planet)
+                    msg = "Astilleros en el anillo (+2 Naves)"
+                } else {
+                    msg = "Astillero proyectado (requiere Estaciones y Transportes activos)"
+                }
                 planet.stageProgress = (planet.stageProgress + 18.0).coerceAtMost(99.0); addCultureOrBio(25.0)
-                msg = "Astilleros en el anillo (+2 Naves)"
             }
             "space_debris" to "cleanup" -> {
                 planet.stability = (planet.stability + 14.0).coerceAtMost(100.0); addCultureOrBio(30.0)
@@ -1983,9 +2021,23 @@ object SimDilemmas {
             }
             "space_lagrange_colony" to "deep_yard" -> {
                 planet.stageProgress = (planet.stageProgress + 22.0).coerceAtMost(99.0)
-                planet.orbitalStations = (planet.orbitalStations + 1).coerceAtMost(8)
+                if (SimEligibility.hasLivingSociety(planet) && SimFrontier.areStationsAndTransportsUnlocked(planet)) {
+                    val stIdx = state.stations.count { it.ownerPlanetId == planet.id } + 1
+                    state.stations.add(
+                        SpaceStation(
+                            id = "sta_lag_${planet.id}_${state.epoch}_$stIdx",
+                            name = "Estación Lagrange-$stIdx",
+                            ownerPlanetId = planet.id,
+                            hostBodyId = planet.id,
+                            maxSlots = 4
+                        )
+                    )
+                    SimMigration.syncPlanetAssetCounters(state, planet)
+                    msg = "Estación en punto de Lagrange operativa"
+                } else {
+                    msg = "Diseño de Lagrange archivado"
+                }
                 planet.satellites = (planet.satellites + 1).coerceAtMost(12); addCultureOrBio(40.0)
-                msg = "Estación en punto de Lagrange operativa"
             }
             "alien_signal" to "decode" -> {
                 addCultureOrBio(55.0); planet.stageProgress = (planet.stageProgress + 16.0).coerceAtMost(99.0)
@@ -1997,7 +2049,17 @@ object SimDilemmas {
                 msg = "Escucha cautelosa une al planeta"
             }
             "interstellar_probe_launch" to "ark_fleet" -> {
-                planet.combatFleet = (planet.combatFleet + 2).coerceAtMost(24); addCultureOrBio(55.0)
+                if (SimEligibility.hasLivingSociety(planet) && SimFrontier.areStationsAndTransportsUnlocked(planet)) {
+                    val fleet = state.fleets.firstOrNull {
+                        it.ownerPlanetId == planet.id && it.currentPlanetId == planet.id
+                    } ?: SimMilitary.createFleet(state, planet, "Flota Arca")
+                    if (state.fleets.contains(fleet)) {
+                        fleet.corvettes += 2
+                        SimMilitary.recalcFleetStats(fleet, refillToMax = true)
+                    }
+                    SimMigration.syncPlanetAssetCounters(state, planet)
+                }
+                addCultureOrBio(55.0)
                 planet.societyUnity = (planet.societyUnity + 14.0).coerceAtMost(100.0)
                 msg = "¡Flota de arcas lista para el salto estelar!"; vfx = PlanetVfxType.SOLAR_FLARE
             }
@@ -2115,13 +2177,13 @@ object SimDilemmas {
         val bFauna = planet.faunaLevel
         val bUnity = planet.societyUnity
         val bBio = planet.biomass
-        val bGen = planet.genome
-        val bCul = maxOf(planet.culture, planet.sciencePoints)
-        val bEne = planet.stellarEnergy
-        val bProg = planet.stageProgress
+        val bMin = planet.minerals
+        val bSci = planet.science
+        val bPop = planet.totalPopulation
+        val bEne = planet.energy
         val bCraters = planet.craters.size
-        val bStations = planet.orbitalStations
-        val bFleet = planet.combatFleet
+        val bStations = planet.realStationCount(state)
+        val bFleet = planet.realShipCount(state)
         val bTraits = planet.activeTraits.toSet()
 
         val (baseMsg, baseVfx) = applyChoice(state, planet, dilemmaId, choiceId)
@@ -2226,27 +2288,19 @@ object SimDilemmas {
             deltas += "$sign${SimFormat.compact(kotlin.math.abs(diff))} $label"
         }
 
-        addDelta("°C Temp.", planet.avgTempC - bTemp, 1, "")
-        addDelta("bar Atm.", planet.atmosphere - bAtm, 2, "")
-        addDelta("% Agua", planet.waterResources - bWater, 0, "")
-        addDelta("% O₂", planet.oxygenPct - bO2, 1, "")
-        addDelta("% Escudo Mag.", planet.magneticField - bMag, 0, "")
-        addDelta("% Estabilidad", planet.stability - bStab, 0, "")
-        addDelta("% Polución", planet.pollution - bPol, 0, "")
-        addDelta("% Radiación", planet.radiation - bRad, 0, "")
-        addDelta("% Flora", planet.floraLevel - bFlora, 0, "")
-        addDelta("% Fauna", planet.faunaLevel - bFauna, 0, "")
-        if (planet.civRank >= 6) addDelta("% Unidad", planet.societyUnity - bUnity, 0, "")
-        addDelta("% Madurez", planet.stageProgress - bProg, 0, "")
-        addResDelta("Biomasa", planet.biomass - bBio)
-        addResDelta("Genoma", planet.genome - bGen)
-        addResDelta("Cultura", maxOf(planet.culture, planet.sciencePoints) - bCul)
-        addResDelta("Energía Estelar", planet.stellarEnergy - bEne)
+        addResDelta("Energía", planet.energy - bEne)
+        addResDelta("Minerales", planet.minerals - bMin)
+        addResDelta("Ciencia", planet.science - bSci)
+        val popDiff = planet.totalPopulation - bPop
+        if (kotlin.math.abs(popDiff) >= 1.0) {
+            val sign = if (popDiff > 0) "+" else ""
+            deltas += "$sign${SimFormat.compact(popDiff)} Población"
+        }
         val newCraters = planet.craters.size - bCraters
         if (newCraters > 0) deltas += "+$newCraters Cráter"
-        val newStations = planet.orbitalStations - bStations
+        val newStations = planet.realStationCount(state) - bStations
         if (newStations > 0) deltas += "+$newStations Estación Orbital"
-        val newFleet = planet.combatFleet - bFleet
+        val newFleet = planet.realShipCount(state) - bFleet
         if (newFleet > 0) deltas += "+$newFleet Naves"
         val newTraits = planet.activeTraits.filter { !bTraits.contains(it) }
         newTraits.forEach { deltas += "Rasgo: $it" }

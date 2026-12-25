@@ -15,11 +15,28 @@ import kotlin.random.Random
  */
 object SimMilitary {
 
-    private var idSeq = 100
+    private fun nextFleetId(world: WorldState, owner: PlanetData): String {
+        var idx = world.fleets.size + 1
+        while (world.fleets.any { it.id == "flt_${owner.id}_${world.epoch}_$idx" }) idx++
+        return "flt_${owner.id}_${world.epoch}_$idx"
+    }
 
-    private fun nextId(prefix: String): String {
-        idSeq += 1
-        return "${prefix}_$idSeq"
+    private fun nextArmyId(owner: PlanetData, typeId: String): String {
+        var idx = owner.garrisonArmies.size + 1
+        while (owner.garrisonArmies.any { it.id == "army_${owner.id}_${typeId}_$idx" }) idx++
+        return "army_${owner.id}_${typeId}_$idx"
+    }
+
+    private fun nextBattleEventId(world: WorldState, prefix: String): String {
+        var idx = world.battleEvents.size + 1
+        while (world.battleEvents.any { it.id == "${prefix}_${world.epoch}_$idx" }) idx++
+        return "${prefix}_${world.epoch}_$idx"
+    }
+
+    private fun nextStrikeId(world: WorldState, prefix: String): String {
+        var idx = world.activeStrikes.size + 1
+        while (world.activeStrikes.any { it.id == "${prefix}_${world.epoch}_$idx" }) idx++
+        return "${prefix}_${world.epoch}_$idx"
     }
 
     fun recalcFleetStats(fleet: BattleFleet, refillToMax: Boolean = false) {
@@ -62,21 +79,22 @@ object SimMilitary {
     }
 
     fun syncLegacyCombatFleetCount(world: WorldState, planet: PlanetData) {
-        val total = world.fleets.filter { it.ownerPlanetId == planet.id }.sumOf { it.totalShips }
-        planet.combatFleet = total.coerceIn(0, 24)
+        SimMigration.syncPlanetAssetCounters(world, planet)
     }
 
     fun createFleet(world: WorldState, owner: PlanetData, customName: String? = null): BattleFleet {
         val existingCount = world.fleets.count { it.ownerPlanetId == owner.id }
         val fleet = BattleFleet(
-            id = nextId("flt"),
+            id = nextFleetId(world, owner),
             name = customName ?: "Flota ${existingCount + 1} · ${owner.name.take(10)}",
             ownerPlanetId = owner.id,
             isPlayerControlled = owner.isPlayerControlled,
             currentPlanetId = owner.id,
             status = "ORBIT"
         )
-        world.fleets.add(fleet)
+        if (SimEligibility.hasLivingSociety(owner) && SimFrontier.areStationsAndTransportsUnlocked(owner)) {
+            world.fleets.add(fleet)
+        }
         return fleet
     }
 
@@ -88,23 +106,22 @@ object SimMilitary {
         targetFleetId: String? = null
     ): Result<BattleFleet> {
         val qty = count.coerceIn(1, 5)
-        if (owner.civRank < shipClass.minCivRank) {
-            return Result.failure(IllegalStateException("Requiere Etapa ${shipClass.minCivRank} para construir ${shipClass.label}."))
+        val (allowed, reason) = SimEligibility.canBuildShip(world, owner, shipClass)
+        if (!allowed) {
+            return Result.failure(IllegalStateException(reason))
         }
         val costMult = SimFrontier.shipyardCostMultiplier(world, owner)
         val eCost = shipClass.energyCost * qty * costMult
-        val bCost = shipClass.biomassCost * qty * costMult
         val sCost = shipClass.scienceCost * qty * costMult
         val mCost = shipClass.mineralCost * qty * costMult
-        if (owner.energy < eCost || owner.biomass < bCost || owner.science < sCost || owner.minerals < mCost) {
+        if (owner.energy < eCost || owner.science < sCost || owner.minerals < mCost) {
             return Result.failure(
                 IllegalStateException(
-                    "Coste insuficiente (${SimFormat.compact(eCost)}E · ${SimFormat.compact(mCost)}Min · ${SimFormat.compact(bCost)}B · ${SimFormat.compact(sCost)}C)."
+                    "Coste insuficiente (${SimFormat.compact(eCost)}E · ${SimFormat.compact(mCost)}Min · ${SimFormat.compact(sCost)}Cie)."
                 )
             )
         }
         owner.spendUnifiedEnergy(eCost)
-        owner.biomass = max(0.0, owner.biomass - bCost)
         owner.minerals = max(0.0, owner.minerals - mCost)
         owner.spendUnifiedScience(sCost)
 
@@ -131,22 +148,21 @@ object SimMilitary {
 
     fun recruitArmy(owner: PlanetData, armyType: ArmyType, count: Int = 1): Result<ArmyUnit> {
         val qty = count.coerceIn(1, 5)
-        if (owner.civRank < armyType.minCivRank) {
-            return Result.failure(IllegalStateException("Requiere Etapa ${armyType.minCivRank} para reclutar ${armyType.label}."))
+        val (allowed, reason) = SimEligibility.canRecruitArmy(owner, armyType)
+        if (!allowed) {
+            return Result.failure(IllegalStateException(reason))
         }
         val eCost = armyType.energyCost * qty
-        val bCost = armyType.biomassCost * qty
         val sCost = armyType.scienceCost * qty
         val mCost = armyType.mineralCost * qty
-        if (owner.energy < eCost || owner.biomass < bCost || owner.science < sCost || owner.minerals < mCost) {
+        if (owner.energy < eCost || owner.science < sCost || owner.minerals < mCost) {
             return Result.failure(
                 IllegalStateException(
-                    "Coste insuficiente (${SimFormat.compact(eCost)}E · ${SimFormat.compact(mCost)}Min · ${SimFormat.compact(bCost)}B · ${SimFormat.compact(sCost)}C)."
+                    "Coste insuficiente (${SimFormat.compact(eCost)}E · ${SimFormat.compact(mCost)}Min · ${SimFormat.compact(sCost)}Cie)."
                 )
             )
         }
         owner.spendUnifiedEnergy(eCost)
-        owner.biomass = max(0.0, owner.biomass - bCost)
         owner.minerals = max(0.0, owner.minerals - mCost)
         owner.spendUnifiedScience(sCost)
 
@@ -158,7 +174,7 @@ object SimMilitary {
             existing
         } else {
             val fresh = ArmyUnit(
-                id = nextId("army"),
+                id = nextArmyId(owner, armyType.id),
                 name = "${armyType.label} (${owner.name.take(8)})",
                 typeId = armyType.id,
                 ownerPlanetId = owner.id,
@@ -176,8 +192,9 @@ object SimMilitary {
     }
 
     fun buildDefenseBattery(owner: PlanetData): Result<Int> {
-        if (owner.civRank < 6) {
-            return Result.failure(IllegalStateException("Requiere Etapa 6 para desplegar baterías orbitales."))
+        val (allowed, reason) = SimEligibility.canBuildDefenseBattery(owner)
+        if (!allowed) {
+            return Result.failure(IllegalStateException(reason))
         }
         val eCost = 180.0 + owner.defenseBatteries * 140.0
         val sCost = 85.0 + owner.defenseBatteries * 65.0
@@ -301,18 +318,20 @@ object SimMilitary {
     }
 
     fun fortifyMoon(owner: PlanetData, moonIndex: Int): Result<MoonColony> {
+        val (allowed, reason) = SimEligibility.canUseSocietyAction(owner, 6)
+        if (!allowed) return Result.failure(IllegalStateException(reason))
         val moon = owner.moonColonies.firstOrNull { it.moonIndex == moonIndex && !it.destroyed }
             ?: return Result.failure(IllegalStateException("Luna no disponible o destruida."))
         if (effectiveMoonOwner(moon, owner) != owner.id) {
             return Result.failure(IllegalStateException("No controlas esta luna."))
         }
         val eCost = 95.0 + moon.defenseBatteries * 55.0
-        val bCost = 60.0 + moon.garrisonCount * 35.0
-        if (owner.energy < eCost || owner.biomass < bCost) {
-            return Result.failure(IllegalStateException("Necesitas ${SimFormat.compact(eCost)}E y ${SimFormat.compact(bCost)}B."))
+        val mCost = 45.0 + moon.garrisonCount * 25.0
+        if (owner.energy < eCost || owner.minerals < mCost) {
+            return Result.failure(IllegalStateException("Necesitas ${SimFormat.compact(eCost)}E y ${SimFormat.compact(mCost)}Min."))
         }
         owner.spendUnifiedEnergy(eCost)
-        owner.biomass = max(0.0, owner.biomass - bCost)
+        owner.minerals = max(0.0, owner.minerals - mCost)
         moon.defenseBatteries = (moon.defenseBatteries + 1).coerceAtMost(8)
         moon.garrisonCount = (moon.garrisonCount + 1).coerceAtMost(20)
         moon.defense = (moon.defense + 2).coerceAtMost(20)
@@ -340,7 +359,7 @@ object SimMilitary {
         val attPower = fleet.transportedArmies.sumOf { it.totalPower * it.armyType.fortDamageMult }
         val fortFactor = 1.0 + (moon.fortificationHp / moon.maxFortificationHp.coerceAtLeast(1.0)) * 0.65
         val defPower = (moon.garrisonCount * 16.0 + moon.defense * 8.0 + 14.0) * fortFactor
-        world.battleEvents.add(BattleVisualEvent(nextId("bv"), targetPlanetId, targetPlanetId, "EXPLOSION", 2))
+        world.battleEvents.add(BattleVisualEvent(nextBattleEventId(world, "bv"), targetPlanetId, targetPlanetId, "EXPLOSION", 2))
         val attacker = world.planets.firstOrNull { it.id == fleet.ownerPlanetId }
         return if (attPower >= defPower) {
             moon.ownerPlanetId = fleet.ownerPlanetId
@@ -367,19 +386,21 @@ object SimMilitary {
         moonIndex: Int,
         withMissile: Boolean
     ): Result<String> {
+        val (allowed, reason) = SimEligibility.canUseSocietyAction(attacker, 6)
+        if (!allowed) return Result.failure(IllegalStateException(reason))
         val moon = target.moonColonies.firstOrNull { it.moonIndex == moonIndex && !it.destroyed }
             ?: return Result.failure(IllegalStateException("Luna no encontrada o ya destruida."))
         if (withMissile) {
             val eCost = 160.0
             if (attacker.energy < eCost) return Result.failure(IllegalStateException("Necesitas 160E para lanzar misiles orbitales."))
             attacker.spendUnifiedEnergy(eCost)
-            world.activeStrikes.add(OrbitalStrike(nextId("msl"), attacker.id, target.id, "MISSILE", 3))
+            world.activeStrikes.add(OrbitalStrike(nextStrikeId(world, "msl"), attacker.id, target.id, "MISSILE", 3))
         }
         val defenseMitigation = 1.0 - (moon.defenseBatteries * 0.08).coerceAtMost(0.65)
         val dmg = (if (withMissile) 55.0 else 32.0) * defenseMitigation
         moon.fortificationHp = max(0.0, moon.fortificationHp - dmg)
         moon.defenseBatteries = (moon.defenseBatteries - 1).coerceAtLeast(0)
-        world.battleEvents.add(BattleVisualEvent(nextId("bv"), attacker.id, target.id, if (moon.fortificationHp <= 0.0) "EXPLOSION" else "BOMBARD", 3))
+        world.battleEvents.add(BattleVisualEvent(nextBattleEventId(world, "bv"), attacker.id, target.id, if (moon.fortificationHp <= 0.0) "EXPLOSION" else "BOMBARD", 3))
         return if (moon.fortificationHp <= 0.0) {
             moon.destroyed = true
             moon.garrisonCount = 0
@@ -426,7 +447,7 @@ object SimMilitary {
         val fortFactor = 1.0 + (target.fortificationHp / target.maxFortificationHp.coerceAtLeast(1.0)) * 0.9
         val defPower = (target.garrisonArmies.sumOf { it.totalPower } + target.groundDefense * 12.0 + 16.0) * fortFactor
 
-        world.battleEvents.add(BattleVisualEvent(nextId("bv"), targetPlanetId, targetPlanetId, "EXPLOSION", 3))
+        world.battleEvents.add(BattleVisualEvent(nextBattleEventId(world, "bv"), targetPlanetId, targetPlanetId, "EXPLOSION", 3))
         return if (attPower >= defPower) {
             // Victoria terrestre
             val lossRatio = (defPower / attPower.coerceAtLeast(1.0) * 0.45).coerceIn(0.05, 0.55)
@@ -501,7 +522,7 @@ object SimMilitary {
         }
     }
 
-    fun tickMilitary(world: WorldState, rnd: Random = Random(world.epoch * 31L + 7L)) {
+    fun tickMilitary(world: WorldState, rnd: Random = Random(world.seedValue.toLong() * 131071L + world.epoch * 31L + 7L)) {
         // Expirar eventos visuales previos
         val bvIt = world.battleEvents.iterator()
         while (bvIt.hasNext()) {
@@ -523,7 +544,7 @@ object SimMilitary {
             if (pdScore > 0) {
                 val interceptChance = (pdScore * 0.14).coerceAtMost(0.78)
                 if (rnd.nextDouble() < interceptChance) {
-                    world.battleEvents.add(BattleVisualEvent(nextId("bv"), targetPlanet.id, st.fromPlanetId, "INTERCEPT", 2))
+                    world.battleEvents.add(BattleVisualEvent(nextBattleEventId(world, "bv"), targetPlanet.id, st.fromPlanetId, "INTERCEPT", 2))
                     targetPlanet.events.add(0, "[INTERCEPTACIÓN] Defensa puntual derribó ${st.kind} entrante.")
                     stIt.remove()
                 }
@@ -569,12 +590,12 @@ object SimMilitary {
                 applyDamageToFleet(targetB, fireA, rnd)
                 applyDamageToFleet(targetA, fireB, rnd)
 
-                world.battleEvents.add(BattleVisualEvent(nextId("bv"), pid, pid, "LASER", 2))
+                world.battleEvents.add(BattleVisualEvent(nextBattleEventId(world, "bv"), pid, pid, "LASER", 2))
                 if (targetB.shields > 0 || targetA.shields > 0) {
-                    world.battleEvents.add(BattleVisualEvent(nextId("bv"), pid, pid, "SHIELD_HIT", 2))
+                    world.battleEvents.add(BattleVisualEvent(nextBattleEventId(world, "bv"), pid, pid, "SHIELD_HIT", 2))
                 }
                 if (targetA.hull <= 0 || targetB.hull <= 0) {
-                    world.battleEvents.add(BattleVisualEvent(nextId("bv"), pid, pid, "EXPLOSION", 3))
+                    world.battleEvents.add(BattleVisualEvent(nextBattleEventId(world, "bv"), pid, pid, "EXPLOSION", 3))
                 }
 
                 // Retirada táctica automática si el casco baja del 45%
@@ -599,7 +620,7 @@ object SimMilitary {
                         val bDmg = max(4.0, f.totalBombardment * 0.35)
                         p.fortificationHp = max(0.0, p.fortificationHp - bDmg)
                         p.garrisonArmies.forEach { it.hp = max(2.0, it.hp - bDmg * 0.18) }
-                        world.battleEvents.add(BattleVisualEvent(nextId("bv"), f.id, p.id, "BOMBARD", 2))
+                        world.battleEvents.add(BattleVisualEvent(nextBattleEventId(world, "bv"), f.id, p.id, "BOMBARD", 2))
                         f.lastCombatLog = "Bombardeando ${p.name} · Fortificación ${p.fortificationHp.toInt()}/${p.maxFortificationHp.toInt()}"
                     } else if (f.status == "IN_COMBAT" || f.status == "BOMBARDING") {
                         f.status = "ORBIT"
@@ -613,29 +634,43 @@ object SimMilitary {
         }
 
         // Eliminar flotas destruidas y sincronizar conteo heredado
-        world.fleets.removeAll { it.totalShips <= 0 }
+        world.fleets.removeAll { (it.totalShips + it.transports) <= 0 }
         world.planets.forEach { syncLegacyCombatFleetCount(world, it) }
 
-        // 4) IA construye naves/ejércitos de forma mesurada según su era
+        // 4) IA construye estaciones/naves/ejércitos con exactamente las mismas reglas y costes que el jugador
         if (world.epoch % 9 == 0) {
-            for (ai in world.planets.filter { !it.isPlayerControlled && it.civRank >= 6 }) {
+            for (ai in world.planets.filter { !it.isPlayerControlled && SimEligibility.hasLivingSociety(it) }) {
+                if (SimEligibility.canBuildSpaceStation(ai).first) {
+                    val myStations = world.stations.filter { it.ownerPlanetId == ai.id }
+                    if (myStations.isEmpty()) {
+                        SimFrontier.buildSpaceStation(world, ai, ai.id, "Estación ${ai.name.take(6)}")
+                    } else if (ai.civRank >= 9 && myStations.none { it.hasModule(StationModuleType.SHIPYARD) }) {
+                        val freeStation = myStations.firstOrNull { it.modules.size < it.maxSlots }
+                        if (freeStation != null) {
+                            SimFrontier.installStationModule(world, ai, freeStation.id, StationModuleType.SHIPYARD)
+                        }
+                    }
+                }
+
                 val aiFleetCount = world.fleets.filter { it.ownerPlanetId == ai.id }.sumOf { it.totalShips }
                 val desiredCap = (ai.civRank - 4).coerceIn(1, 10)
-                if (aiFleetCount < desiredCap) {
+                if (aiFleetCount < desiredCap && SimFrontier.areStationsAndTransportsUnlocked(ai)) {
                     val shipChoice = when {
                         ai.civRank >= 12 && rnd.nextDouble() < 0.2 -> ShipClass.BATTLESHIP
                         ai.civRank >= 10 && rnd.nextDouble() < 0.35 -> ShipClass.CRUISER
                         ai.civRank >= 8 && rnd.nextDouble() < 0.45 -> ShipClass.DESTROYER
                         else -> ShipClass.CORVETTE
                     }
-                    if (ai.energy >= shipChoice.energyCost && ai.biomass >= shipChoice.biomassCost) {
+                    if (SimEligibility.canBuildShip(world, ai, shipChoice).first) {
                         buildShips(world, ai, shipChoice, 1)
+                    } else if (SimEligibility.canBuildShip(world, ai, ShipClass.CORVETTE).first) {
+                        buildShips(world, ai, ShipClass.CORVETTE, 1)
                     }
                 }
-                if (ai.garrisonArmies.sumOf { it.count } < 3 && ai.energy >= 70.0 && ai.biomass >= 55.0) {
+                if (ai.garrisonArmies.sumOf { it.count } < 3 && SimEligibility.canRecruitArmy(ai, ArmyType.ASSAULT_INFANTRY).first) {
                     recruitArmy(ai, ArmyType.ASSAULT_INFANTRY, 1)
                 }
-                if (ai.diplomacyState == "WAR" && ai.defenseBatteries < 3 && ai.energy >= 160.0) {
+                if (ai.diplomacyState == "WAR" && ai.defenseBatteries < 3 && SimEligibility.canBuildDefenseBattery(ai).first) {
                     buildDefenseBattery(ai)
                 }
             }

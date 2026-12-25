@@ -218,7 +218,7 @@ fun MilitarySubTabContent(
             ) {
                 Icon(Icons.Filled.RocketLaunch, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(18.dp))
                 Text(
-                    "Astillero · 4 Clases de Nave",
+                    "Astillero · ${ShipClass.entries.size} Clases de Nave",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = TextPrimary
                 )
@@ -226,7 +226,7 @@ fun MilitarySubTabContent(
         }
         items(ShipClass.entries, key = { it.id }) { sc ->
             val unlocked = planet.civRank >= sc.minCivRank
-            val canAfford = planet.energy >= sc.energyCost && planet.biomass >= sc.biomassCost && planet.sciencePoints >= sc.scienceCost
+            val canAfford = planet.energy >= sc.energyCost && planet.minerals >= sc.mineralCost && planet.science >= sc.scienceCost
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -267,7 +267,7 @@ fun MilitarySubTabContent(
                         Text("E${sc.minCivRank}", style = MaterialTheme.typography.labelSmall)
                     } else {
                         Text(
-                            "+1\n${SimFormat.compact(sc.energyCost)}E ${SimFormat.compact(sc.biomassCost)}B",
+                            "+1 · ${SimFormat.compact(sc.energyCost)}E ${SimFormat.compact(sc.mineralCost)}M\n${SimFormat.compact(sc.scienceCost)} Cie",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
                         )
                     }
@@ -284,7 +284,7 @@ fun MilitarySubTabContent(
             ) {
                 Icon(Icons.Filled.SportsMartialArts, contentDescription = null, tint = BioEmerald, modifier = Modifier.size(18.dp))
                 Text(
-                    "Cuartel · 3 Tipos de Ejército (Guarnición: $garrisonCount)",
+                    "Cuartel · ${ArmyType.entries.size} Tipos de Ejército (Guarnición: $garrisonCount)",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = TextPrimary
                 )
@@ -292,7 +292,7 @@ fun MilitarySubTabContent(
         }
         items(ArmyType.entries, key = { it.id }) { at ->
             val unlocked = planet.civRank >= at.minCivRank
-            val canAfford = planet.energy >= at.energyCost && planet.biomass >= at.biomassCost && planet.sciencePoints >= at.scienceCost
+            val canAfford = planet.energy >= at.energyCost && planet.minerals >= at.mineralCost && planet.science >= at.scienceCost
             val owned = planet.garrisonArmies.firstOrNull { it.typeId == at.id }?.count ?: 0
             Row(
                 modifier = Modifier
@@ -334,7 +334,7 @@ fun MilitarySubTabContent(
                         Text("E${at.minCivRank}", style = MaterialTheme.typography.labelSmall)
                     } else {
                         Text(
-                            "+1\n${SimFormat.compact(at.energyCost)}E ${SimFormat.compact(at.biomassCost)}B",
+                            "+1 · ${SimFormat.compact(at.energyCost)}E ${SimFormat.compact(at.mineralCost)}M\n${SimFormat.compact(at.scienceCost)} Cie",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
                         )
                     }

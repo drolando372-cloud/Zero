@@ -220,39 +220,43 @@ data class SystemControlSummary(
  */
 object SimFrontier {
 
-    private var seq = 1000
-    private fun nextId(prefix: String): String {
-        seq += 1
-        return "${prefix}_$seq"
-    }
+    private fun nextProbeId(world: WorldState, owner: PlanetData): String =
+        "prb_${owner.id}_${world.epoch}_${world.probes.size + 1}"
+
+    private fun nextSyntheticMoonId(world: WorldState, owner: PlanetData): String =
+        "synm_${owner.id}_${world.epoch}_${owner.moonColonies.size + 1}"
+
+    private fun nextStationId(world: WorldState, owner: PlanetData): String =
+        "sta_${owner.id}_${world.epoch}_${world.stations.count { it.ownerPlanetId == owner.id } + 1}"
+
+    private fun nextBattleEventId(world: WorldState, ownerId: String): String =
+        "bv_${ownerId}_${world.epoch}_${world.battleEvents.size + 1}"
 
     /**
-     * Calcula la época efectiva EXCLUSIVAMENTE a partir de tecnologías desbloqueadas.
-     * Nunca retrocede espontáneamente por fluctuaciones temporales de población.
+     * Calcula la época efectiva EXCLUSIVAMENTE a partir de hitos tecnológicos desbloqueados
+     * y población viva real (sin atajos por conteo total de tecnologías ni saltos con población 0).
      */
     fun computeEffectiveTechEra(planet: PlanetData): Int {
         val techs = planet.unlockedTechs
-        val count = techs.size
-        val hasDyson = techs.any { it.contains("dyson", true) || it.contains("t15_", true) || it.contains("ark", true) }
-        val hasInterplanetary = techs.any { it.contains("t12_", true) || it.contains("lunar", true) || it.contains("colony", true) || it.contains("warp", true) }
-        val hasSpace = techs.any { it.contains("t11_", true) || it.contains("orbit", true) || it.contains("rocket", true) || it.contains("probe", true) || it.contains("satell", true) || it.contains("station", true) || it.contains("transport", true) }
-        val hasDigital = techs.any { it.contains("t10_", true) || it.contains("radio", true) || it.contains("powergrid", true) || it.contains("comput", true) || it.contains("optics", true) }
-        val hasIndustrial = techs.any { it.contains("t9_", true) || it.contains("indus", true) || it.contains("steam", true) || it.contains("steel", true) }
-        val hasCivic = techs.any { it.contains("t7_", true) || it.contains("t8_", true) || it.contains("city", true) || it.contains("law", true) || it.contains("trade", true) }
-        val hasFauna = techs.any { it.contains("fauna", true) || it.contains("t5_", true) || it.contains("t6_", true) || it.contains("neural", true) }
-        val hasFlora = techs.any { it.contains("flora", true) || it.contains("photo", true) || it.contains("t3_", true) || it.contains("t4_", true) }
-        val hasBio = planet.lifeSeeded || techs.any { it.startsWith("bio_") || it.startsWith("sel_lin_") }
+        val hasBioPop = SimPopulation.hasLivingBio(planet)
+        val hasSocPop = SimPopulation.hasLivingSociety(planet)
+
+        fun hasAny(vararg keys: String): Boolean =
+            techs.any { t -> keys.any { k -> t == k || t.contains(k, ignoreCase = true) } }
 
         val techEra = when {
-            hasDyson || count >= 26 -> 12
-            hasInterplanetary || count >= 22 -> 11
-            hasSpace || count >= 17 -> 10
-            hasDigital || count >= 13 -> 9
-            hasIndustrial || count >= 10 -> 8
-            hasCivic || count >= 7 -> 7
-            hasFauna || count >= 5 -> 5
-            hasFlora || count >= 3 -> 3
-            hasBio || count >= 1 -> 2
+            hasSocPop && hasAny("t15_dyson_ark", "tech_dyson_lattice", "tech_fusion_ark", "tech_interstellar_beacon") -> 12
+            hasSocPop && hasAny("t13_lunar", "t14_orbital_arms", "t14b_synthetic_moons", "tech_orbital_shield", "tech_magneto_elevator", "tech_orbital_mirrors") -> 11
+            hasSocPop && hasAny("t11_computing", "t11b_probes", "t12_biotech", "t13b_stations_transports", "tech_orbital_rocketry", "tech_asteroid_mining", "tech_bio_domes", "tech_cellular_medicine", "tech_clean_geo") -> 10
+            hasSocPop && hasAny("t09_industry", "t10_powergrid", "t10b_radiofrequency", "tech_steam_engines", "tech_steel_rail", "tech_vaccines", "tech_electricity", "tech_scrubbers", "tech_fission_grid", "tech_planetary_grid") -> 9
+            hasSocPop && hasAny("t06_metal", "t07_writing", "t08_diplomacy", "tech_metallurgy", "tech_writing", "tech_navigation", "tech_aqueducts", "tech_guilds", "tech_printing_press", "tech_cartography", "tech_observatories") -> 8
+            hasSocPop && hasAny("t03_agri", "t04_laws", "t05_unification", "tech_domestication", "tech_irrigation", "tech_ceramics", "tech_villages") -> 7
+            hasSocPop && hasAny("t01_language", "t02_tools", "tech_hearth", "tech_lithic_tools", "tech_oral_language", "tech_cave_art") -> 6
+            hasBioPop && hasAny("bio_nervous", "bio_predation", "bio_endothermy", "bio_social_herds") -> 5
+            hasBioPop && hasAny("bio_vascular_flora", "bio_lungs", "bio_symbiosis", "bio_seeds_forest") -> 4
+            hasBioPop && hasAny("bio_multicellular", "bio_shells", "bio_sensory_eyes", "bio_photosynthesis", "bio_stromatolites", "bio_mitochondria") -> 3
+            hasBioPop && (techs.any { it.startsWith("sel_lin_") } || hasAny("bio_lipids", "bio_rna_world", "bio_chemosynthesis", "bio_dna_repair", "bio_membranes", "bio_fermentation")) -> 2
+            hasBioPop && (planet.lifeSeeded || techs.any { it.startsWith("bio_") }) -> 1
             else -> planet.civRank
         }
         return max(planet.peakCivRank, max(planet.civRank, techEra)).coerceIn(0, 12)
@@ -261,34 +265,49 @@ object SimFrontier {
     data class DysonSegmentCost(val energy: Double, val minerals: Double, val science: Double)
 
     fun isMineralsUnlocked(planet: PlanetData): Boolean =
-        planet.civRank >= 6 || planet.unlockedTechs.any { it.contains("mining", true) || it.startsWith("civ_") }
+        planet.unlockedTechs.contains("era1_extraction") ||
+            (SimPopulation.hasLivingSociety(planet) && (
+                planet.civRank >= 6 || planet.unlockedTechs.any { it.contains("mining", true) || it.startsWith("civ_") }
+                ))
 
     fun isProbesUnlocked(planet: PlanetData): Boolean =
-        planet.civRank >= 9 || planet.unlockedTechs.any {
-            it.contains("radio", true) || it.contains("probe", true) || it.contains("t10b_", true) ||
-                it.contains("t11b_", true) || it == "tech_observatories"
-        }
+        planet.unlockedTechs.contains("era3_propulsion") ||
+            (SimPopulation.hasLivingSociety(planet) && (
+                planet.civRank >= 9 || planet.unlockedTechs.any {
+                    it.contains("t10b_radiofrequency", true) || it.contains("t11b_probes", true) || it == "tech_observatories"
+                }
+                ))
 
     fun isAsteroidMiningUnlocked(planet: PlanetData): Boolean =
-        planet.civRank >= 10 || planet.unlockedTechs.any {
-            it.contains("probe", true) || it.contains("t11b_", true) || it == "tech_asteroid_mining"
-        }
+        planet.unlockedTechs.contains("era3_asteroid_mining") ||
+            (SimPopulation.hasLivingSociety(planet) && (
+                planet.civRank >= 10 || planet.unlockedTechs.any {
+                    it.contains("t11b_probes", true) || it == "tech_asteroid_mining"
+                }
+                ))
 
     fun areStationsAndTransportsUnlocked(planet: PlanetData): Boolean =
-        planet.civRank >= 10 || planet.unlockedTechs.any {
-            it.contains("station", true) || it.contains("transport", true) || it.contains("t13b_", true) ||
-                it == "tech_orbital_rocketry"
-        }
+        (SimPopulation.hasLivingSociety(planet) && planet.unlockedTechs.contains("era3_stations")) ||
+            (SimPopulation.hasLivingSociety(planet) && (
+                planet.civRank >= 10 || planet.unlockedTechs.any {
+                    it.contains("t13b_stations_transports", true) || it == "tech_orbital_rocketry"
+                }
+                ))
 
     fun areSyntheticMoonsUnlocked(planet: PlanetData): Boolean =
-        planet.civRank >= 11 || planet.unlockedTechs.any {
-            it.contains("synthetic_moon", true) || it.contains("t14b_", true) || it.contains("t13_lunar", true)
-        }
+        SimPopulation.hasLivingSociety(planet) && (
+            planet.civRank >= 11 || planet.unlockedTechs.any {
+                it.contains("t14b_synthetic_moons", true) || it.contains("t13_lunar", true)
+            }
+            )
 
     fun isDysonUnlocked(planet: PlanetData): Boolean =
-        planet.civRank >= 12 && planet.unlockedTechs.any {
-            it.contains("dyson", true) || it.contains("t15_", true) || it == "tech_dyson_lattice"
-        }
+        SimPopulation.hasLivingSociety(planet) && (
+            planet.unlockedTechs.contains("era4_dyson_ark") ||
+                (planet.civRank >= 12 && planet.unlockedTechs.any {
+                    it.contains("dyson", true) || it.contains("t15_", true) || it == "tech_dyson_lattice"
+                })
+            )
 
     fun dysonSegmentCost(world: WorldState): DysonSegmentCost {
         val mult = 1.32.pow(world.dysonSegments.coerceIn(0, 11))
@@ -346,17 +365,24 @@ object SimFrontier {
      * sin extinguir jamás una civilización ni devolverla a etapa 0.
      */
     fun applyControlledDisaster(world: WorldState, planet: PlanetData, rawLossPct: Double, cause: String): String {
-        val shieldMitigation = (planet.magneticField / 180.0 + planet.defenseBatteries * 0.04).coerceIn(0.0, 0.55)
-        val effLoss = (rawLossPct * (1.0 - shieldMitigation)).coerceIn(0.05, 0.45)
-        val pctInt = (effLoss * 100.0).toInt().coerceAtLeast(1)
         val popBefore = planet.species.filter { !it.extinct }.sumOf { it.population }
+        if (popBefore <= 100.0) return "" // No aplicar desastres a planetas despoblados o sin biomasa
+        val shieldMitigation = (planet.magneticField / 180.0 + planet.defenseBatteries * 0.04).coerceIn(0.0, 0.55)
+        val effLoss = (rawLossPct * (1.0 - shieldMitigation)).coerceIn(0.03, 0.35)
+        val pctInt = (effLoss * 100.0).toInt().coerceAtLeast(1)
         for (sp in planet.species) {
             if (sp.extinct) continue
-            sp.population = max(12.0, sp.population * (1.0 - effLoss))
+            val next = (sp.population * (1.0 - effLoss)).coerceAtLeast(0.0)
+            if (next < SimConstants.EXTINCTION_THRESHOLD) {
+                sp.population = 0.0
+                sp.extinct = true
+            } else {
+                sp.population = next
+            }
         }
         val popAfter = planet.species.filter { !it.extinct }.sumOf { it.population }
-        planet.stability = (planet.stability - pctInt * 0.35).coerceIn(25.0, 100.0)
-        val msg = "Desastre ($cause): -$pctInt% población (${SimFormat.compact(popBefore)} → ${SimFormat.compact(popAfter)})"
+        planet.environmentalStability = (planet.environmentalStability - pctInt * 0.25).coerceIn(0.0, 100.0)
+        val msg = "Incidente ($cause): -$pctInt% población (${SimFormat.compact(popBefore)} → ${SimFormat.compact(popAfter)})"
         planet.lastDisasterSummary = msg
         planet.lastCause = "$cause (-$pctInt% pob.)"
         SimEngine.appendPlanetEvent(planet, "Era ${world.epoch}: $msg")
@@ -411,6 +437,19 @@ object SimFrontier {
      * Calcula el libro contable completo de ingresos/gastos de Energía, Biomasa, Minerales, Ciencia y Población.
      */
     fun computeResourceLedger(world: WorldState, planet: PlanetData): FullResourceLedger {
+        val extinctBio = planet.peakCivRank >= 1 && !SimPopulation.hasLivingBio(planet)
+        val extinctSoc = planet.civRank >= 6 && !SimPopulation.hasLivingSociety(planet)
+        val collapsed = extinctBio || extinctSoc
+        if (collapsed) {
+            return FullResourceLedger(
+                energy = ResourceBreakdown("Energía", planet.energy, 0.0, emptyList()),
+                biomass = ResourceBreakdown("Biomasa", planet.biomass, 0.0, emptyList()),
+                minerals = ResourceBreakdown("Minerales", planet.minerals, 0.0, emptyList()),
+                science = ResourceBreakdown("Ciencia", planet.science, 0.0, emptyList()),
+                population = ResourceBreakdown("Población", SimPopulation.totalPopulation(planet), 0.0, emptyList())
+            )
+        }
+
         val myMoons = planet.moonColonies.filter { !it.destroyed && SimMilitary.effectiveMoonOwner(it, planet) == planet.id }
         val myAsteroids = world.asteroids.filter { it.ownerPlanetId == planet.id && it.colonyLevel > 0 }
         val myStations = world.stations.filter { it.ownerPlanetId == planet.id }
@@ -419,7 +458,7 @@ object SimFrontier {
         val isEnslaved = planet.occupationStatus == OccupationChoice.ENSLAVE.id
 
         // Energía
-        val eBase = max(1.0, planet.energyPerEra)
+        val eBase = max(0.0, planet.energyPerEra)
         val eAst = myAsteroids.sumOf { it.energyYield * 12.0 * it.colonyLevel }
         val eSta = myStations.sumOf { it.moduleCount(StationModuleType.MINING) * 45.0 }
         val eDyson = if (world.dysonSegments > 0 && planet.isPlayerControlled) world.dysonSegments * 3500.0 else 0.0
@@ -428,7 +467,7 @@ object SimFrontier {
         val eFleetUpkeep = -myFleets.sumOf { it.totalShips * 2.5 + it.transports * 1.5 }
         val eStaUpkeep = -myStations.sumOf { it.modules.size * 3.0 }
         val eItems = buildList {
-            add(ResourceLedgerItem("Superficie planetaria", eBase))
+            if (eBase > 0.0) add(ResourceLedgerItem("Superficie planetaria", eBase))
             if (eAst > 0.0) add(ResourceLedgerItem("Asteroides (${myAsteroids.size})", eAst))
             if (eSta > 0.0) add(ResourceLedgerItem("Estaciones mineras", eSta))
             if (eDyson > 0.0) add(ResourceLedgerItem("Anillo de Dyson (${world.dysonSegments}/12)", eDyson))
@@ -517,24 +556,25 @@ object SimFrontier {
      * Lanza una sonda física hacia un planeta o asteroide para descubrirlo y revelar recursos/civilizaciones.
      */
     fun launchProbe(world: WorldState, owner: PlanetData, targetBodyId: String): Result<SpaceProbe> {
-        if (!isProbesUnlocked(owner)) {
-            return Result.failure(IllegalStateException("Requiere Era 9 o Radiofrecuencia para lanzar sondas."))
-        }
-        val (eCost, mCost) = probeCost()
-        if (owner.energy < eCost || owner.minerals < mCost) {
-            return Result.failure(IllegalStateException("Necesitas ${eCost.toInt()}E y ${mCost.toInt()} Min para lanzar una sonda."))
+        val gate = SimEligibility.canLaunchProbe(owner)
+        if (!gate.first) {
+            return Result.failure(IllegalStateException(gate.second))
         }
         val exists = world.planets.any { it.id == targetBodyId } || world.asteroids.any { it.id == targetBodyId }
         if (!exists) return Result.failure(IllegalStateException("Objetivo no válido."))
         if (world.probes.any { it.targetBodyId == targetBodyId && it.ownerPlanetId == owner.id }) {
             return Result.failure(IllegalStateException("Ya hay una sonda en ruta hacia ese destino."))
         }
+        val (eCost, mCost) = probeCost()
+        if (owner.energy < eCost || owner.minerals < mCost) {
+            return Result.failure(IllegalStateException("Necesitas ${eCost.toInt()}E y ${mCost.toInt()} Min para lanzar una sonda."))
+        }
         owner.spendUnifiedEnergy(eCost)
         owner.minerals = max(0.0, owner.minerals - mCost)
-        val hasRadio = owner.unlockedTechs.any { it.contains("radio", true) || it.contains("t10_", true) || owner.civRank >= 9 }
-        val hasDeepProbes = owner.unlockedTechs.any { it.contains("probe", true) || it.contains("deep_space", true) }
+        val hasRadio = owner.unlockedTechs.any { it.contains("radio", true) || it.contains("t10b_", true) || owner.civRank >= 9 }
+        val hasDeepProbes = owner.unlockedTechs.any { it.contains("probe", true) || it.contains("t11b_", true) || it.contains("deep_space", true) }
         val probe = SpaceProbe(
-            id = nextId("prb"),
+            id = nextProbeId(world, owner),
             ownerPlanetId = owner.id,
             fromBodyId = owner.id,
             targetBodyId = targetBodyId,
@@ -558,22 +598,28 @@ object SimFrontier {
             prb.progress += prb.speed
             if (prb.progress >= 1.0) {
                 val p = world.planets.firstOrNull { it.id == prb.targetBodyId }
+                val owner = world.planets.firstOrNull { it.id == prb.ownerPlanetId }
                 if (p != null) {
                     p.explorationStatus = ExplorationStatus.EXPLORED.id
-                    if (!p.isPlayerControlled && p.diplomacyState == "UNCONTACTED") {
+                    if (!p.isPlayerControlled &&
+                        p.diplomacyState == "UNCONTACTED" &&
+                        owner != null &&
+                        SimEligibility.hasLivingSociety(owner) &&
+                        SimEligibility.hasLivingSociety(p)
+                    ) {
                         p.diplomacyState = "NEUTRAL"
                     }
-                    world.planets.firstOrNull { it.id == prb.ownerPlanetId }?.let { owner ->
-                        owner.sciencePoints += 12.0
-                        SimEngine.appendPlanetEvent(owner, "Era ${world.epoch}: ¡Sonda completó escaneo de ${p.name}! (+12C)")
+                    owner?.let {
+                        it.addSocietyScience(12.0)
+                        SimEngine.appendPlanetEvent(it, "Era ${world.epoch}: ¡Sonda completó escaneo de ${p.name}! (+12C)")
                     }
                 } else {
                     val a = world.asteroids.firstOrNull { it.id == prb.targetBodyId }
                     if (a != null) {
                         a.explorationStatus = ExplorationStatus.EXPLORED.id
-                        world.planets.firstOrNull { it.id == prb.ownerPlanetId }?.let { owner ->
-                            owner.sciencePoints += 8.0
-                            SimEngine.appendPlanetEvent(owner, "Era ${world.epoch}: ¡Sonda descubrió ${a.name}! (${a.mineralYield.toInt()} Min/nv)")
+                        owner?.let {
+                            it.addSocietyScience(8.0)
+                            SimEngine.appendPlanetEvent(it, "Era ${world.epoch}: ¡Sonda descubrió ${a.name}! (${a.mineralYield.toInt()} Min/nv)")
                         }
                     }
                 }
@@ -581,7 +627,7 @@ object SimFrontier {
             }
         }
         // Radiofrecuencia y módulos Radar en estaciones/lunas revelan el sistema gradualmente
-        val playerPlanets = world.planets.filter { it.isPlayerControlled }
+        val playerPlanets = world.planets.filter { it.isPlayerControlled && SimEligibility.hasLivingSociety(it) }
         val hasRadioTech = playerPlanets.any { p -> p.unlockedTechs.any { it.contains("radio", true) || it == "tech_optics_sensors" } }
         val playerStations = world.stations.filter { st ->
             playerPlanets.any { it.id == st.ownerPlanetId }
@@ -600,8 +646,9 @@ object SimFrontier {
     }
 
     fun colonizeAsteroid(world: WorldState, owner: PlanetData, asteroidId: String): Result<AsteroidBody> {
-        if (!isAsteroidMiningUnlocked(owner)) {
-            return Result.failure(IllegalStateException("Requiere Era 10 o Sondas Físicas y Minería de Asteroides."))
+        val gate = SimEligibility.canUseAsteroidMining(owner)
+        if (!gate.first) {
+            return Result.failure(IllegalStateException(gate.second))
         }
         val ast = world.asteroids.firstOrNull { it.id == asteroidId }
             ?: return Result.failure(IllegalStateException("Asteroide no encontrado."))
@@ -624,8 +671,9 @@ object SimFrontier {
     }
 
     fun buildSyntheticMoon(world: WorldState, owner: PlanetData): Result<MoonColony> {
-        if (!areSyntheticMoonsUnlocked(owner)) {
-            return Result.failure(IllegalStateException("Requiere Era 11 o Lunas Sintéticas desbloqueado."))
+        val gate = SimEligibility.canBuildSyntheticMoon(owner)
+        if (!gate.first) {
+            return Result.failure(IllegalStateException(gate.second))
         }
         if (owner.moonColonies.size >= 6) {
             return Result.failure(IllegalStateException("Límite orbital de 6 lunas alcanzado en ${owner.name}."))
@@ -641,7 +689,7 @@ object SimFrontier {
         owner.spendUnifiedScience(sCost)
         val idx = owner.moonColonies.size
         val moon = MoonColony(
-            id = nextId("synm"),
+            id = nextSyntheticMoonId(world, owner),
             name = "Aegis-${idx + 1}",
             moonIndex = idx,
             level = 1,
@@ -664,8 +712,9 @@ object SimFrontier {
     }
 
     fun buildSpaceStation(world: WorldState, owner: PlanetData, hostBodyId: String, name: String = "Estación Orbital"): Result<SpaceStation> {
-        if (!areStationsAndTransportsUnlocked(owner)) {
-            return Result.failure(IllegalStateException("Requiere Era 10 o Estaciones Modulares desbloqueado."))
+        val gate = SimEligibility.canBuildSpaceStation(owner)
+        if (!gate.first) {
+            return Result.failure(IllegalStateException(gate.second))
         }
         val (eCost, mCost) = stationCost(world, owner)
         if (owner.energy < eCost || owner.minerals < mCost) {
@@ -675,21 +724,22 @@ object SimFrontier {
         owner.minerals = max(0.0, owner.minerals - mCost)
         val count = world.stations.count { it.ownerPlanetId == owner.id } + 1
         val station = SpaceStation(
-            id = nextId("sta"),
+            id = nextStationId(world, owner),
             name = "$name-$count",
             ownerPlanetId = owner.id,
             hostBodyId = hostBodyId,
             maxSlots = 4
         )
         world.stations.add(station)
-        owner.orbitalStations = (owner.orbitalStations + 1).coerceAtMost(8)
+        SimMigration.syncPlanetAssetCounters(world, owner)
         SimEngine.appendPlanetEvent(owner, "Era ${world.epoch}: ${station.name} desplegada en órbita.")
         return Result.success(station)
     }
 
     fun installStationModule(world: WorldState, owner: PlanetData, stationId: String, module: StationModuleType): Result<SpaceStation> {
-        if (!areStationsAndTransportsUnlocked(owner)) {
-            return Result.failure(IllegalStateException("Requiere Era 10 o Estaciones Modulares desbloqueado."))
+        val gate = SimEligibility.canBuildSpaceStation(owner)
+        if (!gate.first) {
+            return Result.failure(IllegalStateException(gate.second))
         }
         val st = world.stations.firstOrNull { it.id == stationId && it.ownerPlanetId == owner.id }
             ?: return Result.failure(IllegalStateException("Estación no encontrada."))
@@ -710,8 +760,9 @@ object SimFrontier {
     }
 
     fun fortifyAsteroid(world: WorldState, owner: PlanetData, asteroidId: String): Result<AsteroidBody> {
-        if (!isAsteroidMiningUnlocked(owner)) {
-            return Result.failure(IllegalStateException("Requiere Era 10 o Minería de Asteroides."))
+        val gate = SimEligibility.canUseAsteroidMining(owner)
+        if (!gate.first) {
+            return Result.failure(IllegalStateException(gate.second))
         }
         val ast = world.asteroids.firstOrNull { it.id == asteroidId && it.ownerPlanetId == owner.id }
             ?: return Result.failure(IllegalStateException("Debes controlar este asteroide primero."))
@@ -732,6 +783,10 @@ object SimFrontier {
     fun assaultAsteroid(world: WorldState, fleetId: String, asteroidId: String): Result<String> {
         val fleet = world.fleets.firstOrNull { it.id == fleetId }
             ?: return Result.failure(IllegalStateException("Flota no encontrada."))
+        val owner = world.planets.firstOrNull { it.id == fleet.ownerPlanetId }
+        if (owner != null && !SimEligibility.hasLivingSociety(owner)) {
+            return Result.failure(IllegalStateException("Una civilización extinta no puede ejecutar asaltos."))
+        }
         val ast = world.asteroids.firstOrNull { it.id == asteroidId }
             ?: return Result.failure(IllegalStateException("Asteroide no encontrado."))
         if (ast.explorationStatus == ExplorationStatus.UNKNOWN.id) {
@@ -748,7 +803,7 @@ object SimFrontier {
         }
         val attPower = fleet.transportedArmies.sumOf { it.totalPower * it.armyType.fortDamageMult }
         val defPower = (ast.garrisonCount * 14.0 + ast.defenseBatteries * 10.0 + 12.0) * (1.0 + ast.fortificationHp / ast.maxFortificationHp.coerceAtLeast(1.0) * 0.4)
-        world.battleEvents.add(BattleVisualEvent(nextId("bv"), fleet.ownerPlanetId, fleet.ownerPlanetId, "EXPLOSION", 2))
+        world.battleEvents.add(BattleVisualEvent(nextBattleEventId(world, fleet.ownerPlanetId), fleet.ownerPlanetId, fleet.ownerPlanetId, "EXPLOSION", 2))
         return if (attPower >= defPower) {
             ast.ownerPlanetId = fleet.ownerPlanetId
             if (ast.colonyLevel == 0) ast.colonyLevel = 1
@@ -768,48 +823,66 @@ object SimFrontier {
     }
 
     /**
-     * Expansión ligera de la IA en asteroides, sondas y estaciones modulares.
+     * Expansión simétrica de la IA en asteroides, sondas y estaciones modulares usando las mismas reglas que el jugador.
      */
     fun tickAiFrontier(world: WorldState) {
         if (world.epoch % 14 != 0) return
         ensureAsteroids(world)
-        for (ai in world.planets.filter { !it.isPlayerControlled && it.civRank >= 10 && it.occupationStatus != OccupationChoice.RAZE.id }) {
+        for (ai in world.planets.filter {
+            !it.isPlayerControlled &&
+                SimEligibility.hasLivingSociety(it) &&
+                areStationsAndTransportsUnlocked(it) &&
+                it.occupationStatus != OccupationChoice.RAZE.id
+        }) {
             val myAstCount = world.asteroids.count { it.ownerPlanetId == ai.id }
-            if (myAstCount == 0 && ai.energy >= 600.0 && ai.minerals >= 600.0) {
-                val target = world.asteroids.firstOrNull { it.ownerPlanetId.isBlank() }
-                if (target != null) {
-                    target.ownerPlanetId = ai.id
-                    target.colonyLevel = 1
-                    target.defenseBatteries = 1
-                    ai.spendUnifiedEnergy(450.0)
-                    ai.minerals = max(0.0, ai.minerals - 520.0)
+            if (myAstCount == 0) {
+                val exploredTarget = world.asteroids.firstOrNull {
+                    it.ownerPlanetId.isBlank() && it.explorationStatus != ExplorationStatus.UNKNOWN.id
+                }
+                if (exploredTarget != null) {
+                    colonizeAsteroid(world, ai, exploredTarget.id)
+                } else {
+                    val unknownTarget = world.asteroids.firstOrNull {
+                        it.ownerPlanetId.isBlank() && it.explorationStatus == ExplorationStatus.UNKNOWN.id
+                    }
+                    if (unknownTarget != null && SimEligibility.canLaunchProbe(ai).first) {
+                        launchProbe(world, ai, unknownTarget.id)
+                    }
                 }
             }
             val myStations = world.stations.count { it.ownerPlanetId == ai.id }
-            if (myStations == 0 && ai.civRank >= 10 && ai.energy >= 1600.0 && ai.minerals >= 1900.0) {
+            if (myStations == 0) {
                 buildSpaceStation(world, ai, ai.id, "Estación ${ai.name.take(6)}").onSuccess { st ->
-                    if (st.modules.isEmpty()) st.modules.add(StationModuleType.MINING.id)
+                    if (st.modules.isEmpty() && ai.energy >= StationModuleType.MINING.energyCost && ai.minerals >= StationModuleType.MINING.mineralCost) {
+                        installStationModule(world, ai, st.id, StationModuleType.MINING)
+                    }
                 }
             }
         }
     }
 
     fun buildTransports(world: WorldState, owner: PlanetData, count: Int = 1, targetFleetId: String? = null): Result<BattleFleet> {
-        if (!areStationsAndTransportsUnlocked(owner)) {
-            return Result.failure(IllegalStateException("Requiere Era 10 o Transportes desbloqueado."))
+        val gate = SimEligibility.canBuildTransports(world, owner)
+        if (!gate.first) {
+            return Result.failure(IllegalStateException(gate.second))
         }
         val qty = count.coerceIn(1, 5)
         val (eCost, mCost) = transportCost(world, owner, qty)
         if (owner.energy < eCost || owner.minerals < mCost) {
             return Result.failure(IllegalStateException("Necesitas ${SimFormat.compact(eCost)}E y ${SimFormat.compact(mCost)} Min para transportes."))
         }
-        owner.spendUnifiedEnergy(eCost)
-        owner.minerals = max(0.0, owner.minerals - mCost)
         val fleet = targetFleetId?.let { id ->
             world.fleets.firstOrNull { it.id == id && it.ownerPlanetId == owner.id }
         } ?: world.fleets.firstOrNull { it.ownerPlanetId == owner.id && it.currentPlanetId == owner.id }
             ?: SimMilitary.createFleet(world, owner)
+        if (!world.fleets.contains(fleet)) {
+            return Result.failure(IllegalStateException("No se pudo desplegar flota de transporte."))
+        }
+        owner.spendUnifiedEnergy(eCost)
+        owner.minerals = max(0.0, owner.minerals - mCost)
         fleet.transports += qty
+        SimMilitary.recalcFleetStats(fleet, refillToMax = false)
+        SimMigration.syncPlanetAssetCounters(world, owner)
         SimEngine.appendPlanetEvent(owner, "Era ${world.epoch}: +$qty Nave(s) de Transporte asignadas a ${fleet.name}.")
         return Result.success(fleet)
     }
@@ -873,7 +946,7 @@ object SimFrontier {
                 target.isPlayerControlled = false
                 target.diplomacyState = "ALLIED"
                 target.diplomaticRelation = 75
-                conqueror.planetaryEnergy += 60.0
+                conqueror.addUnifiedEnergy(60.0)
                 conqueror.minerals += 55.0
                 "${target.name} convertido en vasallo (+tributo cada era)."
             }
@@ -882,7 +955,7 @@ object SimFrontier {
                 target.diplomacyState = "ALLIED"
                 target.stability = 34.0
                 conqueror.minerals += 140.0
-                conqueror.planetaryEnergy += 90.0
+                conqueror.addUnifiedEnergy(90.0)
                 SimMilitary.applyThreatPenaltyAndCoalitions(world, conqueror, 22.0, "${conqueror.name} esclavizó ${target.name}")
                 "${target.name} esclavizado (+140 Min, +90E, +22 Amenaza)."
             }
